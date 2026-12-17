@@ -196,10 +196,10 @@ export function genDecs(tiles, z, presetKey, seed) {
     const i = idxOf(x, y);
     if (tiles[i] !== 'g' || taken.has(i)) continue;
     const r = hash2(x, y, seed + 7);
-    if (r < (forest ? 0.3 : 0.09)) { decs.push({ x, y, type: 'tree' }); taken.add(i); }
-    else if (r < (forest ? 0.36 : 0.13)) { decs.push({ x, y, type: 'rock' }); taken.add(i); }
-    else if (r < (forest ? 0.42 : 0.19)) { decs.push({ x, y, type: 'bush' }); taken.add(i); }
-    else if (r < (forest ? 0.45 : 0.21)) { decs.push({ x, y, type: 'flowers' }); taken.add(i); }
+    if (r < (forest ? 0.28 : 0.12)) { decs.push({ x, y, type: 'tree' }); taken.add(i); }
+    else if (r < (forest ? 0.39 : 0.18)) { decs.push({ x, y, type: 'rock' }); taken.add(i); }
+    else if (r < (forest ? 0.45 : 0.24)) { decs.push({ x, y, type: 'bush' }); taken.add(i); }
+    else if (r < (forest ? 0.48 : 0.28)) { decs.push({ x, y, type: 'flowers' }); taken.add(i); }
   }
 
   const candHouses = [];

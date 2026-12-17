@@ -8,7 +8,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-const MAP_N = 12, MAP_TILES = 144, BLOCK = 3, TW = 32, TH = 16, ZS = 7, OX = 200, OY = 40;
+const MAP_N = 12, MAP_TILES = 144, BLOCK = 3, TW = 32, TH = 16, ZS = 7, OX = 200, OY = 22, CLIFF = 18;
 const CW = 400, CH = 240;
 const GH_TILES = [[5, 5], [6, 5], [5, 6], [6, 6]];
 const STORAGE = { token: 'porong_token', theme: 'porong_theme', room: 'porong_room' };
@@ -26,41 +26,78 @@ const S = {
 };
 
 /* ---------- 테마 팔레트 ---------- */
+const SOIL_WARM = { lip: '#8fc07a', lip2: '#b2e094', soil1: '#a9764f', soil2: '#8d5f3e', soil3: '#754b2f', soilEdge: '#5b3823', pebble: '#c8a67c' };
 const PALETTES = {
   default: {
     edge: 'rgba(74,51,40,.30)',
     outline: '#4a3328',
     patternAlpha: 0.5,
     kinds: {
-      g: { top: '#b9e0a1', bot: '#a9d68e', side: '#7fb76c', side2: '#6ba45b', dot: '#cdefb0', dark: '#95c77f', pattern: 'dots' },
-      s: { top: '#f3e4bd', bot: '#ecd8ab', side: '#d9bd8b', side2: '#c5a775', dot: '#fcf2d8', dark: '#e3ce9e', pattern: 'speckle' },
-      p: { top: '#ecdcb8', bot: '#e3cda4', side: '#cbab7d', side2: '#b6966b', dot: '#f8ecd0', dark: '#d5b98a', pattern: 'hatch' },
-      f: { top: '#c1e4a6', bot: '#b1d992', side: '#86bb70', side2: '#70a35e', dot: '#f8bad0', dark: '#a5d18a', pattern: 'flowers' },
-      w: { top: '#9fdaee', bot: '#8ecfe7', side: '#7bbfd8', side2: '#66abc8', dot: '#dcf5fc', dark: '#b9e8f6', pattern: 'waves' }
+      g: Object.assign({
+        top: '#abd96c', top2: '#c6ea8e', bot: '#97cb5c', dark: '#8bc054', deep: '#78b148',
+        blade: '#8ec95a', flower: '#f9bcd0', flower2: '#fff6da', flowerDark: '#d98aa5', clover: '#6fae4a'
+      }, SOIL_WARM),
+      s: Object.assign({
+        top: '#f7ead0', top2: '#fffbe9', bot: '#eeddb2', dark: '#dfc99b', deep: '#cdb488', pebble: '#c3ab84'
+      }, SOIL_WARM, { lip: '#c8d99a', lip2: '#e2edb8', soil1: '#c39a63', soil2: '#a87c4d', soil3: '#8c6438', soilEdge: '#6d4a28' }),
+      p: Object.assign({
+        top: '#dcae72', top2: '#efc994', bot: '#c99a5f', seam: '#a4734a', nail: '#7a5636', dark: '#bd8f58', deep: '#9a7044'
+      }, SOIL_WARM, { lip: '#b7c98b', lip2: '#d5e4a8', soil1: '#a97a52', soil2: '#8d6240', soil3: '#744c30', soilEdge: '#573620' }),
+      f: Object.assign({
+        top: '#b57d50', top2: '#c68d5d', bot: '#9c6a43', furrow: '#77492c', leaf: '#7cba64',
+        flower: '#f79dba', flower2: '#f8d067', flower3: '#fdf6e2', dark: '#8e5f3b', deep: '#6f452a'
+      }, SOIL_WARM, { lip: '#9cc97f', lip2: '#bfe19c', soil1: '#b07c50', soil2: '#945f3c', soil3: '#7a4a2d', soilEdge: '#5d3821' }),
+      w: Object.assign({
+        top: '#79cdec', top2: '#a7e4f8', bot: '#63bede', dark: '#4aaacd', deep: '#3a93b8', foam: '#eafcff'
+      }, SOIL_WARM, { lip: '#bfeafa', lip2: '#e4fbff', soil1: '#7e6350', soil2: '#654b3b', soil3: '#513a2c', soilEdge: '#3f2c21', pebble: '#9b8571' })
     }
   },
   cba: {
-    edge: 'rgba(18,58,77,.45)',
+    edge: 'rgba(18,58,77,.40)',
     outline: '#123a4d',
     patternAlpha: 0.85,
     kinds: {
-      g: { top: '#b6eef7', bot: '#a4e7f2', side: '#59b8cd', side2: '#469fb4', dot: '#ffffff', dark: '#7fd0de', pattern: 'dots' },
-      s: { top: '#fffaf0', bot: '#fdf2d8', side: '#e6d3a8', side2: '#d2bd8e', dot: '#ffffff', dark: '#efe0bd', pattern: 'speckle' },
-      p: { top: '#f7e8bd', bot: '#efdcab', side: '#d3b781', side2: '#bd9f68', dot: '#fffbe8', dark: '#c8a974', pattern: 'hatch' },
-      f: { top: '#ffbe3d', bot: '#f5ae24', side: '#cc8510', side2: '#b0700a', dot: '#fff0b0', dark: '#c07d0c', pattern: 'flowers' },
-      w: { top: '#14508c', bot: '#10447a', side: '#0a3358', side2: '#072844', dot: '#8fc6ff', dark: '#1c62a8', pattern: 'waves' }
+      g: Object.assign({
+        top: '#93e2f4', top2: '#c8f4fc', bot: '#7dd3ea', dark: '#61c0da', deep: '#4ba9c6',
+        blade: '#7fd8ec', flower: '#ffd35c', flower2: '#fff8e2', flowerDark: '#e0a72f', clover: '#5fbdd4'
+      }, SOIL_WARM, { lip: '#8ecfe0', lip2: '#c3eef8', soil1: '#9a8a72', soil2: '#7d6d59', soil3: '#655744', soilEdge: '#4a3f31', pebble: '#c0b49c' }),
+      s: Object.assign({
+        top: '#fffaf0', top2: '#fffef9', bot: '#f6ecd6', dark: '#e6d6b4', deep: '#d3c09a', pebble: '#cdb992'
+      }, SOIL_WARM, { lip: '#e8e2c6', lip2: '#fbf7e8', soil1: '#d9c9a2', soil2: '#c2ae87', soil3: '#a8946f', soilEdge: '#82704f', pebble: '#efe6cd' }),
+      p: Object.assign({
+        top: '#f7e8bd', top2: '#fff7dc', bot: '#ecd8a8', seam: '#bfa066', nail: '#8f713f', dark: '#d8bd8a', deep: '#bda069'
+      }, SOIL_WARM, { lip: '#dcd6a8', lip2: '#f6f2d2', soil1: '#cbb489', soil2: '#b0996f', soil3: '#937e58', soilEdge: '#6f5d3d', pebble: '#e3d7b8' }),
+      f: Object.assign({
+        top: '#b98a5a', top2: '#c99a6a', bot: '#a3764a', furrow: '#7d5330', leaf: '#6fc3d4',
+        flower: '#ffd35c', flower2: '#ff9f43', flower3: '#fff8e6', dark: '#96683f', deep: '#7a5230'
+      }, SOIL_WARM, { lip: '#9fb7bd', lip2: '#d3e6ea', soil1: '#bd9d76', soil2: '#a0805c', soil3: '#826745', soilEdge: '#5f4a30' }),
+      w: Object.assign({
+        top: '#4a97cc', top2: '#79badf', bot: '#3a82b6', dark: '#28699a', deep: '#1a527d', foam: '#dff1ff'
+      }, SOIL_WARM, { lip: '#64a8d6', lip2: '#b6dcf3', soil1: '#6f6a5d', soil2: '#585448', soil3: '#454236', soilEdge: '#33302a', pebble: '#9a978a' })
     }
   },
   cbb: {
-    edge: 'rgba(43,29,20,.6)',
+    edge: 'rgba(43,29,20,.55)',
     outline: '#2b1d14',
     patternAlpha: 0.95,
     kinds: {
-      g: { top: '#2b8f84', bot: '#23796f', side: '#12544f', side2: '#0d4441', dot: '#8ee6d8', dark: '#1a6b62', pattern: 'dots' },
-      s: { top: '#fffaf0', bot: '#fdf2d8', side: '#e2cda6', side2: '#cbb488', dot: '#ffffff', dark: '#eeddb8', pattern: 'speckle' },
-      p: { top: '#f5e3bd', bot: '#ecd6a8', side: '#c9a877', side2: '#ac8b5c', dot: '#fff8e6', dark: '#bf9a66', pattern: 'hatch' },
-      f: { top: '#ffc94d', bot: '#f7b62f', side: '#cc8310', side2: '#ab6a08', dot: '#fff3c0', dark: '#bf7a0c', pattern: 'flowers' },
-      w: { top: '#ff8a66', bot: '#f27550', side: '#b8462a', side2: '#983520', dot: '#ffe1d6', dark: '#d45936', pattern: 'waves' }
+      g: Object.assign({
+        top: '#39a79b', top2: '#55c1b4', bot: '#2f9287', dark: '#247c72', deep: '#1b655d',
+        blade: '#46b4a5', flower: '#ffd166', flower2: '#ffeec2', flowerDark: '#d9a02f', clover: '#2c9488'
+      }, SOIL_WARM, { lip: '#2f9587', lip2: '#57c4b6', soil1: '#8a6a4e', soil2: '#6f5339', soil3: '#57402b', soilEdge: '#3d2d1e', pebble: '#b79571' }),
+      s: Object.assign({
+        top: '#fffaf0', top2: '#fffef9', bot: '#f4ebd6', dark: '#e2d3b2', deep: '#cdbc96', pebble: '#c6b189'
+      }, SOIL_WARM, { lip: '#e6dbbd', lip2: '#fbf5e4', soil1: '#d6c39c', soil2: '#bfa881', soil3: '#a48e69', soilEdge: '#7d6a4a', pebble: '#eee0c4' }),
+      p: Object.assign({
+        top: '#f5e3bd', top2: '#fff4d8', bot: '#e9d3a2', seam: '#b08a5c', nail: '#7f5f3b', dark: '#d0b183', deep: '#b2915f'
+      }, SOIL_WARM, { lip: '#c9b784', lip2: '#efe3bc', soil1: '#bf9d74', soil2: '#a17f5a', soil3: '#836543', soilEdge: '#5d472e', pebble: '#d9c7a6' }),
+      f: Object.assign({
+        top: '#b4805a', top2: '#c49068', bot: '#9d6b47', furrow: '#734829', leaf: '#2f9e94',
+        flower: '#ffb03a', flower2: '#ff7a59', flower3: '#fff3d8', dark: '#8f6040', deep: '#714a30'
+      }, SOIL_WARM, { lip: '#2f9587', lip2: '#57c4b6', soil1: '#b58358', soil2: '#98693f', soil3: '#7b512f', soilEdge: '#553821' }),
+      w: Object.assign({
+        top: '#ff8a66', top2: '#ffb094', bot: '#ef7551', dark: '#d05a38', deep: '#ad4527', foam: '#fff1e9'
+      }, SOIL_WARM, { lip: '#ffad8f', lip2: '#ffe0d2', soil1: '#7a5a48', soil2: '#614537', soil3: '#4c352a', soilEdge: '#38241c', pebble: '#a48573' })
     }
   }
 };
@@ -157,382 +194,416 @@ function outlineSprite(src, color) {
   return c;
 }
 
-/* ---------- 타일 스프라이트 ---------- */
-let TOP = {}, COL = {};
+/* ---------- 타일 스프라이트 (따뜻한 파스텔 32×16 아이소메트릭) ---------- */
+let TOP = {};
+const TILE_VARIANTS = 5;
+
+function diamondInside(px, py) {
+  return Math.abs(px + 0.5 - 16) / 15.6 + Math.abs(py + 0.5 - 8) / 7.6 <= 1;
+}
+
+let PAD_SPR = null, DUCK_SPR = null;
+function buildWaterProps() {
+  PAD_SPR = mk(16, 10, (x) => {
+    x.fillStyle = 'rgba(40,80,60,.18)'; x.fillRect(3, 6, 10, 2);
+    x.fillStyle = '#7cbf5f';
+    for (let i = 0; i < 5; i++) {
+      const w = 12 - Math.abs(i - 2) * 2;
+      x.fillRect(2 + Math.abs(i - 2) + 1, 2 + i, w, 1);
+    }
+    x.fillStyle = '#9ad97a'; x.fillRect(4, 3, 4, 1); x.fillRect(6, 5, 3, 1);
+    x.fillStyle = '#f7a8c4'; x.fillRect(10, 3, 2, 2);
+    x.fillStyle = '#fff3d6'; x.fillRect(11, 3, 1, 1);
+  });
+  DUCK_SPR = mk(14, 11, (x) => {
+    x.fillStyle = 'rgba(40,80,60,.18)'; x.fillRect(2, 8, 10, 2);
+    x.fillStyle = '#fdfaf0'; x.fillRect(3, 4, 7, 4); x.fillRect(9, 2, 3, 3);
+    x.fillStyle = '#efe6d2'; x.fillRect(3, 7, 7, 1);
+    x.fillStyle = '#f4b942'; x.fillRect(12, 3, 2, 1);
+    x.fillStyle = '#2b1d14'; x.fillRect(10, 3, 1, 1);
+    x.fillStyle = '#e8dcc4'; x.fillRect(4, 3, 5, 1);
+  });
+}
+
 function buildTiles() {
-  TOP = {}; COL = {};
-  const themePatternAlpha = PAL.patternAlpha;
+  buildWaterProps();
+  TOP = {};
   ['g', 's', 'p', 'f', 'w'].forEach(kind => {
     const p = PAL.kinds[kind];
-    for (let v = 0; v < 3; v++) {
-      TOP[kind + v] = mk(TW, TH, (x) => {
-        diamondRows(x, TW / 2, 0, TW, TH, p.top, p.bot);
-        x.save();
-        diamondPath(x); x.clip();
-        const rnd = mulberry32(kind.charCodeAt(0) * 31 + v * 977);
-        // 기본 텍스처 점
-        for (let i = 0; i < 7; i++) {
-          const rx = Math.floor(rnd() * 24) + 4;
-          const ry = Math.floor(rnd() * 12) + 2;
-          const hw = (1 - Math.abs((ry - 8) / 8)) * 14;
-          if (Math.abs(rx - 16) > hw - 3) continue;
-          x.fillStyle = rnd() > 0.5 ? p.dot : p.dark;
-          x.fillRect(rx, ry, 2, 1);
-        }
-        drawTilePattern(x, p.pattern, v, p, themePatternAlpha);
-        x.restore();
-        // 가장자리 윤곽선
-        x.strokeStyle = PAL.edge;
-        x.lineWidth = 1;
-        x.beginPath();
-        x.moveTo(16, 0.5); x.lineTo(31.5, 8); x.lineTo(16, 15.5); x.lineTo(0.5, 8);
-        x.closePath();
-        x.stroke();
-      });
-    }
-    for (let z = 0; z <= 2; z++) {
-      const d = z * ZS + 5;
-      COL[kind + z] = mk(TW, TH + d + 2, (x) => {
-        const top = 8, bot = 16;
-        polyPix(x, [[0, top], [TW / 2, bot], [TW / 2, bot + d], [0, top + d]], p.side);
-        polyPix(x, [[TW / 2, bot], [TW, top], [TW, top + d], [TW / 2, bot + d]], p.side2);
-        x.fillStyle = 'rgba(0,0,0,.10)';
-        for (let i = 0; i < d; i += 3) {
-          x.fillRect(4 + (i % 5), top + 3 + i, 5, 1);
-          x.fillRect(18 + (i % 4), bot + 2 + i, 6, 1);
-        }
-        // 측면 윤곽
-        x.strokeStyle = PAL.edge;
-        x.lineWidth = 1;
-        x.beginPath();
-        x.moveTo(0.5, top); x.lineTo(TW / 2, bot); x.lineTo(TW / 2, bot + d); x.lineTo(0.5, top + d);
-        x.stroke();
-        x.beginPath();
-        x.moveTo(TW / 2, bot); x.lineTo(TW - 0.5, top); x.lineTo(TW - 0.5, top + d); x.lineTo(TW / 2, bot + d);
-        x.stroke();
-      });
+    for (let v = 0; v < TILE_VARIANTS; v++) {
+      TOP[kind + v] = mk(TW, TH, x => paintTop(x, kind, p, v));
     }
   });
 }
 
-function drawTilePattern(x, pattern, v, p, alpha) {
-  x.globalAlpha = alpha;
-  if (pattern === 'waves') {
-    x.fillStyle = p.dot;
-    for (let row = 0; row < 3; row++) {
-      const yy = 5 + row * 4 + (v % 2);
+function paintTop(x, kind, p, v) {
+  const rnd = mulberry32(kind.charCodeAt(0) * 733 + v * 977 + 17);
+  for (let i = 0; i < TH; i++) {
+    const t = 1 - Math.abs(((i + 0.5) / TH) * 2 - 1);
+    const ww = clamp(Math.round(TW * t * 1.07), 2, TW);
+    x.fillStyle = p.top;
+    x.fillRect(TW / 2 - Math.floor(ww / 2), i, ww, 1);
+  }
+  x.save();
+  diamondPath(x);
+  x.clip();
+  const dot = (px, py, c, w = 1, h = 1) => { x.fillStyle = c; x.fillRect(px, py, w, h); };
+
+  if (kind === 'g' && v === 4) {
+    // 흙 패치가 드러난 잔디
+    const cx = 8 + Math.floor(rnd() * 12), cy = 4 + Math.floor(rnd() * 7);
+    for (let dy = -3; dy <= 3; dy++) {
+      for (let dx = -5; dx <= 5; dx++) {
+        if ((dx * dx) / 30 + (dy * dy) / 9 > 1) continue;
+        if (!diamondInside(cx + dx, cy + dy)) continue;
+        dot(cx + dx, cy + dy, (dx + dy) % 3 === 0 ? p.soil1 : p.soil2, 1, 1);
+      }
+    }
+    dot(cx - 2, cy, p.pebble, 1, 1); dot(cx + 2, cy + 1, p.pebble, 1, 1);
+    dot(cx, cy - 2, p.lip, 1, 1); dot(cx + 3, cy - 1, p.blade, 1, 1);
+  } else if (kind === 'g') {
+    // 잔디 얼룩
+    for (let i = 0; i < 4; i++) {
+      const px = 3 + Math.floor(rnd() * 24), py = 2 + Math.floor(rnd() * 11);
+      const c = rnd() > 0.5 ? p.dark : p.top2;
+      for (let k = 0; k < 3; k++) if (diamondInside(px + k, py + (k % 2 === 0 ? 0 : 1))) dot(px + k, py + (k % 2 === 0 ? 0 : 1), c, 1, 1);
+    }
+    // 풀잎 도트
+    for (let i = 0; i < 15; i++) {
+      const px = 3 + Math.floor(rnd() * 26), py = 2 + Math.floor(rnd() * 12);
+      if (!diamondInside(px, py)) continue;
+      const c = rnd() > 0.45 ? p.blade : p.deep;
+      dot(px, py, c, 1, 2);
+      if (rnd() > 0.55 && diamondInside(px + 1, py + 1)) dot(px + 1, py + 1, c, 1, 1);
+    }
+    // 들꽃 · 토끼풀
+    if (v === 1 || v === 3) {
+      const fx = 7 + Math.floor(rnd() * 15), fy = 3 + Math.floor(rnd() * 8);
+      if (diamondInside(fx + 1, fy + 1)) {
+        dot(fx, fy + 1, p.flowerDark, 3, 1);
+        dot(fx, fy, p.flower, 1, 1);
+        dot(fx + 2, fy, p.flower, 1, 1);
+        dot(fx + 1, fy + 1, p.flower2, 1, 1);
+      }
+    }
+    if (v === 2) {
+      const cx = 8 + Math.floor(rnd() * 14), cy = 4 + Math.floor(rnd() * 8);
+      if (diamondInside(cx + 1, cy + 1)) {
+        dot(cx, cy + 1, p.clover, 1, 1);
+        dot(cx - 1, cy, p.clover, 1, 1);
+        dot(cx + 1, cy, p.clover, 1, 1);
+        dot(cx, cy - 1, p.clover, 1, 1);
+        dot(cx, cy, p.clover, 1, 1);
+      }
+    }
+  } else if (kind === 's') {
+    for (let i = 0; i < 9; i++) {
+      const px = 3 + Math.floor(rnd() * 26), py = 2 + Math.floor(rnd() * 12);
+      if (!diamondInside(px, py)) continue;
+      dot(px, py, rnd() > 0.5 ? p.dark : p.top2, rnd() > 0.7 ? 2 : 1, 1);
+    }
+    for (let i = 0; i < 3; i++) {
+      const px = 5 + Math.floor(rnd() * 20), py = 4 + Math.floor(rnd() * 8);
+      if (!diamondInside(px + 1, py)) continue;
+      dot(px, py, p.pebble, 2, 1);
+      dot(px, py + 1, p.deep, 2, 1);
+    }
+    for (let k = 0; k < 2; k++) {
+      const yy = 4 + k * 5 + (v % 2);
+      for (let px = 8; px < 24; px++) {
+        if (!diamondInside(px, yy)) continue;
+        x.fillStyle = p.top2;
+        x.fillRect(px, yy + Math.round(Math.sin(px / 3 + v) * 0.6), 1, 1);
+      }
+    }
+  } else if (kind === 'p') {
+    // 나무 판자길
+    const off = v * 1.7;
+    for (let px = 0; px < TW; px++) {
+      for (let py = 0; py < TH; py++) {
+        if (!diamondInside(px, py)) continue;
+        const t = (py - (px - 16) * 0.5 - off) / 4;
+        const band = Math.floor(t);
+        const frac = t - band;
+        let c;
+        if (frac < 0.14) c = p.seam;
+        else if (frac < 0.30) c = (band % 2 === 0) ? p.top2 : p.top;
+        else c = (band % 2 === 0) ? p.top : p.bot;
+        x.fillStyle = c;
+        x.fillRect(px, py, 1, 1);
+      }
+    }
+    for (let i = 0; i < 3; i++) {
+      const px = 4 + Math.floor(rnd() * 22), py = 2 + Math.floor(rnd() * 11);
+      if (!diamondInside(px, py)) continue;
+      dot(px, py, p.seam, 1, 2);
+      dot(px, py - 1, p.nail, 1, 1);
+    }
+  } else if (kind === 'f') {
+    // 흙 두둑
+    for (let px = 0; px < TW; px++) {
+      for (let py = 0; py < TH; py++) {
+        if (!diamondInside(px, py)) continue;
+        const t = (py - (px - 16) * 0.5 + v * 1.4) / 3.4;
+        const band = Math.floor(t);
+        const frac = t - band;
+        let c;
+        if (frac < 0.2) c = p.furrow;
+        else if (frac < 0.5) c = (band % 2 === 0) ? p.top : p.top2;
+        else c = (band % 2 === 0) ? p.bot : p.top;
+        x.fillStyle = c;
+        x.fillRect(px, py, 1, 1);
+      }
+    }
+    const flowerCols = [p.flower, p.flower2, p.flower3, p.leaf];
+    for (let i = 0; i < 5; i++) {
+      const px = 4 + Math.floor(rnd() * 22), py = 3 + Math.floor(rnd() * 9);
+      if (!diamondInside(px + 1, py + 2)) continue;
+      const c = flowerCols[(i + v) % flowerCols.length];
+      dot(px, py + 1, p.leaf, 1, 2);
+      dot(px + 1, py, c, 2, 2);
+      if (rnd() > 0.5) dot(px + 1, py, p.flower3, 1, 1);
+    }
+  } else if (kind === 'w') {
+    for (let row = 0; row < 4; row++) {
+      const yy = 2 + row * 3 + (v % 2);
       for (let k = 0; k < 3; k++) {
-        const xx = 6 + k * 8 + ((row + v) % 2) * 3;
-        x.fillRect(xx, yy, 4, 1);
-        x.fillRect(xx + 2, yy + 1, 3, 1);
+        const xx = 3 + k * 9 + ((row + v) % 2) * 3;
+        for (let dx = 0; dx < 5; dx++) {
+          if (!diamondInside(xx + dx, yy)) continue;
+          x.fillStyle = dx === 4 || dx === 0 ? p.dark : p.top2;
+          x.fillRect(xx + dx, yy, 1, 1);
+        }
+        if (diamondInside(xx + 1, yy + 1)) dot(xx + 1, yy + 1, p.dark, 3, 1);
       }
     }
-    x.fillStyle = p.dark;
-    for (let k = 0; k < 2; k++) x.fillRect(10 + k * 9, 11, 3, 1);
-  } else if (pattern === 'dots') {
-    x.fillStyle = p.dot;
-    for (let i = 0; i < 8; i++) {
-      const dx = 5 + ((i * 7 + v * 3) % 22);
-      const dy = 3 + ((i * 5 + v) % 11);
-      if (Math.abs(dx - 16) / 14 + Math.abs(dy - 8) / 7 > 0.9) continue;
-      x.fillRect(dx, dy, 1, 1);
-    }
-  } else if (pattern === 'hatch') {
-    x.strokeStyle = p.dark;
-    x.lineWidth = 1;
-    for (let i = -12; i < 28; i += 5) {
-      x.beginPath();
-      x.moveTo(i, 16);
-      x.lineTo(i + 14, 0);
-      x.stroke();
-    }
-  } else if (pattern === 'flowers') {
     for (let i = 0; i < 4; i++) {
-      const fx = 6 + ((i * 9 + v * 5) % 20);
-      const fy = 4 + ((i * 6 + v * 3) % 9);
-      if (Math.abs(fx - 16) / 14 + Math.abs(fy - 8) / 7 > 0.85) continue;
-      x.fillStyle = p.dot;
-      x.fillRect(fx, fy, 3, 3);
-      x.fillStyle = p.dark;
-      x.fillRect(fx + 1, fy - 1, 1, 1);
-      x.fillRect(fx + 1, fy + 3, 1, 1);
-      x.fillRect(fx - 1, fy + 1, 1, 1);
-      x.fillRect(fx + 3, fy + 1, 1, 1);
-    }
-  } else if (pattern === 'speckle') {
-    x.fillStyle = p.dark;
-    for (let i = 0; i < 4; i++) {
-      const dx = 7 + ((i * 8 + v * 4) % 18);
-      const dy = 4 + ((i * 5 + v * 2) % 9);
-      x.fillRect(dx, dy, 1, 1);
+      const px = 4 + Math.floor(rnd() * 24), py = 3 + Math.floor(rnd() * 10);
+      if (!diamondInside(px, py)) continue;
+      dot(px, py, p.foam, 1, 1);
     }
   }
-  x.globalAlpha = 1;
+
+  x.restore();
 }
 
-/* ---------- 큰 스프라이트 ---------- */
-let GH_SPR = null, HOUSE_SPR = {}, DEC_SPR = {}, NODE_SPR = {}, AV_CACHE = new Map();
-
-function buildGreenhouse() {
-  const W = 140, H = 112;
-  GH_SPR = mk(W, H, (x) => {
-    const ax = 70, ay = 48;
-    const A = [ax, ay], B = [ax + 32, ay + 16], C = [ax, ay + 32], D = [ax - 32, ay + 16];
-    const Hh = 21;
-    const up = (p, h) => [p[0], p[1] - h];
-    const A1 = up(A, Hh), B1 = up(B, Hh), C1 = up(C, Hh), D1 = up(D, Hh);
-    const apexH = 15;
-    const M1 = [(A1[0] + B1[0]) / 2, (A1[1] + B1[1]) / 2 - apexH];
-    const M2 = [(D1[0] + C1[0]) / 2, (D1[1] + C1[1]) / 2 - apexH];
-
-    polyPix(x, [[A[0], A[1] + 2], [B[0] + 2, B[1] + 2], [C[0], C[1] + 5], [D[0] - 2, D[1] + 2]], 'rgba(50,70,45,.20)');
-    diamondRows(x, ax, ay, 64, 32, '#f0e6cf', '#e3d6b8');
-    for (let i = 0; i < 32; i++) {
-      const t = 1 - Math.abs(((i + 0.5) / 32) * 2 - 1);
-      const ww = Math.round(64 * t * 1.07);
-      x.fillStyle = 'rgba(120,95,60,.20)';
-      x.fillRect(ax - Math.floor(ww / 2), ay + i, 1, 1);
-      x.fillRect(ax + Math.floor(ww / 2) - 1, ay + i, 1, 1);
-    }
-    polyPix(x, [A, B, B1, A1], '#a9d8d0', 0.9);
-    polyPix(x, [A, D, D1, A1], '#9bcdc5', 0.9);
-    polyPix(x, [A1, B1, C1, D1], '#d7eccd', 0.8);
-    const pots = [[ax - 12, ay + 24], [ax + 12, ay + 24], [ax, ay + 18], [ax - 22, ay + 20], [ax + 22, ay + 20]];
-    pots.forEach(([px, py], i) => {
-      x.fillStyle = '#c98f5f'; x.fillRect(px - 4, py, 8, 5);
-      x.fillStyle = '#8fc46f'; x.fillRect(px - 3, py - 6, 6, 6);
-      x.fillStyle = '#a9d886'; x.fillRect(px - 1, py - 9, 3, 4);
-      if (i % 2 === 0) { x.fillStyle = '#f5a8c0'; x.fillRect(px, py - 8, 2, 2); }
-    });
-    polyPix(x, [D, C, C1, D1], '#c3e7df', 0.62);
-    polyPix(x, [C, B, B1, C1], '#b2dbd3', 0.62);
-    const frame = '#456151';
-    const mull = (p0, p1, n) => {
-      for (let i = 1; i < n; i++) {
-        const t = i / n;
-        const a = [p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t];
-        x.fillStyle = frame;
-        x.fillRect(Math.round(a[0]), Math.round(a[1]) - Hh, 1, Hh);
-      }
+/* ---------- 이미지 스프라이트 에셋 ---------- */
+const ART = {};
+const ART_DEF = {
+  greenhouse: 'greenhouse.png',
+  house_warm: 'house_warm.png',
+  house_blue: 'house_blue.png',
+  tree_oak: 'tree_oak.png',
+  tree_fruit: 'tree_fruit.png',
+  bush_flower: 'bush_flower.png',
+  rock: 'rock.png',
+  log: 'log.png',
+  seedbag: 'seedbag.png',
+  char_dad: 'char_dad.png',
+  char_mom: 'char_mom.png',
+  char_sprout: 'char_sprout.png',
+  char_scout: 'char_scout.png'
+};
+function loadArt() {
+  for (const [key, file] of Object.entries(ART_DEF)) {
+    const img = new Image();
+    img.decoding = 'async';
+    ART[key] = { img, ready: false };
+    img.onload = () => {
+      ART[key].ready = true;
+      if (key === 'greenhouse') buildGreenhouseHit();
+      if (key.startsWith('char_')) { primeCharSprite(key); refreshCharPreviews(); }
     };
-    mull(D, C, 2); mull(C, B, 2);
-    x.fillStyle = frame;
-    x.fillRect(D[0], D[1], 1, -Hh); x.fillRect(C[0] - 1, C[1], 2, -Hh); x.fillRect(B[0] - 1, B[1], 1, -Hh);
-    x.fillStyle = 'rgba(255,255,255,.6)';
-    x.fillRect(D[0] + 6, D[1] - 14, 2, 9);
-    x.fillRect(C[0] + 5, C[1] - 15, 2, 10);
-    polyPix(x, [A1, D1, M2, M1], '#eaf7f1', 0.97);
-    polyPix(x, [B1, C1, M2, M1], '#dff2ec', 0.97);
-    x.fillStyle = frame;
-    const line = (p0, p1) => {
-      const steps = Math.max(Math.abs(p1[0] - p0[0]), Math.abs(p1[1] - p0[1]));
-      for (let i = 0; i <= steps; i++) {
-        const t = i / steps;
-        x.fillRect(Math.round(p0[0] + (p1[0] - p0[0]) * t), Math.round(p0[1] + (p1[1] - p0[1]) * t), 1, 1);
-      }
-    };
-    line(A1, M1); line(M1, B1); line(A1, M2); line(M2, D1); line(B1, M1); line(C1, M2); line(M2, M1);
-    line(A1, C1); line(B1, D1);
-    x.fillStyle = '#f2c96a'; x.fillRect(Math.round(M1[0]) - 1, Math.round(M1[1]) - 2, 3, 3);
-    x.fillStyle = '#fff6d8'; x.fillRect(Math.round(M1[0]), Math.round(M1[1]) - 3, 1, 1);
-  });
-  GH_SPR = outlineSprite(GH_SPR, PAL.outline);
-  GH_HIT = null;
+    img.src = '/assets/' + file;
+  }
+}
+function artReady(key) { return !!(ART[key] && ART[key].ready); }
+/** 에셋을 바닥 기준점(sx, sy)에 그린다. lift = 바닥에서 띄울 픽셀 */
+function drawArt(key, sx, sy, lift = 0, scale = 1) {
+  const a = ART[key];
+  if (!a || !a.ready) return false;
+  const w = a.img.width * scale, h = a.img.height * scale;
+  ctx.drawImage(a.img, Math.round(sx - w / 2), Math.round(sy - h + lift), Math.round(w), Math.round(h));
+  return true;
+}
+function artHeight(key, scale = 1) {
+  const a = ART[key];
+  return a && a.ready ? a.img.height * scale : 34;
 }
 
-/* 온실 픽셀 알파 판정용 캐시 */
-let GH_HIT = null;
+/* 온실 히트박스 (이미지 알파 판정) */
+let GH_HIT = null, GH_HIT_W = 0, GH_HIT_H = 0;
+function buildGreenhouseHit() {
+  const a = ART.greenhouse;
+  if (!a || !a.ready) return;
+  const c = document.createElement('canvas');
+  c.width = a.img.width; c.height = a.img.height;
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  g.drawImage(a.img, 0, 0);
+  GH_HIT_W = c.width; GH_HIT_H = c.height;
+  GH_HIT = g.getImageData(0, 0, c.width, c.height).data;
+}
 function ghContains(px, py) {
-  if (!GH_SPR) return false;
+  if (!GH_HIT) return false;
   const { sx, sy } = tileScreen(5.5, 5.5, 0);
-  const gx = Math.round(px - (sx - 71));
-  const gy = Math.round(py - (sy - 65));
-  if (gx < 0 || gy < 0 || gx >= GH_SPR.width || gy >= GH_SPR.height) return false;
-  if (!GH_HIT) {
-    GH_HIT = GH_SPR.getContext('2d').getImageData(0, 0, GH_SPR.width, GH_SPR.height).data;
-  }
-  return GH_HIT[(gy * GH_SPR.width + gx) * 4 + 3] > 24;
+  const left = sx - GH_HIT_W / 2;
+  const top = sy + 17 - GH_HIT_H;
+  const gx = Math.round(px - left);
+  const gy = Math.round(py - top);
+  if (gx < 0 || gy < 0 || gx >= GH_HIT_W || gy >= GH_HIT_H) return false;
+  return GH_HIT[(gy * GH_HIT_W + gx) * 4 + 3] > 24;
 }
 
-function buildHouses() {
-  HOUSE_SPR = {};
-  const cfgs = [
-    { wall: '#f4dfba', wall2: '#e2c79c', roof: '#d9784f', roof2: '#b95f3c', door: '#7c4b2e' },
-    { wall: '#e7efd7', wall2: '#d3e0c0', roof: '#6f9dc0', roof2: '#557f9f', door: '#5f4732' }
-  ];
-  cfgs.forEach((c, ci) => {
-    const spr = mk(64, 78, (x) => {
-      const A = [32, 52], B = [50, 61], C = [32, 70], D = [14, 61];
-      const Hh = 17;
-      const up = (p, h) => [p[0], p[1] - h];
-      const A1 = up(A, Hh), B1 = up(B, Hh), C1 = up(C, Hh), D1 = up(D, Hh);
-      const apex = [32, A1[1] - 13];
-      // 그림자
-      polyPix(x, [[A[0], A[1] + 2], [B[0] + 2, B[1] + 2], [C[0], C[1] + 4], [D[0] - 2, D[1] + 2]], 'rgba(50,70,45,.20)');
-      // 벽 (뒤는 어둡게, 앞은 밝게)
-      polyPix(x, [A, B, B1, A1], c.wall2);
-      polyPix(x, [A, D, D1, A1], c.wall2);
-      polyPix(x, [D, C, C1, D1], c.wall);
-      polyPix(x, [C, B, B1, C1], c.wall);
-      // 창문
-      x.fillStyle = '#ffe9a8'; x.fillRect(D[0] + 4, D[1] - 12, 5, 5);
-      x.fillStyle = '#8f6a45'; x.fillRect(D[0] + 4, D[1] - 12, 5, 1); x.fillRect(D[0] + 6, D[1] - 12, 1, 5);
-      x.fillStyle = '#ffe9a8'; x.fillRect(C[0] + 3, C[1] - 11, 4, 4);
-      // 문
-      x.fillStyle = c.door; x.fillRect(C[0] - 7, C[1] - 11, 5, 10);
-      x.fillStyle = '#ffe7b0'; x.fillRect(C[0] - 4, C[1] - 6, 1, 1);
-      // 지붕 (피라미드)
-      polyPix(x, [A1, D1, apex], c.roof);
-      polyPix(x, [B1, C1, apex], c.roof2);
-      polyPix(x, [D1, C1, apex], c.roof);
-      polyPix(x, [A1, B1, apex], c.roof2);
-      // 지붕 능선
-      x.fillStyle = 'rgba(255,255,255,.5)';
-      x.fillRect(apex[0], apex[1], 1, A1[1] - apex[1]);
-      // 굴뚝
-      x.fillStyle = '#c9a488'; x.fillRect(B1[0] - 6, B1[1] - 16, 5, 10);
-      x.fillStyle = '#a9866c'; x.fillRect(B1[0] - 6, B1[1] - 16, 5, 2);
-    });
-    HOUSE_SPR['house' + (ci + 1)] = outlineSprite(spr, PAL.outline);
-  });
+/* ---------- 도트 캐릭터 (역할별 스프라이트 + 색 커스터마이즈) ---------- */
+let PREVIEW_HOOKS = [];
+function refreshCharPreviews() {
+  PREVIEW_HOOKS.forEach(fn => { try { fn(); } catch (e) { /* 미리보기 없음 */ } });
 }
-
-function buildDecs() {
-  DEC_SPR = {};
-  DEC_SPR.tree = outlineSprite(mk(28, 40, (x) => {
-    x.fillStyle = 'rgba(50,70,45,.18)'; x.fillRect(9, 35, 12, 3);
-    x.fillStyle = '#9a6b45'; x.fillRect(12, 22, 4, 13);
-    x.fillStyle = '#835a39'; x.fillRect(12, 22, 1, 13);
-    const blob = (cx, cy, w, h, col, col2) => {
-      x.fillStyle = col;
-      for (let i = 0; i < h; i++) {
-        const t = 1 - Math.abs(((i + 0.5) / h) * 2 - 1);
-        const ww = clamp(Math.round(w * Math.sqrt(t)), 2, w);
-        x.fillRect(cx - Math.floor(ww / 2), cy + i, ww, 1);
-      }
-      x.fillStyle = col2; x.fillRect(cx - 3, cy + 2, 3, 2);
-    };
-    blob(14, 6, 22, 20, '#7cbe6f', '#a8dc92');
-    blob(8, 12, 14, 12, '#6db362', '#95d083');
-    blob(20, 13, 13, 11, '#77b96b', '#a2d78d');
-    x.fillStyle = '#f6d07a';
-    x.fillRect(9, 12, 2, 2); x.fillRect(18, 16, 2, 2);
-  }), PAL.outline);
-  DEC_SPR.rock = outlineSprite(mk(20, 18, (x) => {
-    x.fillStyle = 'rgba(50,70,45,.18)'; x.fillRect(4, 13, 12, 3);
-    x.fillStyle = '#b9b3a4'; x.fillRect(5, 7, 10, 7);
-    x.fillStyle = '#cfc9ba'; x.fillRect(6, 6, 8, 3);
-    x.fillStyle = '#9a9488'; x.fillRect(5, 12, 10, 2);
-    x.fillStyle = '#dcd7c9'; x.fillRect(8, 7, 3, 1);
-    x.fillStyle = '#8fc47a'; x.fillRect(12, 11, 3, 2);
-  }), PAL.outline);
-  DEC_SPR.bush = outlineSprite(mk(22, 20, (x) => {
-    x.fillStyle = 'rgba(50,70,45,.16)'; x.fillRect(4, 15, 14, 2);
-    x.fillStyle = '#7ab96b'; x.fillRect(4, 9, 14, 7);
-    x.fillStyle = '#8fcd7d'; x.fillRect(3, 7, 16, 5);
-    x.fillStyle = '#a6dc90'; x.fillRect(6, 6, 8, 3);
-    x.fillStyle = '#f3a9c1'; x.fillRect(7, 9, 2, 2); x.fillRect(12, 8, 2, 2);
-    x.fillStyle = '#fff'; x.fillRect(7, 9, 1, 1);
-  }), PAL.outline);
-  DEC_SPR.flowers = outlineSprite(mk(22, 18, (x) => {
-    x.fillStyle = '#7dbb6a'; x.fillRect(4, 11, 14, 4);
-    [[6, 6], [11, 4], [16, 7]].forEach(([px, py], i) => {
-      x.fillStyle = '#6fae5e'; x.fillRect(px + 1, py + 3, 1, 5);
-      x.fillStyle = ['#f7a7c2', '#f7d78a', '#c7a7f2'][i];
-      x.fillRect(px, py, 3, 3);
-      x.fillStyle = '#fff5d8'; x.fillRect(px + 1, py + 1, 1, 1);
-    });
-  }), PAL.outline);
-}
-
-function buildNodes() {
-  NODE_SPR = {};
-  NODE_SPR.wood = outlineSprite(mk(16, 16, (x) => {
-    x.fillStyle = '#a9744a'; x.fillRect(3, 7, 10, 4);
-    x.fillStyle = '#c08a5c'; x.fillRect(4, 6, 8, 2);
-    x.fillStyle = '#e0b985'; x.fillRect(11, 7, 2, 4);
-    x.fillStyle = '#8b5b34'; x.fillRect(11, 8, 2, 1);
-    x.fillStyle = '#8fc47a'; x.fillRect(6, 5, 3, 1);
-  }), PAL.outline);
-  NODE_SPR.seed = outlineSprite(mk(16, 16, (x) => {
-    x.fillStyle = '#6fae5e'; x.fillRect(8, 9, 1, 5);
-    x.fillStyle = '#f7a7c2'; x.fillRect(5, 5, 4, 4);
-    x.fillStyle = '#f7d78a'; x.fillRect(9, 4, 4, 4);
-    x.fillStyle = '#fff6d8'; x.fillRect(6, 6, 1, 1); x.fillRect(10, 5, 1, 1);
-  }), PAL.outline);
-  NODE_SPR.stone = outlineSprite(mk(16, 16, (x) => {
-    x.fillStyle = '#b6b0a2'; x.fillRect(4, 8, 8, 5);
-    x.fillStyle = '#cfc9ba'; x.fillRect(5, 6, 6, 3);
-    x.fillStyle = '#9b9589'; x.fillRect(4, 12, 8, 1);
-    x.fillStyle = '#ded9ca'; x.fillRect(6, 7, 2, 1);
-  }), PAL.outline);
-}
-
-/* ---------- 도트 캐릭터 ---------- */
-const AVATAR_ROWS = [
-  '....aaaa....',
-  '...aaaaaa...',
-  '..aaaaaaaa..',
-  '..aeaaaaea..',
-  '..aaaaaaaa..',
-  '...aammaa...',
-  '..bbbbbbbb..',
-  '.abbbbbbbba.',
-  '.abbbbbbbba.',
-  '..bbbbbbbb..',
-  '..bbbbbbbb..',
-  '..bbb..bbb..',
-  '.bbbb..bbbb.',
-  '.ssss..ssss.'
-];
 const SKINS = [{ a: '#f7e3c8' }, { a: '#ecc9a4' }, { a: '#cfe6c0' }, { a: '#f3cbc0' }];
-const OUTFITS = [{ b: '#8fbf7a', s: '#6fa45c' }, { b: '#f2b96b', s: '#d29a4f' }, { b: '#8fb6df', s: '#6f97c4' }, { b: '#e79bb4', s: '#c97f99' }, { b: '#c3a8e6', s: '#a385cc' }];
+const OUTFITS = [{ b: '#8fbf7a' }, { b: '#f2b96b' }, { b: '#8fb6df' }, { b: '#e79bb4' }, { b: '#c3a8e6' }];
 const HATS = ['없음', '🌿', '🍄', '👒'];
+const CHAR_ROLE = { dad: 'char_dad', mom: 'char_mom', sprout: 'char_sprout', guest: 'char_scout' };
+const CHAR_CACHE = new Map();
+const CHAR_PRIME = {};
 
-function drawAvatar(x, cfg, scale, ox, oy, t) {
-  const sk = SKINS[(cfg.skin || 0) % SKINS.length], of = OUTFITS[(cfg.outfit || 0) % OUTFITS.length];
-  const map = { a: sk.a, b: of.b, s: of.s, e: '#3a2a1e', m: '#c9737f' };
-  const bob = t ? Math.round(Math.sin(t / 120)) : 0;
-  oy += bob;
-  for (let r = 0; r < AVATAR_ROWS.length; r++) {
-    const row = AVATAR_ROWS[r];
-    for (let c = 0; c < row.length; c++) {
-      const ch = row[c];
-      if (ch === '.') continue;
-      x.fillStyle = map[ch] || '#000';
-      x.fillRect(ox + c * scale, oy + r * scale, scale, scale);
+function rgb2hsl(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+  let h = 0, s = 0;
+  const l = (mx + mn) / 2;
+  if (mx !== mn) {
+    const d = mx - mn;
+    s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+    if (mx === r) h = (g - b) / d + (g < b ? 6 : 0);
+    else if (mx === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h /= 6;
+  }
+  return [h * 360, s, l];
+}
+function hsl2rgb(h, s, l) {
+  h = (((h % 360) + 360) % 360) / 360;
+  if (s === 0) { const v = Math.round(l * 255); return [v, v, v]; }
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  const hue = t => {
+    if (t < 0) t += 1;
+    if (t > 1) t -= 1;
+    if (t < 1 / 6) return p + (q - p) * 6 * t;
+    if (t < 1 / 2) return q;
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+    return p;
+  };
+  return [Math.round(hue(h + 1 / 3) * 255), Math.round(hue(h) * 255), Math.round(hue(h - 1 / 3) * 255)];
+}
+function hexRgb(hex) {
+  const v = parseInt(hex.slice(1), 16);
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+}
+function hueDist(a, b) {
+  return Math.abs(((a - b + 540) % 360) - 180);
+}
+
+function primeCharSprite(name) {
+  const a = ART[name];
+  if (!a || !a.ready || CHAR_PRIME[name]) return;
+  const c = document.createElement('canvas');
+  c.width = a.img.width; c.height = a.img.height;
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  g.drawImage(a.img, 0, 0);
+  const data = g.getImageData(0, 0, c.width, c.height);
+  // 몸통 영역에서 옷 대표 색조 찾기
+  const bins = new Array(24).fill(0);
+  for (let y = Math.floor(c.height * 0.55); y < c.height; y++) {
+    for (let x = 0; x < c.width; x++) {
+      const i = (y * c.width + x) * 4;
+      if (data.data[i + 3] < 128) continue;
+      const [h, s, l] = rgb2hsl(data.data[i], data.data[i + 1], data.data[i + 2]);
+      if (s < 0.18 || l < 0.12) continue;
+      bins[Math.min(23, Math.floor(h / 15))]++;
     }
   }
-  const hat = (cfg.hat || 0) % 4;
-  const px = (c, r, w, h, col) => { x.fillStyle = col; x.fillRect(ox + c * scale, oy + r * scale, w * scale, h * scale); };
-  if (hat === 1) {
-    px(5, -1, 2, 1, '#6fae5e'); px(4, -1, 1, 2, '#8fce7a'); px(7, -2, 1, 1, '#8fce7a');
-  } else if (hat === 2) {
-    px(3, -1, 6, 2, '#e07b6a'); px(4, -2, 4, 1, '#f09580');
-    px(4, -1, 1, 1, '#fff2e0'); px(6, -1, 1, 1, '#fff2e0');
-  } else if (hat === 3) {
-    px(2, -1, 8, 1, '#e8c983'); px(3, -2, 6, 1, '#f2d99b'); px(4, -3, 4, 1, '#f2d99b');
+  let best = 0, bestN = -1;
+  bins.forEach((n, i) => { if (n > bestN) { bestN = n; best = i; } });
+  CHAR_PRIME[name] = { canvas: c, data, bodyHue: best * 15 + 7 };
+}
+
+function charSprite(role, cfg) {
+  const name = CHAR_ROLE[role] || 'char_scout';
+  const prime = CHAR_PRIME[name];
+  if (!prime) return null;
+  const skin = Math.abs((cfg && cfg.skin) | 0) % SKINS.length;
+  const outfit = Math.abs((cfg && cfg.outfit) | 0) % OUTFITS.length;
+  const key = `${name}:${skin}:${outfit}`;
+  if (CHAR_CACHE.has(key)) return CHAR_CACHE.get(key);
+  if (skin === 0 && outfit === 0) { CHAR_CACHE.set(key, prime.canvas); return prime.canvas; }
+  const w = prime.canvas.width, h = prime.canvas.height;
+  const out = document.createElement('canvas');
+  out.width = w; out.height = h;
+  const og = out.getContext('2d');
+  const id = og.createImageData(w, h);
+  const src = prime.data.data, dst = id.data;
+  const outCol = rgb2hsl(...hexRgb(OUTFITS[outfit].b));
+  const skinCol = rgb2hsl(...hexRgb(SKINS[skin].a));
+  const bodyHue = prime.bodyHue;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      dst[i] = src[i]; dst[i + 1] = src[i + 1]; dst[i + 2] = src[i + 2]; dst[i + 3] = src[i + 3];
+      if (src[i + 3] < 128) continue;
+      const [hue, s, l] = rgb2hsl(src[i], src[i + 1], src[i + 2]);
+      const inHead = y < h * 0.5;
+      if (!inHead && s > 0.16 && hueDist(hue, bodyHue) < 34) {
+        const [r, g, b] = hsl2rgb(outCol[0], Math.min(1, s * 0.95 + 0.06), Math.max(0.14, Math.min(0.9, l * 0.92 + 0.04)));
+        dst[i] = r; dst[i + 1] = g; dst[i + 2] = b;
+      } else if (inHead && y > h * 0.1 && s > 0.12 && s < 0.5 && hue > 8 && hue < 48 && l > 0.42) {
+        const [r, g, b] = hsl2rgb(skinCol[0] + (hue - skinCol[0]) * 0.2, s, l * 0.55 + skinCol[2] * 0.45);
+        dst[i] = r; dst[i + 1] = g; dst[i + 2] = b;
+      }
+    }
   }
+  og.putImageData(id, 0, 0);
+  CHAR_CACHE.set(key, out);
+  return out;
 }
 
-function avatarSprite(cfg) {
-  const key = `${cfg.skin}-${cfg.outfit}-${cfg.hat}`;
-  if (AV_CACHE.has(key)) return AV_CACHE.get(key);
-  const scale = 2;
-  const base = mk(12 * scale + 8, (AVATAR_ROWS.length + 3) * scale + 8, (x) => {
-    drawAvatar(x, cfg, scale, 4, 3 * scale + 4);
-  });
-  const spr = outlineSprite(base, PAL.outline);
-  AV_CACHE.set(key, spr);
-  return spr;
+/** 캐릭터를 바닥 기준점에 그린다 (그림자 포함) */
+function drawCharAt(role, cfg, sx, sy, opt = {}) {
+  const spr = charSprite(role, cfg);
+  const w = spr ? spr.width : 24, h = spr ? spr.height : 34;
+  ctx.globalAlpha = opt.alpha == null ? 0.3 : opt.alpha;
+  ctx.fillStyle = '#2b1d14';
+  ctx.beginPath();
+  ctx.ellipse(sx, sy + 1, Math.max(7, w * 0.36), Math.max(3, w * 0.16), 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  if (!spr) return h;
+  const bob = opt.bob || 0;
+  const drawY = Math.round(sy - h + 2 + bob);
+  if (opt.flip) {
+    ctx.save();
+    ctx.translate(Math.round(sx), 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(spr, -Math.round(w / 2), drawY);
+    ctx.restore();
+  } else {
+    ctx.drawImage(spr, Math.round(sx - w / 2), drawY);
+  }
+  return h;
 }
 
-function drawAvatarInto(canvasEl, cfg) {
+/** 설정/입장 미리보기 캔버스에 캐릭터 그리기 */
+function drawCharInto(canvasEl, role, cfg) {
   const c = canvasEl.getContext('2d');
   c.imageSmoothingEnabled = false;
   c.clearRect(0, 0, canvasEl.width, canvasEl.height);
-  const scale = Math.max(2, Math.floor(Math.min(canvasEl.width / 16, canvasEl.height / 20)));
-  drawAvatar(c, cfg, scale, Math.floor((canvasEl.width - 12 * scale) / 2), Math.floor((canvasEl.height - 14 * scale) / 2) + 2);
+  const spr = charSprite(role, cfg);
+  if (!spr) return;
+  const scale = Math.max(1, Math.min(Math.floor(canvasEl.width / spr.width), Math.floor(canvasEl.height / spr.height)));
+  const w = spr.width * scale, h = spr.height * scale;
+  c.drawImage(spr, Math.floor((canvasEl.width - w) / 2), Math.floor((canvasEl.height - h) / 2), w, h);
 }
 
 /* ---------- 지도 ---------- */
@@ -649,13 +720,169 @@ function findPath(fromX, fromY, toX, toY) {
 const labelsEl = $('#labels');
 const labelEls = new Map();
 
+/** 섬 아래 부드러운 그림자 */
+function drawIslandShadow() {
+  const top = OY, mid = OY + 96, bot = OY + 192;
+  for (const [off, alpha] of [[9, 0.07], [5, 0.09], [2, 0.11]]) {
+    ctx.fillStyle = `rgba(72,58,42,${alpha})`;
+    ctx.beginPath();
+    ctx.moveTo(OX, top + off);
+    ctx.lineTo(OX + 192, mid + off);
+    ctx.lineTo(OX, bot + off);
+    ctx.lineTo(OX - 192, mid + off);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
+/** 세로 옆면(지층) — 기울어진 지층선을 따라 컬럼 단위로 채운다 */
+function drawTileSide(g, dir, sx, sy, D, p, seed) {
+  if (D <= 0) return;
+  for (let i = 0; i <= 16; i++) {
+    const x = dir === 'se' ? sx + i : sx - i;
+    const surface = sy + 16 - Math.round(i * 0.5);
+    for (let d = 0; d < D; d++) {
+      const y = surface + d;
+      const jag = hash2(i * 3, seed + 7, 5) > 0.62 ? 1 : 0;
+      const lip = 4 + jag;
+      let c;
+      if (d === 0) c = p.lip2;
+      else if (d < lip) c = p.lip;
+      else if (d < lip + 4) c = p.soil1;
+      else if (d < D - 5) c = (Math.floor((d - lip) / 5) % 2 === 0) ? p.soil2 : p.soil3;
+      else if (d < D - 2) c = p.soil3;
+      else c = p.soilEdge;
+      g.fillStyle = c;
+      g.fillRect(x, y, 1, 1);
+      if (d > lip + 2 && d < D - 3 && hash2(x, y, seed + 11) > 0.9) {
+        g.fillStyle = p.pebble;
+        g.fillRect(x, y, 1, 1);
+      }
+    }
+  }
+}
+
+/** 지형 경계(종류가 바뀌는 곳) 1px 선 */
+function drawTileSeams() {
+  const line = (x1, y1, x2, y2) => {
+    ctx.beginPath();
+    ctx.moveTo(x1, y1 + 0.5);
+    ctx.lineTo(x2, y2 + 0.5);
+    ctx.stroke();
+  };
+  ctx.save();
+  ctx.lineWidth = 1;
+  for (let y = 0; y < MAP_N; y++) {
+    for (let x = 0; x < MAP_N; x++) {
+      const i = idxOf(x, y);
+      const kind = T.tiles[i] || 'g';
+      const z = T.heights[i] || 0;
+      const { sx, sy } = tileScreen(x, y, z);
+      const nb = [[x, y - 1, [sx, sy, sx + 16, sy + 8]], [x + 1, y, [sx + 16, sy + 8, sx, sy + 16]],
+        [x, y + 1, [sx, sy + 16, sx - 16, sy + 8]], [x - 1, y, [sx - 16, sy + 8, sx, sy]]];
+      for (const [nx, ny, seg] of nb) {
+        const off = nx < 0 || ny < 0 || nx >= MAP_N || ny >= MAP_N;
+        if (off) {
+          // 뒤쪽(북동·북서) 테두리만 외곽선 — 앞쪽은 절벽 단면이 이어진다
+          const backEdge = ny < 0 || nx < 0;
+          const frontEdge = nx >= MAP_N || ny >= MAP_N;
+          if (backEdge && !frontEdge) {
+            ctx.strokeStyle = 'rgba(74,51,40,.38)';
+            line(seg[0], seg[1], seg[2], seg[3]);
+          }
+          continue;
+        }
+        const j = idxOf(nx, ny);
+        if ((T.tiles[j] || 'g') === kind) continue;
+        if ((T.heights[j] || 0) !== z) continue;
+        const nk = T.tiles[j] || 'g';
+        const nearWater = kind === 'w' || nk === 'w';
+        if (kind === 'w') {
+          ctx.strokeStyle = 'rgba(236,253,255,.85)';
+          line(seg[0], seg[1], seg[2], seg[3]);
+          ctx.strokeStyle = 'rgba(80,160,190,.35)';
+          line(seg[0], seg[1] + 1, seg[2], seg[3] + 1);
+        } else if (nk === 'w') {
+          ctx.strokeStyle = 'rgba(80,160,190,.30)';
+          line(seg[0], seg[1], seg[2], seg[3]);
+        } else {
+          ctx.strokeStyle = 'rgba(74,51,40,.22)';
+          line(seg[0], seg[1], seg[2], seg[3]);
+        }
+      }
+    }
+  }
+  ctx.restore();
+}
+
+/** 3×3 블록 선택 하이라이트 (청록→황금 글로우) */
+function drawBlockGlow(bx, by, ts) {
+  ctx.save();
+  const pulse = 0.72 + Math.sin(ts / 420) * 0.12;
+  for (let y = by * BLOCK; y < Math.min(MAP_N, by * BLOCK + BLOCK); y++) {
+    for (let x = bx * BLOCK; x < Math.min(MAP_N, bx * BLOCK + BLOCK); x++) {
+      const z = T.heights[idxOf(x, y)] || 0;
+      const { sx, sy } = tileScreen(x, y, z);
+      const t = (x - bx * BLOCK) + (y - by * BLOCK);
+      const g = ctx.createLinearGradient(sx - 16, sy, sx + 16, sy + 16);
+      g.addColorStop(0, `rgba(110,240,225,${0.42 * pulse})`);
+      g.addColorStop(1, `rgba(255,205,96,${0.46 * pulse})`);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy); ctx.lineTo(sx + 16, sy + 8); ctx.lineTo(sx, sy + 16); ctx.lineTo(sx - 16, sy + 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.shadowColor = t % 2 === 0 ? 'rgba(110,235,225,.9)' : 'rgba(255,205,96,.9)';
+      ctx.shadowBlur = 8;
+      ctx.strokeStyle = t % 2 === 0 ? 'rgba(150,250,240,.95)' : 'rgba(255,220,130,.95)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy + 0.5); ctx.lineTo(sx + 16, sy + 8.5); ctx.lineTo(sx, sy + 16.5); ctx.lineTo(sx - 16, sy + 8.5);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+    }
+  }
+  // 솟는 빛기둥
+  const top = tileScreen(bx * BLOCK, by * BLOCK, 0);
+  const left = tileScreen(bx * BLOCK, by * BLOCK + BLOCK, 0);
+  const right = tileScreen(bx * BLOCK + BLOCK, by * BLOCK, 0);
+  const upGrad = ctx.createLinearGradient(0, top.sy - 26, 0, top.sy + 8);
+  upGrad.addColorStop(0, 'rgba(180,245,235,0)');
+  upGrad.addColorStop(1, 'rgba(190,245,235,.28)');
+  ctx.fillStyle = upGrad;
+  ctx.beginPath();
+  ctx.moveTo(top.sx, top.sy - 20);
+  ctx.lineTo(right.sx, right.sy - 12);
+  ctx.lineTo(top.sx, top.sy + 8);
+  ctx.lineTo(left.sx, left.sy - 12);
+  ctx.closePath();
+  ctx.fill();
+  // 반짝임
+  for (let k = 0; k < 7; k++) {
+    const px = bx * BLOCK + ((k * 7) % BLOCK), py = by * BLOCK + ((k * 5) % BLOCK);
+    const { sx, sy } = tileScreen(px, py, T.heights[idxOf(px, py)] || 0);
+    const ph = ((ts / 900) + k * 0.13) % 1;
+    const a = Math.sin(ph * Math.PI);
+    ctx.fillStyle = `rgba(255,255,235,${0.85 * a})`;
+    const ox = sx + ((k * 13) % 12) - 6, oy = sy + 4 + ((k * 7) % 8);
+    ctx.fillRect(ox, oy, 1, 1);
+    ctx.fillRect(ox - 1 + (k % 2), oy, 3, 1);
+    ctx.fillRect(ox, oy - 1 + (k % 2), 1, 3);
+  }
+  ctx.restore();
+}
+
 function drawScene(ts) {
   const dt = Math.min(80, ts - (S.lastTs || ts));
   S.lastTs = ts;
   updateWalk(dt);
   updateRemotes(dt);
 
+  ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, CW, CH);
+
+  drawIslandShadow();
 
   // 타일 (뒤 → 앞)
   for (let d = 0; d <= 2 * (MAP_N - 1); d++) {
@@ -666,12 +893,26 @@ function drawScene(ts) {
       const kind = T.tiles[i] || 'g';
       const z = T.heights[i] || 0;
       const { sx, sy } = tileScreen(x, y, z);
-      const col = COL[kind + z];
-      const top = TOP[kind + (hash2(x, y, 3) > 0.66 ? 2 : hash2(x, y, 5) > 0.33 ? 1 : 0)];
-      if (col) ctx.drawImage(col, sx - 16, sy);
+      const p = PAL.kinds[kind] || PAL.kinds.g;
+      const zSW = y + 1 >= MAP_N ? -(CLIFF / ZS) : (T.heights[idxOf(x, y + 1)] || 0);
+      const zSE = x + 1 >= MAP_N ? -(CLIFF / ZS) : (T.heights[idxOf(x + 1, y)] || 0);
+      const dSW = Math.round((z - zSW) * ZS);
+      const dSE = Math.round((z - zSE) * ZS);
+      if (dSW > 0) drawTileSide(ctx, 'sw', sx, sy, Math.min(dSW, 64), p, x * 31 + y * 17);
+      if (dSE > 0) drawTileSide(ctx, 'se', sx, sy, Math.min(dSE, 64), p, x * 13 + y * 29);
+      const hsh = hash2(x, y, 3);
+      const v = hsh > 0.93 ? 4 : hsh > 0.72 ? 3 : hsh > 0.5 ? 2 : hsh > 0.28 ? 1 : 0;
+      const top = TOP[kind + v];
       if (top) ctx.drawImage(top, sx - 16, sy);
+      if (kind === 'w') {
+        const hp = hash2(x, y, 71);
+        if (hp > 0.9) ctx.drawImage(PAD_SPR, sx - 8, sy + 3);
+        else if (hp > 0.875) ctx.drawImage(DUCK_SPR, sx - 7, sy + 3 + Math.round(Math.sin(ts / 700 + x) * 0.8));
+        else if (hp > 0.855) ctx.drawImage(PAD_SPR, sx - 10, sy + 6, 12, 8);
+      }
     }
   }
+  drawTileSeams();
 
   // 오브젝트 (깊이 정렬)
   const objs = [];
@@ -691,16 +932,15 @@ function drawScene(ts) {
     const p = scoutPosition(sc.fromId);
     objs.push({ kind: 'scout', scout: sc, px: p.x, py: p.y, d: p.x + p.y, z: 0 });
   }
-  // 접속자 (나 + 다른 사람)
   const people = [];
-  if (S.me) people.push({ id: S.me.id, nick: S.me.nick, avatar: S.me.avatar, x: S.pos.x, y: S.pos.y, mine: true, dir: S.dir, moving: S.moving });
+  if (S.me) people.push({ id: S.me.id, nick: S.me.nick, role: S.me.role, avatar: S.me.avatar, x: S.pos.x, y: S.pos.y, mine: true, dir: S.dir, moving: S.moving });
   for (const pr of S.presence) {
     if (!S.me || pr.id === S.me.id) continue;
     if (pr.place !== S.place) continue;
     const pl = S.players.find(p => p.id === pr.id);
     if (!pl) continue;
     const rm = S.remotes.get(pr.id) || { x: pr.x, y: pr.y };
-    people.push({ id: pr.id, nick: pl.nick, avatar: pl.avatar, x: rm.x, y: rm.y, dir: pr.dir, moving: pr.moving });
+    people.push({ id: pr.id, nick: pl.nick, role: pl.role, avatar: pl.avatar, x: rm.x, y: rm.y, dir: pr.dir, moving: pr.moving });
   }
   for (const p of people) {
     objs.push({ kind: 'avatar', person: p, d: p.x + p.y, z: 0 });
@@ -709,69 +949,55 @@ function drawScene(ts) {
 
   for (const o of objs) {
     if (o.kind === 'dec') {
-      const off = { tree: [15, 27], rock: [11, 12], bush: [12, 13], flowers: [12, 11], house1: [32, 50], house2: [32, 50] }[o.type] || [10, 10];
-      const img = o.type.startsWith('house') ? HOUSE_SPR[o.type] : DEC_SPR[o.type];
-      if (img) ctx.drawImage(img, o.sx - off[0], o.sy - off[1]);
+      const gy = o.sy + 13;
+      if (o.type === 'house1') drawArt('house_warm', o.sx, gy);
+      else if (o.type === 'house2') drawArt('house_blue', o.sx, gy);
+      else if (o.type === 'tree') drawArt(hash2(o.x, o.y, 91) > 0.5 ? 'tree_fruit' : 'tree_oak', o.sx, gy, -1);
+      else if (o.type === 'rock') drawArt('rock', o.sx, gy + 1, 0, 0.8);
+      else if (o.type === 'bush') drawArt('bush_flower', o.sx, gy);
+      else if (o.type === 'flowers') drawArt('bush_flower', o.sx, gy + 2, 0, 0.72);
+      else drawArt('bush_flower', o.sx, gy);
     } else if (o.kind === 'node') {
-      const img = NODE_SPR[o.mat];
-      if (img) {
-        const bob = Math.sin(ts / 380 + o.idx) * 1.2;
-        ctx.drawImage(img, o.sx - 9, o.sy - 12 + bob);
+      const bob = Math.sin(ts / 420 + o.idx) * 1.4;
+      const key = o.mat === 'wood' ? 'log' : o.mat === 'stone' ? 'rock' : 'seedbag';
+      drawArt(key, o.sx, o.sy + 11, bob, o.mat === 'wood' ? 0.9 : o.mat === 'stone' ? 0.8 : 0.9);
+      // 반짝임
+      const ph = ((ts / 1100) + o.idx * 0.7) % 1;
+      const a = Math.sin(ph * Math.PI);
+      if (a > 0.05) {
+        ctx.fillStyle = `rgba(255,250,220,${0.9 * a})`;
+        const gx = o.sx + 6, gy2 = o.sy + 2 - ph * 6;
+        ctx.fillRect(gx, gy2 - 1, 1, 3);
+        ctx.fillRect(gx - 1, gy2, 3, 1);
       }
     } else if (o.kind === 'gh') {
-      if (GH_SPR) {
-        const { sx, sy } = tileScreen(5.5, 5.5, 0);
-        ctx.drawImage(GH_SPR, sx - 71, sy - 65);
-      }
+      const { sx, sy } = tileScreen(5.5, 5.5, 0);
+      drawArt('greenhouse', sx, sy + 17);
     } else if (o.kind === 'scout') {
-      const spr = avatarSprite(o.scout.avatar);
       const { sx, sy } = tileScreen(o.px, o.py, 0);
-      ctx.globalAlpha = 0.35;
-      ctx.fillStyle = '#2b1d14';
-      ctx.beginPath(); ctx.ellipse(sx, sy + 12, 9, 4, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.globalAlpha = 1;
-      ctx.drawImage(spr, sx - spr.width / 2, sy + 12 - spr.height);
+      const role = (S.players.find(p => p.id === o.scout.fromId) || {}).role || 'guest';
+      drawCharAt(role, o.scout.avatar, sx, sy + 12);
+      ctx.font = '10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('✉️', sx + 9, sy - artHeight('char_scout') + 2);
     } else if (o.kind === 'avatar') {
       const p = o.person;
       const { sx, sy } = tileScreen(p.x, p.y, 0);
-      ctx.globalAlpha = 0.32;
-      ctx.fillStyle = '#2b1d14';
-      ctx.beginPath(); ctx.ellipse(sx, sy + 12, 9, 4, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.globalAlpha = 1;
-      const spr = avatarSprite(p.avatar);
-      ctx.drawImage(spr, sx - spr.width / 2, sy + 12 - spr.height);
-      // 감정 표현
+      const bob = p.moving ? -Math.round(Math.abs(Math.sin(ts / 130)) * 1.5) : 0;
+      const h = drawCharAt(p.role, p.avatar, sx, sy + 12, {
+        bob, flip: p.dir === 'left'
+      });
       const em = S.emotes.get(p.id);
       if (em && ts - em.at < 2600) {
         ctx.font = '16px sans-serif';
         ctx.textAlign = 'center';
         const rise = Math.min(14, (ts - em.at) / 120);
-        ctx.fillText(em.emoji, sx, sy - spr.height - 4 - rise);
+        ctx.fillText(em.emoji, sx, sy + 12 - h - 4 - rise);
       }
     }
   }
 
-  // 선택 블록 하이라이트
-  if (S.blockSel) {
-    const { bx, by } = S.blockSel;
-    ctx.save();
-    ctx.strokeStyle = 'rgba(255,214,90,.95)';
-    ctx.lineWidth = 1.5;
-    for (let y = by * BLOCK; y < by * BLOCK + BLOCK; y++) {
-      for (let x = bx * BLOCK; x < bx * BLOCK + BLOCK; x++) {
-        if (x >= MAP_N || y >= MAP_N) continue;
-        const z = T.heights[idxOf(x, y)] || 0;
-        const { sx, sy } = tileScreen(x, y, z);
-        ctx.beginPath();
-        ctx.moveTo(sx, sy + 0.5); ctx.lineTo(sx + 16, sy + 8); ctx.lineTo(sx, sy + 16); ctx.lineTo(sx - 16, sy + 8);
-        ctx.closePath();
-        ctx.fillStyle = 'rgba(255,225,120,.22)';
-        ctx.fill();
-        ctx.stroke();
-      }
-    }
-    ctx.restore();
-  }
+  if (S.blockSel) drawBlockGlow(S.blockSel.bx, S.blockSel.by, ts);
 
   // 목적지 표시
   if (S.path.length) {
@@ -1403,7 +1629,9 @@ function onCanvasPointer(ev) {
 
   // 3) 온실 수확 (픽셀 알파 판정 — 지붕/몸통을 탭해도 인식)
   const tapTile = pickTile(x, y);
-  const onGreenhouse = ghContains(x, y) || (tapTile && GH_TILES.some(([gx, gy]) => tapTile.x === gx && tapTile.y === gy));
+  const onGhTile = !!(tapTile && GH_TILES.some(([gx, gy]) => tapTile.x === gx && tapTile.y === gy));
+  const inFrontOfGh = !!(tapTile && (tapTile.x + tapTile.y) >= 12);
+  const onGreenhouse = onGhTile || (inFrontOfGh && ghContains(x, y));
   if (onGreenhouse) {
     if (S.place !== S.me.id) { toast('내 마을에서만 수확할 수 있어요.', 'bad'); return; }
     send({ t: 'harvest' });
@@ -1455,12 +1683,7 @@ function setTheme(name, announce) {
   PAL = PALETTES[S.theme];
   document.body.dataset.theme = S.theme;
   localStorage.setItem(STORAGE.theme, S.theme);
-  AV_CACHE = new Map();
   buildTiles();
-  buildGreenhouse();
-  buildHouses();
-  buildDecs();
-  buildNodes();
   $$('#themeGrid .theme-card').forEach(b => b.classList.toggle('on', b.dataset.theme === S.theme));
   if (announce) toast(S.theme === 'default' ? '기본 테마' : S.theme === 'cba' ? '색각 배려 A · 적록' : '색각 배경 B · 청황', 'good');
 }
@@ -1580,7 +1803,7 @@ function renderShop(tab) {
 function renderScoutModal() {
   const me = S.me;
   if (!me) return;
-  drawAvatarInto($('#scoutPreview'), me.avatar);
+  drawCharInto($('#scoutPreview'), me.role, me.avatar);
   $('#scoutMe').textContent = `${me.nick}의 도트 캐릭터`;
   const grid = $('#scoutTargets');
   grid.innerHTML = '';
@@ -1608,6 +1831,7 @@ function renderScoutModal() {
 
 /* ---------- 설정 ---------- */
 function buildSwatches(container, kind, cfg, onChange) {
+  if (!container) return;
   container.innerHTML = `<span class="opt-label">${kind === 'skin' ? '피부' : kind === 'outfit' ? '옷' : '모자'}</span>`;
   const list = kind === 'skin' ? SKINS.map((s, i) => ({ i, color: s.a }))
     : kind === 'outfit' ? OUTFITS.map((o, i) => ({ i, color: o.b }))
@@ -1723,14 +1947,16 @@ function fitCanvas() {
 function initJoinScreen() {
   const cfg = { skin: 0, outfit: 0, hat: 0 };
   let role = 'dad';
+  let previewRole = role;
   const previews = () => {
-    drawAvatarInto($('#joinPreview'), cfg);
-    drawAvatarInto($('#setPreview'), cfg);
+    drawCharInto($('#joinPreview'), previewRole, cfg);
+    drawCharInto($('#setPreview'), previewRole, cfg);
   };
 
   buildSwatches($('#skinOpts'), 'skin', cfg, previews);
   buildSwatches($('#outfitOpts'), 'outfit', cfg, previews);
   buildSwatches($('#hatOpts'), 'hat', cfg, previews);
+  PREVIEW_HOOKS = [previews];
   previews();
 
   $$('#roleGrid .role-card').forEach(b => {
@@ -1738,10 +1964,11 @@ function initJoinScreen() {
       $$('#roleGrid .role-card').forEach(x => x.classList.remove('on'));
       b.classList.add('on');
       role = b.dataset.role;
+      previewRole = role;
       const nick = { dad: '아빠', mom: '엄마', sprout: '새싹', guest: '' }[role];
       $('#nickInput').value = nick;
       $('#curfewField').classList.toggle('hidden', role !== 'sprout' && role !== 'guest');
-      if (role === 'sprout') previews();
+      previews();
     });
   });
 
@@ -1852,10 +2079,11 @@ function openSettings() {
   $('#setAuto').checked = !!me.autoTranslate;
   $('#setChild').checked = !!me.child;
   $('#setCurfew').value = String(me.curfew.hour);
-  buildSwatches($('#setSkinOpts'), 'skin', cfg, () => drawAvatarInto($('#setPreview'), cfg));
-  buildSwatches($('#setOutfitOpts'), 'outfit', cfg, () => drawAvatarInto($('#setPreview'), cfg));
-  buildSwatches($('#setHatOpts'), 'hat', cfg, () => drawAvatarInto($('#setPreview'), cfg));
-  drawAvatarInto($('#setPreview'), cfg);
+  buildSwatches($('#setSkinOpts'), 'skin', cfg, () => drawCharInto($('#setPreview'), me.role, cfg));
+  buildSwatches($('#setOutfitOpts'), 'outfit', cfg, () => drawCharInto($('#setPreview'), me.role, cfg));
+  buildSwatches($('#setHatOpts'), 'hat', cfg, () => drawCharInto($('#setPreview'), me.role, cfg));
+  drawCharInto($('#setPreview'), me.role, cfg);
+  PREVIEW_HOOKS = [() => drawCharInto($('#setPreview'), me.role, cfg)];
   $$('#themeGrid .theme-card').forEach(b => b.classList.toggle('on', b.dataset.theme === S.theme));
   openModal('#mSettings');
 
@@ -1877,6 +2105,7 @@ function openSettings() {
 
 /* ---------- 부팅 ---------- */
 function boot() {
+  loadArt();
   const savedTheme = localStorage.getItem(STORAGE.theme) || 'default';
   setTheme(savedTheme, false);
   buildToolbar();
