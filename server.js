@@ -8,9 +8,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   loadState, saveNow, getState, getRoom, joinRoom, leaveRoom, findPlayer, snapshotFor, villageView,
-  meView, say, gather, harvest, terraform, undo, shop, dispatch, greet, tick,
+  meView, say, gather, harvestTree, harvest, terraform, undo, shop, dispatch, greet, tick,
   profile, publicPlayers, CONFIG, PRESETS, PRESET_ORDER, OPS, MAT_INFO,
-  STYLE_INFO, STYLE_ORDER, RELATIONSHIP_PRESETS, NICK_SUGGESTIONS
+  STYLE_INFO, STYLE_ORDER, NICK_SUGGESTIONS
 } from './src/world.js';
 import { START_POS, MAP_N, MAP_TILES, blockCount } from './src/terrain.js';
 
@@ -54,12 +54,12 @@ app.get('/api/meta', (req, res) => {
     presets: PRESET_ORDER.map(k => ({ key: k, ...PRESETS[k] })),
     ops: Object.fromEntries(Object.entries(OPS).map(([k, v]) => [k, { ...v, matName: MAT_INFO[v.mat].name }])),
     styles: STYLE_ORDER.map(k => ({ key: k, ...STYLE_INFO[k] })),
-    relationshipPresets: RELATIONSHIP_PRESETS,
     nickSuggestions: NICK_SUGGESTIONS,
     config: {
       dispatchCost: CONFIG.dispatchCost,
       dispatchDurationMs: CONFIG.dispatchDurationMs,
       harvestCooldownMs: CONFIG.harvestCooldownMs,
+      treeCooldownMs: CONFIG.treeCooldownMs,
       dailyCoinExchange: CONFIG.dailyCoinExchange
     }
   });
@@ -74,15 +74,15 @@ app.get('/api/room/:code', (req, res) => {
     name: r.name,
     maxPlayers: CONFIG.maxPlayers,
     players: Object.values(r.players).map(p => ({
-      id: p.id, nick: p.nick, style: p.style, relationship: p.relationship || '',
+      id: p.id, nick: p.nick, style: p.style,
       presetName: PRESETS[p.preset]?.name
     }))
   });
 });
 
 app.post('/api/join', (req, res) => {
-  const { room, nick, style, avatar, relationship, token } = req.body || {};
-  const out = joinRoom({ room: room || CONFIG.defaultRoom, nick, style, avatar, relationship, token });
+  const { room, nick, style, avatar, token } = req.body || {};
+  const out = joinRoom({ room: room || CONFIG.defaultRoom, nick, style, avatar, token });
   if (!out.ok) {
     const status = out.code === 'token-expired' ? 404 : out.code === 'room-full' ? 409 : 400;
     return res.status(status).json(out);
@@ -261,8 +261,9 @@ wss.on('connection', (ws, req) => {
 
         case 'move': {
           if (!prs) return;
-          const x = Math.max(0, Math.min(11.999, Number(msg.x)));
-          const y = Math.max(0, Math.min(11.999, Number(msg.y)));
+          const MAXP = MAP_N - 0.001;
+          const x = Math.max(0, Math.min(MAXP, Number(msg.x)));
+          const y = Math.max(0, Math.min(MAXP, Number(msg.y)));
           if (!Number.isFinite(x) || !Number.isFinite(y)) return;
           prs.x = x; prs.y = y;
           prs.dir = ['up', 'down', 'left', 'right'].includes(msg.dir) ? msg.dir : prs.dir;
@@ -296,14 +297,20 @@ wss.on('connection', (ws, req) => {
         }
 
         case 'gather': {
-          const out = gather(p, r, Number(msg.idx));
-          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad' });
+          const out = gather(p, r, Number(msg.idx), prs ? { x: prs.x, y: prs.y } : null);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'tree': {
+          const out = harvestTree(p, r, Number(msg.idx), prs ? { x: prs.x, y: prs.y } : null);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code, left: out.left });
           return dispatchEvents(out.events, r.code);
         }
 
         case 'harvest': {
-          const out = harvest(p, r);
-          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad' });
+          const out = harvest(p, r, prs ? { x: prs.x, y: prs.y } : null);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
           return dispatchEvents(out.events, r.code);
         }
 

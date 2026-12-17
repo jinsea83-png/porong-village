@@ -6,7 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {
   MAP_N, MAP_TILES, BLOCK, blockCount, blockTiles, blockProtected,
-  PRESETS, PRESET_ORDER, OPS, MAT_INFO, generateVillage, waterRatio, countWater, idxOf, inMap
+  PRESETS, PRESET_ORDER, OPS, MAT_INFO, generateVillage, waterRatio, countWater, idxOf, inMap, GH, hash2
 } from './terrain.js';
 import { checkChat, translate, LANGS } from './filter.js';
 
@@ -19,6 +19,7 @@ export const CONFIG = {
   maxPlayers: 8,
   harvestCooldownMs: Number(process.env.HARVEST_COOLDOWN_SEC || 90) * 1000,
   nodeRespawnMs: Number(process.env.NODE_RESPAWN_SEC || 30) * 1000,
+  treeCooldownMs: Number(process.env.TREE_COOLDOWN_SEC || 30) * 1000,
   dispatchArriveMs: Number(process.env.DISPATCH_ARRIVE_SEC || 6) * 1000,
   dispatchDurationMs: Number(process.env.DISPATCH_DURATION_SEC || 180) * 1000,
   dispatchCost: 30,
@@ -42,12 +43,11 @@ const STYLE_INFO = {
   fox: { key: 'fox', label: '아기 여우', emoji: '🦊', sprite: 'char_fox' }
 };
 
-/* 관계 설정은 선택사항 — 비워 두면 어떤 배지도 보이지 않는다. */
-const RELATIONSHIP_PRESETS = ['가족', '친구', '연인', '동료', '보호자', '아이'];
+/* 관계 태그 설정은 없앴다 — 방 코드·닉네임·캐릭터 외형만 고른다. */
 const NICK_SUGGESTIONS = ['포롱이', '민들레', '해바라기', '구름', '이슬', '단풍', '별빛', '바람'];
 const DEFAULT_NICK = '포롱이';
 
-export { STYLE_INFO, STYLE_ORDER, RELATIONSHIP_PRESETS, NICK_SUGGESTIONS, PRESETS, PRESET_ORDER, OPS, MAT_INFO, LANGS };
+export { STYLE_INFO, STYLE_ORDER, NICK_SUGGESTIONS, PRESETS, PRESET_ORDER, OPS, MAT_INFO, LANGS };
 
 /* ---------- 날짜(한국 시간) ---------- */
 export function kstDate(d = new Date()) {
@@ -127,13 +127,13 @@ function newSeed() {
   return crypto.randomInt(1, 2 ** 31 - 1);
 }
 
-/** 예전 상태 파일(역할 기반 p_dad/p_mom…)을 자유 설정 플레이어로 옮긴다 */
+/** 예전 상태 파일(역할 기반 p_dad/p_mom·관계 태그)을 자유 설정 플레이어로 옮긴다 */
 function migrateState(state) {
   const legacy = { dad: 'gardener', mom: 'florist', sprout: 'leaf', guest: 'traveler' };
   for (const r of Object.values(state.rooms || {})) {
     for (const p of Object.values(r.players || {})) {
       if (!p.style) p.style = legacy[p.role] || 'traveler';
-      if (typeof p.relationship !== 'string') p.relationship = '';
+      delete p.relationship;
       delete p.role;
     }
   }
@@ -156,14 +156,6 @@ function checkLabel(raw, max) {
   const text = cleanText(res.text, max);
   if (!text) return { ok: false, code: 'empty', error: '이름을 입력해 주세요.' };
   return { ok: true, text, masked: !!res.masked };
-}
-
-function checkRelationship(raw) {
-  const cleaned = cleanText(raw, 16);
-  if (!cleaned) return { ok: true, text: '', masked: false };
-  const res = checkChat(cleaned);
-  if (!res.ok) return { ok: false, code: res.code, error: res.reason };
-  return { ok: true, text: cleanText(res.text, 16), masked: !!res.masked };
 }
 
 function sanitizeAvatar(avatar, base) {
@@ -192,7 +184,7 @@ function uniqueNick(r, nick, selfId) {
   return `${base}${i}`;
 }
 
-function freshPlayer({ id, nick, style, relationship, avatar }) {
+function freshPlayer({ id, nick, style, avatar }) {
   const seed = newSeed();
   const preset = PRESET_ORDER[crypto.randomInt(0, PRESET_ORDER.length)];
   const map = generateVillage(preset, seed);
@@ -201,7 +193,6 @@ function freshPlayer({ id, nick, style, relationship, avatar }) {
     token: crypto.randomUUID(),
     nick,
     style,
-    relationship: relationship || '',
     avatar: sanitizeAvatar(avatar),
     lang: 'ko',
     autoTranslate: true,
@@ -214,6 +205,7 @@ function freshPlayer({ id, nick, style, relationship, avatar }) {
     rare: 0,
     exchange: { date: kstDate(), spent: 0 },
     harvestAt: 0,
+    treeCd: {},
     terra: { undo: null },
     scout: { run: null, daily: { date: kstDate(), mat: 0, coin: 0 }, news: [] },
     visited: {},
@@ -227,7 +219,7 @@ function freshPlayer({ id, nick, style, relationship, avatar }) {
  * - 토큰을 보냈는데 그 토큰을 모르면(서버 휴면·재배포로 상태 초기화) 새 손님을 만들지 않고 token-expired를 돌려준다.
  * - 토큰과 함께 저장해 둔 프로필(nick/style/relationship/avatar…)이 오면 재접속 때 그대로 반영한다.
  */
-export function joinRoom({ room, nick, style, avatar, relationship, token }) {
+export function joinRoom({ room, nick, style, avatar, token }) {
   const r = ensureRoom(room);
   const players = Object.values(r.players);
 
@@ -236,7 +228,7 @@ export function joinRoom({ room, nick, style, avatar, relationship, token }) {
     if (!found) {
       return { ok: false, code: 'token-expired', error: '이전 입장 정보를 찾을 수 없어요. 다시 입장해 주세요.' };
     }
-    const res = applyProfile(found, r, { nick, style, avatar, relationship });
+    const res = applyProfile(found, r, { nick, style, avatar });
     if (!res.ok) return res;
     found.lastSeen = Date.now();
     saveSoon();
@@ -255,9 +247,6 @@ export function joinRoom({ room, nick, style, avatar, relationship, token }) {
   }
   finalNick = uniqueNick(r, finalNick, null);
 
-  const rel = checkRelationship(relationship);
-  if (!rel.ok) return rel;
-
   let id = 'p_' + crypto.randomUUID().slice(0, 8);
   while (r.players[id]) id = 'p_' + crypto.randomUUID().slice(0, 8);
 
@@ -265,7 +254,6 @@ export function joinRoom({ room, nick, style, avatar, relationship, token }) {
     id,
     nick: finalNick,
     style: pickStyle(style),
-    relationship: rel.text,
     avatar
   });
   r.players[p.id] = p;
@@ -302,12 +290,13 @@ export function findPlayer(roomCode, playerIdOrToken) {
 /* ---------- 뷰 ---------- */
 export function meView(p) {
   return {
-    id: p.id, nick: p.nick, style: p.style, relationship: p.relationship || '', avatar: p.avatar, lang: p.lang,
+    id: p.id, nick: p.nick, style: p.style, avatar: p.avatar, lang: p.lang,
     autoTranslate: p.autoTranslate,
     gems: p.gems, coins: p.coins, mats: p.mats, rare: p.rare,
     preset: p.preset, presetName: PRESETS[p.preset]?.name || p.preset, seed: p.seed,
     water: Number(waterRatio(p.map.tiles).toFixed(3)),
     harvestAt: p.harvestAt,
+    treeCd: liveTreeCd(p),
     exchange: p.exchange,
     scout: {
       run: p.scout.run,
@@ -321,7 +310,7 @@ export function meView(p) {
 
 export function publicPlayers(r) {
   return Object.values(r.players).map(p => ({
-    id: p.id, nick: p.nick, style: p.style, relationship: p.relationship || '', avatar: p.avatar,
+    id: p.id, nick: p.nick, style: p.style, avatar: p.avatar,
     preset: p.preset, presetName: PRESETS[p.preset]?.name || p.preset,
     villageName: `${p.nick}의 온실 마을`,
     scout: p.scout.run ? { toId: p.scout.run.toId, arriveAt: p.scout.run.arriveAt, endAt: p.scout.run.endAt, arrived: !!p.scout.run.arrived } : null
@@ -374,6 +363,7 @@ export function snapshotFor(r, p, place) {
       dispatchArriveMs: CONFIG.dispatchArriveMs,
       dispatchDurationMs: CONFIG.dispatchDurationMs,
       harvestCooldownMs: CONFIG.harvestCooldownMs,
+      treeCooldownMs: CONFIG.treeCooldownMs,
       dailyCoinExchange: CONFIG.dailyCoinExchange,
       gemPerCoin: CONFIG.gemPerCoin,
       maxPlayers: CONFIG.maxPlayers
@@ -398,7 +388,6 @@ export function say(p, r, text, lang) {
     from: p.id,
     nick: p.nick,
     style: p.style,
-    relationship: p.relationship || '',
     lang: LANGS.includes(lang) ? lang : p.lang,
     text: res.text,
     masked: !!res.masked,
@@ -433,12 +422,6 @@ function applyProfile(p, r, patch) {
     masked = masked || !!res.masked;
   }
   if (patch.style !== undefined && STYLE_INFO[patch.style]) p.style = patch.style;
-  if (patch.relationship !== undefined) {
-    const rel = checkRelationship(patch.relationship);
-    if (!rel.ok) return rel;
-    p.relationship = rel.text;
-    masked = masked || !!rel.masked;
-  }
   if (patch.avatar !== undefined) p.avatar = sanitizeAvatar(patch.avatar, p.avatar);
   if (patch.lang !== undefined && LANGS.includes(patch.lang)) p.lang = patch.lang;
   if (typeof patch.autoTranslate === 'boolean') p.autoTranslate = patch.autoTranslate;
@@ -452,10 +435,93 @@ export function profile(p, r, patch) {
   return { ok: true, me: meView(p), masked: !!res.masked };
 }
 
+/* ---------- 걸어가서 수확 (물 건너 원격 수확 금지) ----------
+   자재 노드·나무·온실은 반드시 '걸어서' 가까이(<=1.6타일) 간 뒤에만 수확할 수 있고,
+   현재 서 있는 타일에서 그 목표 타일까지 물을 건너지 않고 걸어갈 길이 있어야 한다. */
+export const BLOCKED_BY_WATER = '물이 가로막고 있어 갈 수 없어요! 🛠 공사로 길·매립을 놓아 건너가 보세요.';
+const ADJ_TILES = 1.6;
+
+function walkableTile(map, x, y) {
+  if (!inMap(x, y)) return false;
+  const i = idxOf(x, y);
+  if (map.tiles[i] === 'w') return false;
+  if (GH.some(([gx, gy]) => gx === x && gy === y)) return false;
+  return true;
+}
+
+/** (sx,sy) → (tx,ty)까지 물(물·온실)을 피해 4방향으로 걸어갈 수 있는가 (BFS) */
+function canWalkTo(map, sx, sy, tx, ty) {
+  if (!walkableTile(map, sx, sy) || !walkableTile(map, tx, ty)) return false;
+  if (sx === tx && sy === ty) return true;
+  const seen = new Uint8Array(MAP_TILES);
+  const q = [[sx, sy]];
+  seen[idxOf(sx, sy)] = 1;
+  for (let head = 0; head < q.length; head++) {
+    const [x, y] = q[head];
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = x + dx, ny = y + dy;
+      if (!walkableTile(map, nx, ny)) continue;
+      if (nx === tx && ny === ty) return true;
+      const ni = idxOf(nx, ny);
+      if (seen[ni]) continue;
+      seen[ni] = 1;
+      q.push([nx, ny]);
+    }
+  }
+  return false;
+}
+
+function nearTile(pos, tx, ty, max = ADJ_TILES) {
+  return Math.abs(pos.x - (tx + 0.5)) <= max && Math.abs(pos.y - (ty + 0.5)) <= max;
+}
+
+/** 목표 타일들까지 걸어갈 수 있는지 + 지금 가까이 있는지 검증 */
+function checkWalkHarvest(p, pos, targetTiles, standTiles) {
+  if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)) {
+    return { ok: false, code: 'no-pos', error: '위치를 확인할 수 없어요. 다시 시도해 주세요.' };
+  }
+  const sx = Math.floor(pos.x), sy = Math.floor(pos.y);
+  const reachableOk = (standTiles || targetTiles).some(([x, y]) => walkableTile(p.map, x, y) && canWalkTo(p.map, sx, sy, x, y));
+  if (!reachableOk) return { ok: false, code: 'blocked', error: BLOCKED_BY_WATER };
+  if (!targetTiles.some(([x, y]) => nearTile(pos, x, y))) {
+    return { ok: false, code: 'too-far', error: '가까이 걸어가야 수확할 수 있어요.' };
+  }
+  return { ok: true };
+}
+
+/** 노드·나무 타일 주변 4방향 + 타일 자신 (걸어가 설 자리) */
+function standNeighbors(x, y) {
+  return [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1], [x, y]];
+}
+/** 온실 주변 4방향 광장 타일 */
+function greenhouseStands() {
+  const out = [];
+  for (const [gx, gy] of GH) {
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = gx + dx, ny = gy + dy;
+      if (inMap(nx, ny) && !GH.some(([a, b]) => a === nx && b === ny) && !out.some(([a, b]) => a === nx && b === ny)) out.push([nx, ny]);
+    }
+  }
+  return out;
+}
+
+/** 아직 유효한 나무 쿨다운만 남긴다 */
+function liveTreeCd(p) {
+  const now = Date.now();
+  const src = p.treeCd || {};
+  const out = {};
+  for (const k of Object.keys(src)) if (src[k] > now) out[k] = src[k];
+  p.treeCd = out;
+  return out;
+}
+
 /* ---------- 채집/수확 ---------- */
-export function gather(p, r, idx) {
+export function gather(p, r, idx, pos) {
   const key = String(idx);
   if (!(key in p.map.nodes)) return { ok: false, error: '이미 채집했어요. 잠시 뒤 다시 자라요.' };
+  const x = idx % MAP_N, y = Math.floor(idx / MAP_N);
+  const chk = checkWalkHarvest(p, pos, [[x, y]], standNeighbors(x, y));
+  if (!chk.ok) return chk;
   const kind = p.map.nodes[key];
   const n = 1 + crypto.randomInt(0, 3);
   addMats(p, kind, n);
@@ -466,6 +532,7 @@ export function gather(p, r, idx) {
     ok: true,
     kind, count: n,
     events: [
+      { toPlace: p.id, msg: { t: 'fx', ownerId: p.id, kind: 'gather', idx: Number(idx), x, y, mat: kind, count: n, by: p.nick } },
       { toPlace: p.id, msg: { t: 'nodes', ownerId: p.id, nodes: p.map.nodes } },
       { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
       { toPlayer: p.id, msg: { t: 'toast', text: `${MAT_INFO[kind].icon} ${MAT_INFO[kind].name} +${n}`, kind: 'good' } }
@@ -473,12 +540,49 @@ export function gather(p, r, idx) {
   };
 }
 
-export function harvest(p, r) {
+/** 나무(사과나무·참나무) 흔들기 수확 — 목재·코인(+사과나무는 꽃씨), 30초 쿨다운 */
+export function harvestTree(p, r, idx, pos) {
+  idx = Number(idx);
+  if (!Number.isInteger(idx) || idx < 0 || idx >= MAP_TILES) return { ok: false, error: '나무를 찾을 수 없어요.' };
+  const x = idx % MAP_N, y = Math.floor(idx / MAP_N);
+  if (!p.map.decs.some(d => d.x === x && d.y === y && d.type === 'tree')) return { ok: false, error: '여기에는 나무가 없어요.' };
+  const now = Date.now();
+  p.treeCd = p.treeCd || {};
+  if ((p.treeCd[idx] || 0) > now) {
+    const left = Math.ceil((p.treeCd[idx] - now) / 1000);
+    return { ok: false, code: 'cooldown', left, error: `이미 수확했어요 · ${left}초 뒤 다시 열려요` };
+  }
+  const chk = checkWalkHarvest(p, pos, [[x, y]], standNeighbors(x, y));
+  if (!chk.ok) return chk;
+
+  const fruit = hash2(x, y, 91) > 0.5; // 클라이언트의 사과나무/참나무 판정과 같은 식
+  const wood = 2 + crypto.randomInt(0, 3);
+  const coins = fruit ? 6 + crypto.randomInt(0, 5) : 4 + crypto.randomInt(0, 4);
+  const seed = fruit ? 1 + crypto.randomInt(0, 2) : 0;
+  addMats(p, 'wood', wood);
+  p.coins += coins;
+  if (seed) addMats(p, 'seed', seed);
+  p.treeCd[idx] = now + CONFIG.treeCooldownMs;
+  saveSoon();
+  const gain = `${fruit ? '🍎' : '🌳'} ${fruit ? '사과나무' : '나무'} 수확! 🪵+${wood} 🪙+${coins}${seed ? ` 🌸+${seed}` : ''}`;
+  return {
+    ok: true, fruit, wood, coins, seed,
+    events: [
+      { toPlace: p.id, msg: { t: 'fx', ownerId: p.id, kind: 'tree', idx, x, y, fruit, wood, coins, seed, by: p.nick, until: p.treeCd[idx] } },
+      { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
+      { toPlayer: p.id, msg: { t: 'toast', text: gain, kind: 'good' } }
+    ]
+  };
+}
+
+export function harvest(p, r, pos) {
   const now = Date.now();
   if (p.harvestAt && now < p.harvestAt) {
     const left = Math.ceil((p.harvestAt - now) / 1000);
     return { ok: false, error: `온실이 쉬는 중이에요. ${left}초 뒤에 수확할 수 있어요.` };
   }
+  const chk = checkWalkHarvest(p, pos, GH, greenhouseStands());
+  if (!chk.ok) return chk;
   p.harvestAt = now + CONFIG.harvestCooldownMs;
   const coins = 40;
   p.coins += coins;
@@ -512,7 +616,7 @@ export function terraform(p, r, opKey, bx, by) {
   if (p.coins < op.coins) return { ok: false, error: `온실 코인이 부족해요. (필요 🪙${op.coins})` };
   if ((p.mats[op.mat] || 0) < op.matN) return { ok: false, error: `${MAT_INFO[op.mat].name}이(가) 부족해요. (필요 ${op.matN})` };
 
-  // 물 비율 가드
+  // 물 비율 가드 — 길(다리) 공사는 물 위에 놓을 수 있어 하한(20%) 예외
   const before = countWater(p.map.tiles);
   const after = tiles.reduce((acc, [x, y]) => {
     const cur = p.map.tiles[idxOf(x, y)];
@@ -523,16 +627,17 @@ export function terraform(p, r, opKey, bx, by) {
   const ratio = after / MAP_TILES;
   if (opKey === 'water' && ratio > 0.6) return { ok: false, error: '물 비율이 60%를 넘을 수 없어요. (지형 가드)' };
   if (opKey === 'land' && ratio < 0.2) return { ok: false, error: '물 비율이 20% 아래로 내려갈 수 없어요. (지형 가드)' };
-  if (ratio > 0.6 || ratio < 0.2) return { ok: false, error: '물 비율 20~60%를 벗어나는 공사는 할 수 없어요.' };
+  if (ratio > 0.6) return { ok: false, error: '물 비율 20~60%를 벗어나는 공사는 할 수 없어요.' };
+  if (ratio < 0.2 && opKey !== 'path') return { ok: false, error: '물 비율 20~60%를 벗어나는 공사는 할 수 없어요.' };
 
-  // 변경 대상 확인
+  // 변경 대상 확인 — 길(path)은 물 위에도 놓아 '나무 다리'로 건널 수 있다
   const changes = [];
   for (const [x, y] of tiles) {
     const i = idxOf(x, y);
     const cur = p.map.tiles[i];
     let next = op.tile;
     if (opKey === 'land') next = cur === 'w' ? 'g' : cur;
-    if (opKey === 'path' && !(cur === 'g' || cur === 's')) continue;
+    if (opKey === 'path' && !(cur === 'g' || cur === 's' || cur === 'w')) continue;
     if (opKey === 'flower' && !(cur === 'g' || cur === 's' || cur === 'p')) continue;
     if (opKey === 'water' && cur === 'w') continue;
     if (cur === next) continue;

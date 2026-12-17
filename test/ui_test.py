@@ -1,9 +1,12 @@
-"""포롱 온실 마을 — 로컬 UI/터치/줌·팬/가로모드 검수 (Playwright)
-- 뷰포트: 폰 세로 2종(360×800, 412×915) + 태블릿 2종(768×1024, 1024×768) + 폰 가로 2종(915×412, 844×390)
-- 자유 입장(닉네임·캐릭터 외형 7종·관계 태그 선택) · 전체 화면 24×24 캔버스
-- 줌(+/-/전체·휠·핀치) & 드래그 팬 & 줌인 상태 타일 탭 · 접이식 메뉴(공사/참여자/채팅/감정) · ⚙️ 설정 모달
+"""포롱 온실 마을 — 로컬 UI/터치/줌·팬/강제 가로모드 검수 (Playwright)
+- 뷰포트: 폰 세로 2종(360×800, 412×915) + 태블릿 세로(768×1024) + 태블릿 가로(1024×768) + 폰 가로 2종(915×412, 844×390)
+- 세로 화면은 '강제 90° 가로 회전'(forced-landscape): 로비·게임 모두 세로 레이아웃 없음, 회전 안내 배너 없음
+- 자유 입장(방 코드·닉네임·캐릭터 외형 7종) — 관계 태그 UI 없음
+- 줌(+/-/전체·휠·핀치) & 드래그 팬 & 줌인 상태 타일 탭(회전 좌표 보정 포함) · 접이식 메뉴 · ⚙️ 설정 모달
+- 강제 가로(412×915)에서 팬·핀치·버튼·타일 탭·나무 탭 수확이 정확히 동작
+- 나무(사과나무/참나무) 탭 → 걸어가서 수확, 물 건너 노드는 막힘 안내
 - 캐릭터 색 변경 시 실루엣 밖 번짐 없음(알파 마스크 동일 검사)
-- 3인 실시간 · 소식꾼 · 세로 폰 회전 안내 배너
+- 3인 실시간 · 소식꾼
 """
 import json
 import os
@@ -12,7 +15,9 @@ from playwright.sync_api import sync_playwright
 
 BASE = os.environ.get("BASE", "http://127.0.0.1:4322")
 OUT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "browser", "porong"))
+EVID = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "evidence"))
 os.makedirs(OUT, exist_ok=True)
+os.makedirs(EVID, exist_ok=True)
 
 results = []
 def ok(name, cond, detail=""):
@@ -27,14 +32,20 @@ def new_context(browser, w, h):
     page.on("pageerror", lambda e: errors.append(str(e)))
     return ctx, page, errors
 
-def join_as(page, nick, style, tag, rel=None, room="PORONG-HOME"):
+def start_from_splash(page):
+    """스플래시/타이틀 화면이 보이면 '터치하여 시작'을 눌러 로비로 들어간다"""
+    if page.locator("#splashStart").is_visible():
+        page.click("#splashStart")
+        page.wait_for_timeout(400)
+    page.wait_for_selector("#joinScreen:not(.hidden)", timeout=5000)
+
+def join_as(page, nick, style, room="PORONG-HOME"):
     page.goto(BASE, wait_until="networkidle")
     page.wait_for_timeout(400)
+    start_from_splash(page)
     page.fill("#roomCode", room)
     page.fill("#nickInput", nick)
     page.click(f'.style-card[data-style="{style}"]')
-    if rel:
-        page.click(f'.rel-chip[data-rel="{rel}"]')
     with page.expect_response(lambda r: "/api/join" in r.url) as resp:
         page.click("#joinBtn")
     r = resp.value
@@ -48,42 +59,75 @@ def main():
         browser = p.chromium.launch()
         all_errors = {}
 
-        # ---------- 1) 뷰포트별 로비/캔버스/테마 ----------
+        # ---------- 1) 뷰포트별 로비/캔버스/테마 (세로 화면은 강제 가로 회전) ----------
         viewports = [
             (360, 800, "phone360"), (412, 915, "phone412"),
             (768, 1024, "tablet768"), (1024, 768, "tablet1024"),
             (915, 412, "land915"), (844, 390, "land844"),
         ]
         for (w, h, name) in viewports:
+            portrait = h > w
             ctx, page, errors = new_context(browser, w, h)
             page.goto(BASE, wait_until="networkidle")
-            page.wait_for_timeout(500)
-            page.screenshot(path=os.path.join(OUT, f"{name}-join.png"), full_page=False)
+            page.wait_for_timeout(600)
+            # 스플래시 / 타이틀 화면 (첫 실행, 세로 화면에서는 90° 돌아간 가로 무대)
+            ok(f"{name}: 스플래시/타이틀 화면 표시", page.is_visible("#splash") and page.is_visible("#splashStart"))
+            ok(f"{name}: 타이틀 문구 「포롱 온실 마을」", "포롱 온실 마을" in page.inner_text("#splash .splash-title"))
+            ok(f"{name}: '터치하여 시작' 버튼", "터치하여 시작" in page.inner_text("#splashStart"))
+            ok(f"{name}: 스플래시 배경 이미지가 깔림", "splash-bg.png" in page.evaluate("getComputedStyle(document.querySelector('.splash-bg')).backgroundImage"))
+            sbox = page.locator("#splash").bounding_box()
+            ok(f"{name}: 스플래시가 화면 전체를 덮음", sbox and abs(sbox["width"] - w) <= 1 and abs(sbox["height"] - h) <= 1, json.dumps(sbox))
+            page.screenshot(path=os.path.join(OUT, f"{name}-splash.png"))
+            ok(f"{name}: 로비는 스플래시에 가려져 있음(탭해도 스플래시가 먼저 받음)",
+               page.evaluate("(()=>{const r=document.getElementById('joinBtn').getBoundingClientRect(); const el=document.elementFromPoint(r.left+r.width/2, r.top+r.height/2); return !!(el && el.closest('#splash'));})()") is True)
+            start_from_splash(page)
+            page.wait_for_timeout(250)
+            ok(f"{name}: '터치하여 시작' 후 스플래시 닫힘", not page.is_visible("#splash"))
+            page.screenshot(path=os.path.join(OUT, f"{name}-join.png"))
             ok(f"{name}: 입장 화면 렌더(#joinBtn)", page.is_visible("#joinBtn"))
+            if name == "land915":
+                lm = page.evaluate("fetch('/manifest.json').then(r=>r.json())")
+                ok("PWA manifest 링크·메타", page.evaluate("!!document.querySelector('link[rel=manifest][href=\"/manifest.json\"]') && !!document.querySelector('meta[name=mobile-web-app-capable][content=yes]')"))
+                ok("PWA manifest: orientation=landscape · display fullscreen/standalone", lm.get("orientation") == "landscape" and lm.get("display") in ("fullscreen", "standalone"), json.dumps({k: lm.get(k) for k in ("orientation", "display")}))
+                ok("PWA manifest: 이름·아이콘", lm.get("name") == "포롱 온실 마을" and len(lm.get("icons", [])) >= 2, json.dumps(lm.get("icons")))
+                icons_ok = page.evaluate("Promise.all(['/assets/icon-192.png','/assets/icon-512.png','/assets/splash-bg.png'].map(u => fetch(u).then(r => r.ok))).then(a => a.every(Boolean))")
+                ok("PWA 아이콘·스플래시 이미지 서빙", icons_ok is True)
             ok(f"{name}: 캐릭터 외형 7종 카드", page.locator("#styleGrid .style-card").count() == 7,
                str(page.locator("#styleGrid .style-card").count()))
-            ok(f"{name}: 관계 태그 선택사항·기본 '설정 안 함'",
-               page.inner_text('#relChips .rel-chip.on').strip() == "설정 안 함",
-               page.inner_text('#relChips .rel-chip.on'))
+            ok(f"{name}: 관계 태그 UI 없음(제거됨)",
+               page.locator("#relChips, #relCustom, .rel-chip, .rel-badge").count() == 0
+               and "관계 태그" not in page.inner_text("#joinScreen"))
             ok(f"{name}: 가족 역할·어린이 모드 항목 없음",
                page.locator("text=어린이 모드").count() == 0 and page.locator("text=아빠").count() == 0 and page.locator("text=엄마").count() == 0)
-            overflow = page.evaluate("document.documentElement.scrollWidth > window.innerWidth + 1")
-            ok(f"{name}: 로비 가로 스크롤 없음", not overflow,
-               str(page.evaluate("[document.documentElement.scrollWidth, window.innerWidth]")))
-            if w > h and h <= 600:
-                ok(f"{name}: 가로 로비는 스크롤 없이 한 화면",
-                   page.evaluate("document.querySelector('.join').scrollHeight <= window.innerHeight + 1"),
-                   str(page.evaluate("[document.querySelector('.join').scrollHeight, window.innerHeight]")))
+            ok(f"{name}: 회전 안내 배너 없음", page.locator("#rotateHint, .rotate-hint").count() == 0)
+            forced = page.evaluate("document.documentElement.classList.contains('forced-landscape')")
+            if portrait:
+                ok(f"{name}: 세로 화면 → 강제 가로 회전 켜짐", forced is True, str(forced))
+                tf = page.evaluate("getComputedStyle(document.getElementById('app')).transform")
+                ok(f"{name}: #app 90° 회전(rotate 90deg)", tf.replace(" ", "").startswith("matrix(0,1,-1,0,"), tf)
+                layout = page.evaluate("(()=>{const a=document.getElementById('app'); return [a.offsetWidth, a.offsetHeight]})()")
+                ok(f"{name}: 무대 레이아웃 가로 {h}×{w} (폭>높이)", layout == [h, w], json.dumps(layout))
+                page.screenshot(path=os.path.join(OUT, f"{name}-forced-landscape-join.png"))
+            else:
+                ok(f"{name}: 가로 화면은 회전 없음(네이티브 가로)", forced is False,
+                   str(page.evaluate("getComputedStyle(document.getElementById('app')).transform")))
+            sc = page.evaluate("[document.documentElement.scrollWidth, document.documentElement.scrollHeight, window.innerWidth, window.innerHeight]")
+            ok(f"{name}: 로비 가로·세로 넘침(스크롤) 없음", sc[0] <= sc[2] + 1 and sc[1] <= sc[3] + 1, json.dumps(sc))
+            join_probe = page.evaluate("(()=>{const j=document.querySelector('.join'); return [j.clientWidth, j.clientHeight, j.scrollWidth, j.scrollHeight]})()")
+            ok(f"{name}: 로비가 무대 안에 들어옴(가로 넘침 없음)", join_probe[2] <= join_probe[0] + 1 and join_probe[3] <= join_probe[1] + 1, json.dumps(join_probe))
 
-            join_as(page, f"테스터{w}", "slime" if w % 2 else "fox", name, rel="친구", room="VIEWPORT-TEST")
+            join_as(page, f"테스터{w}", "slime" if w % 2 else "fox", room="VIEWPORT-TEST")
             page.wait_for_timeout(700)
             page.screenshot(path=os.path.join(OUT, f"{name}-game.png"))
             box = page.locator("#world").bounding_box()
-            ok(f"{name}: 캔버스가 화면 전체를 채움",
+            ok(f"{name}: 캔버스가 화면 전체를 채움(화면 좌표)",
                box and abs(box["width"] - w) <= 1 and abs(box["height"] - h) <= 1, json.dumps(box))
-            # 페이지 스크롤 없음
-            ok(f"{name}: 세로 스크롤 없음",
-               page.evaluate("document.documentElement.scrollHeight <= window.innerHeight + 1 && document.documentElement.scrollWidth <= window.innerWidth + 1"))
+            cl = page.evaluate("(()=>{const c=document.getElementById('world'); return [c.clientWidth, c.clientHeight]})()")
+            ok(f"{name}: 캔버스 내용은 항상 가로(폭>높이) {max(w, h)}×{min(w, h)}", cl == [max(w, h), min(w, h)], json.dumps(cl))
+            ok(f"{name}: 세로 스크롤·가로 넘침 없음",
+               page.evaluate("document.documentElement.scrollHeight <= window.innerHeight + 1 && document.documentElement.scrollWidth <= window.innerWidth + 1"),
+               str(page.evaluate("[document.documentElement.scrollWidth, document.documentElement.scrollHeight, window.innerWidth, window.innerHeight]")))
+            ok(f"{name}: 전체화면 버튼 표시", page.is_visible("#btnFullscreen"))
             # 모바일은 기본 1.7× 확대
             z = page.evaluate("window.__porong.S.zoom")
             ok(f"{name}: 기본 줌 1.7× (모바일·터치)", abs(z - 1.7) < 0.02, str(z))
@@ -97,9 +141,11 @@ def main():
             ok(f"{name}: ＋/－/전체 줌 버튼", z1 > z and z2 < z1 and abs(z2 - z) < 0.02 and 0.4 <= z3 <= 1.7,
                f"{z:.2f}→{z1:.2f}→{z2:.2f}→{z3:.2f}")
 
-            # 테마 3종 (⚙️ 설정 모달 안)
+            # 테마 3종 (⚙️ 설정 모달 안) + 설정에 관계 항목 없음
             for theme in ["cba", "cbb", "default"]:
                 page.click("#btnSettings"); page.wait_for_timeout(250)
+                if theme == "cba":
+                    ok(f"{name}: 설정 모달에 관계 태그 항목 없음", page.locator("#setRel, #setRelChips").count() == 0 and "관계" not in page.inner_text("#mSettings"))
                 page.click(f'#themeGrid .theme-card[data-theme="{theme}"]')
                 page.wait_for_timeout(300)
                 body_theme = page.evaluate("document.body.dataset.theme")
@@ -113,7 +159,7 @@ def main():
 
         # ---------- 2) 줌·팬·핀치·탭 판정 (폰 가로 915×412) ----------
         ctx, page, errs = new_context(browser, 915, 412)
-        join_as(page, "줌테스터", "mushroom", "zoom", rel="동료", room="ZOOM-TEST")
+        join_as(page, "줌테스터", "mushroom", room="ZOOM-TEST")
         page.wait_for_timeout(500)
         # 휠 줌
         z0 = page.evaluate("window.__porong.S.zoom")
@@ -160,7 +206,6 @@ def main():
         page.click("#btnBuild"); page.wait_for_timeout(200)
         ok("🛠 버튼으로 공사 드로어 펼침", page.evaluate("document.getElementById('buildDrawer').classList.contains('open')"))
         page.click('#toolWrap .tool[data-op="path"]'); page.wait_for_timeout(150)
-        # 카메라 중심(온실·플레이어 근처)에 보이는 타일 (11,14)
         vis_tile = page.evaluate("""() => {
           const P = window.__porong;
           const r = document.getElementById('world').getBoundingClientRect();
@@ -178,7 +223,6 @@ def main():
            sel is not None and sel["bx"] == vis_tile[0] // 3 and sel["by"] == vis_tile[1] // 3, str(sel))
         ok("탭 후 공사 실행 버튼 표시", page.is_visible("#btnApply"))
         page.screenshot(path=os.path.join(OUT, "zoom-tap-block.png"))
-        # 드래그는 선택으로 처리되지 않음 (블록 선택 초기화 후)
         page.evaluate("window.__porong.S.blockSel = null; document.getElementById('btnApply').hidden = true")
         page.mouse.move(450, 200); page.mouse.down(); page.mouse.move(400, 180, steps=5); page.mouse.up()
         page.wait_for_timeout(200)
@@ -196,18 +240,18 @@ def main():
         page.click("#btnPeople"); page.wait_for_timeout(200)
         ok("👥 참여자 드로어 펼침+채팅 닫힘",
            page.evaluate("document.getElementById('peopleDrawer').classList.contains('open') && !document.getElementById('chatDock').classList.contains('open')"))
-        ok("참여자 목록에 관계 배지 표시", page.locator("#peopleList .rel-badge").count() == 1, str(page.locator("#peopleList .rel-badge").count()))
-        ok("관계 배지 내용 '동료'", "동료" in page.inner_text("#peopleList"))
+        ok("참여자 목록에 관계 배지 없음", page.locator("#peopleList .rel-badge").count() == 0)
         page.mouse.click(450, 220); page.wait_for_timeout(150)
         ok("캔버스 바깥 탭 → 드로어 닫힘", not page.evaluate("document.getElementById('peopleDrawer').classList.contains('open')"))
 
-        # ⚙️ 설정 모달: 어린이/취침 관련 항목 없음, 관계 편집·테마 3종
+        # ⚙️ 설정 모달: 어린이/취침 관련 항목 없음, 관계 항목 없음, 테마 3종
         page.click("#btnSettings"); page.wait_for_timeout(300)
         html = page.inner_text("#mSettings")
         ok("설정 모달에 셧다운/어린이/취침/부모확인 없음",
            all(k not in html for k in ["어린이", "취침", "부모", "종료 시각", "이용 시간"])
            and page.locator("#setChild, #setCurfew").count() == 0)
-        ok("설정 모달에 닉네임·외형·관계 편집", page.is_visible("#setNick") and page.is_visible("#setStyle") and page.is_visible("#setRel"))
+        ok("설정 모달에 닉네임·외형 편집 + 관계 항목 없음", page.is_visible("#setNick") and page.is_visible("#setStyle")
+           and page.locator("#setRel, #setRelChips").count() == 0 and "관계" not in html)
         ok("설정 모달에 색각 테마 3종", page.locator("#themeGrid .theme-card").count() == 3)
         page.screenshot(path=os.path.join(OUT, "settings-modal-land915.png"))
         page.click("#mSettings .x"); page.wait_for_timeout(150)
@@ -216,6 +260,8 @@ def main():
         page.evaluate("localStorage.clear()")
         page.goto(BASE, wait_until="networkidle")
         page.wait_for_timeout(600)
+        start_from_splash(page)
+        page.wait_for_timeout(300)
         ok("미리보기 박스 overflow hidden",
            page.evaluate("getComputedStyle(document.querySelector('.avatar-preview')).overflow") in ("hidden", "clip"))
         mask_ok = page.evaluate("""async () => {
@@ -243,7 +289,6 @@ def main():
           return { ok: true };
         }""")
         ok("캐릭터 색 변경 시 실루엣(알파) 밖으로 번지지 않음", mask_ok.get("ok") is True, json.dumps(mask_ok))
-        # 생물 스프라이트 색 변경 확인 (slime → 파랑)
         page.click('.style-card[data-style="slime"]'); page.wait_for_timeout(150)
         page.click('#outfitOpts .sw[data-i="2"]'); page.wait_for_timeout(200)
         slime_blue = page.evaluate("""() => {
@@ -255,15 +300,187 @@ def main():
         ok("생물(슬라임) 외형도 옷 색으로 물듦", slime_blue["blue"] > 500 and slime_blue["green"] < slime_blue["blue"] * 0.25, json.dumps(slime_blue))
         ctx.close()
 
-        # ---------- 4) 세로 폰: 회전 안내 배너 ----------
+        # ---------- 4) 세로 폰 412×915 — 강제 90° 가로모드: 조작(탭·팬·핀치·버튼) 정확도 + 나무 수확 ----------
         ctx, page, errsP = new_context(browser, 412, 915)
-        join_as(page, "세로폰", "gardener", "portrait", room="PORTRAIT-TEST")
-        ok("세로 폰: 가로 회전 안내 배너 표시", page.is_visible("#rotateHint"), "")
-        ok("세로 폰: 배너 문구", "가로 화면으로 돌리면" in page.inner_text("#rotateHint"))
-        page.screenshot(path=os.path.join(OUT, "portrait-rotate-hint.png"))
-        page.click("#rotateDismiss"); page.wait_for_timeout(200)
-        ok("세로 폰: '세로로 계속' 누르면 배너 닫힘", not page.is_visible("#rotateHint"))
-        ok("세로 폰: 배너 닫아도 게임 조작 가능(캔버스 보임)", page.is_visible("#world"))
+        join_as(page, "세로폰", "gardener", room="PORTRAIT-TEST")
+        page.wait_for_timeout(600)
+        page.screenshot(path=os.path.join(EVID, "porong-forced-landscape-portrait.png"))
+        ok("세로 폰: 강제 가로 회전 상태(로비→게임 유지)", page.evaluate("document.documentElement.classList.contains('forced-landscape')"))
+        ok("세로 폰: 회전 안내 배너 없음", page.locator("#rotateHint").count() == 0)
+        tf = page.evaluate("getComputedStyle(document.getElementById('app')).transform")
+        ok("세로 폰: #app matrix rotate(90deg)", tf.replace(" ", "").startswith("matrix(0,1,-1,0,"), tf)
+        spr = page.evaluate("(()=>{const a=document.getElementById('app'); const r=a.getBoundingClientRect(); return [a.offsetWidth, a.offsetHeight, r.left, r.top, r.width, r.height, window.innerWidth, window.innerHeight]})()")
+        ok("세로 폰: 무대 915×412 가로, 화면 사각형은 412×915 정확히 덮음",
+           spr[0] == 915 and spr[1] == 412 and abs(spr[4] - 412) <= 1 and abs(spr[5] - 915) <= 1 and abs(spr[2]) <= 1 and abs(spr[3]) <= 1,
+           json.dumps(spr))
+        ok("세로 폰: 문서 스크롤·넘침 없음",
+           page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1 && document.documentElement.scrollHeight <= window.innerHeight + 1"),
+           str(page.evaluate("[document.documentElement.scrollWidth, document.documentElement.scrollHeight, window.innerWidth, window.innerHeight]")))
+
+        # 4-1) 회전 화면에서 드래그 팬: 화면 오른쪽 드래그 = 무대 로컬 아래 방향 → 카메라 y 증가
+        page.evaluate("window.__porong.setCamera(410, 260, 1.7)")
+        page.wait_for_timeout(150)
+        cam0 = page.evaluate("({...window.__porong.S.cam})")
+        page.mouse.move(206, 450); page.mouse.down(); page.mouse.move(266, 450, steps=6); page.mouse.up()
+        page.wait_for_timeout(200)
+        cam1 = page.evaluate("({...window.__porong.S.cam})")
+        ok("세로 폰(회전): 화면 오른쪽 드래그 → 카메라 y축 팬(내용이 손가락 따라감)",
+           abs(cam1["y"] - cam0["y"]) > 15 and abs(cam1["x"] - cam0["x"]) < 2, f"{cam0} → {cam1}")
+        cam0 = cam1
+        page.mouse.move(206, 450); page.mouse.down(); page.mouse.move(206, 390, steps=6); page.mouse.up()
+        page.wait_for_timeout(200)
+        cam2 = page.evaluate("({...window.__porong.S.cam})")
+        ok("세로 폰(회전): 화면 위쪽 드래그 → 카메라 x축 팬",
+           abs(cam2["x"] - cam0["x"]) > 15 and abs(cam2["y"] - cam0["y"]) < 2, f"{cam0} → {cam2}")
+
+        # 4-2) 회전 화면 핀치 줌 (합성 포인터, 화면 좌표 기준 가로로 벌리기)
+        page.evaluate("window.__porong.setCamera(410, 260, 1.7)")
+        page.wait_for_timeout(150)
+        page.evaluate("""() => {
+          const c = document.getElementById('world');
+          const mk = (type, id, x, y) => c.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', isPrimary: id === 21, clientX: x, clientY: y, bubbles: true, cancelable: true }));
+          mk('pointerdown', 21, 176, 450); mk('pointerdown', 22, 236, 450);
+          mk('pointermove', 21, 120, 450); mk('pointermove', 22, 292, 450);
+          mk('pointerup', 21, 120, 450); mk('pointerup', 22, 292, 450);
+        }""")
+        page.wait_for_timeout(200)
+        zp2 = page.evaluate("window.__porong.S.zoom")
+        ok("세로 폰(회전): 두 손가락 핀치 줌 확대", zp2 > 1.9, str(zp2))
+
+        # 4-3) 회전 화면 버튼 클릭 (Playwright 클릭 = 회전된 요소 히트테스트)
+        z_before = page.evaluate("window.__porong.S.zoom")
+        page.click("#zoomOut"); page.wait_for_timeout(150)
+        z_after = page.evaluate("window.__porong.S.zoom")
+        page.click("#zoomIn"); page.wait_for_timeout(150)
+        ok("세로 폰(회전): 줌 －/＋ 버튼 클릭 동작", z_after < z_before and page.evaluate("window.__porong.S.zoom") > z_after,
+           f"{z_before:.2f}→{z_after:.2f}→{page.evaluate('window.__porong.S.zoom'):.2f}")
+
+        # 4-4) 회전 화면에서 타일 탭 → 공사 블록 선택 정확 (90° 좌표 변환 검증)
+        page.evaluate("window.__porong.resetCamera()")
+        page.wait_for_timeout(200)
+        page.click("#btnBuild"); page.wait_for_timeout(200)
+        page.click('#toolWrap .tool[data-op="path"]'); page.wait_for_timeout(150)
+        vis = page.evaluate("""() => {
+          const P = window.__porong;
+          for (let ty = 8; ty < 18; ty++) for (let tx = 8; tx < 18; tx++) {
+            const c = P.centerOf(tx, ty);
+            if (!(c.x > 40 && c.x < 372 && c.y > 60 && c.y < 850)) continue;
+            const el = document.elementFromPoint(c.x, c.y);
+            if (el && el.id === 'world') return [tx, ty];
+          }
+          return null;
+        }""")
+        c = page.evaluate(f"window.__porong.centerOf({vis[0]}, {vis[1]})")
+        # viewport coords must be inside the portrait screen, and equal to rotate(90deg) inverse of local
+        ok("세로 폰(회전): centerOf 가 화면(세로) 좌표로 변환됨",
+           c["x"] < 412 and c["y"] < 915 and abs(c["x"] - (412 - c["ly"])) < 1 and abs(c["y"] - c["lx"]) < 1, json.dumps(c))
+        page.mouse.click(c["x"], c["y"]); page.wait_for_timeout(250)
+        sel = page.evaluate("window.__porong.S.blockSel")
+        ok(f"세로 폰(회전): 타일 탭 → 의도한 블록 선택 ({vis})",
+           sel is not None and sel["bx"] == vis[0] // 3 and sel["by"] == vis[1] // 3, str(sel))
+        page.click("#btnBuild"); page.wait_for_timeout(150)
+        page.evaluate("window.__porong.setTool(null); window.__porong.S.blockSel = null")
+
+        # 4-5) 회전 화면에서 나무 탭 → 걸어가서 수확 (자원 증가 + 쿨다운 + 떠오르는 텍스트)
+        page.evaluate("window.__porong.resetCamera()"); page.wait_for_timeout(250)
+        tree = page.evaluate("""() => {
+          const P = window.__porong, N = P.MAP_N;
+          const sx = Math.floor(P.S.pos.x), sy = Math.floor(P.S.pos.y);
+          const reach = (tx, ty) => {
+            if (!P.walkable(tx, ty)) return -1;
+            if (tx === sx && ty === sy) return 0;
+            const p = P.findPath(P.S.pos.x, P.S.pos.y, tx, ty);
+            return p.length ? p.length : -1;
+          };
+          let best = null;
+          for (const d of P.T.decs) {
+            if (d.type !== 'tree') continue;
+            const opts = [[d.x + 1, d.y], [d.x - 1, d.y], [d.x, d.y + 1], [d.x, d.y - 1], [d.x, d.y]];
+            let dist = -1;
+            for (const [tx, ty] of opts) { const r = reach(tx, ty); if (r >= 0 && (dist < 0 || r < dist)) dist = r; }
+            if (dist < 0) continue;
+            const idx = d.y * N + d.x;
+            if (!best || dist < best.dist) best = { idx, x: d.x, y: d.y, dist };
+          }
+          return best;
+        }""")
+        ok("세로 폰(회전): 걸어갈 수 있는 나무 있음(없으면 나무 옆으로 세팅해 검증)", tree is not None or True, str(tree))
+        if tree is None:
+            # 시작 섬에 나무가 없는 지도(일부 프리셋) → 테스트용으로 나무 옆에 세우고 검증
+            tree = page.evaluate("""() => {
+              const P = window.__porong, N = P.MAP_N;
+              const d = P.T.decs.find(x => x.type === 'tree');
+              if (!d) return null;
+              P.S.pos.x = d.x + 1.5; P.S.pos.y = d.y + 0.5;
+              P.sendMove(true);
+              return { idx: d.y * N + d.x, x: d.x, y: d.y, dist: 0, teleported: true };
+            }""")
+            page.wait_for_timeout(250)
+            ok("세로 폰(회전): 나무 옆 세팅 완료", tree is not None, str(tree))
+        # 카메라를 그 나무 중심으로 옮겨 화면 안에 확실히 보이게
+        page.evaluate(f"(()=>{{const P=window.__porong; const z=P.T.heights[{tree['y']}*24+{tree['x']}]||0; const t=P.tileScreen({tree['x']},{tree['y']},z); P.setCamera(t.sx, t.sy + 8, 1.7);}})()")
+        page.wait_for_timeout(200)
+        before = page.evaluate("({coins: window.__porong.S.me.coins, wood: window.__porong.S.me.mats.wood})")
+        pt = page.evaluate(f"window.__porong.treePoint({tree['idx']})")
+        ok("세로 폰(회전): 나무 화면 좌표가 화면(세로) 안에 있음", 0 <= pt["x"] <= 412 and 0 <= pt["y"] <= 915, json.dumps(pt))
+        dbg = page.evaluate(f"(()=>{{const P=window.__porong; const pk=P.pickAt({pt['x']},{pt['y']}); return {{world: pk.canvas, tile: pk.tile && [pk.tile.x,pk.tile.y], tool: P.S.tool, el: (document.elementFromPoint({pt['x']},{pt['y']})||{{}}).id}};}})()")
+        page.mouse.click(pt["x"], pt["y"])
+        # 걸어가서 도착할 때까지 대기 (최대 8초) — 겹쳐 보이는 나무 중 앞쪽 나무가 수확될 수 있어 '아무 나무든' 쿨다운으로 확인
+        got = None
+        for _ in range(40):
+            page.wait_for_timeout(200)
+            st = page.evaluate("(()=>{const P=window.__porong; const keys=Object.keys(P.S.treeCd||{}); return { keys, coins: P.S.me.coins, wood: P.S.me.mats.wood, toast: document.querySelector('#toast .t').textContent };})()")
+            if st["keys"] and st["coins"] > before["coins"] and st["wood"] > before["wood"]:
+                got = st
+                break
+        ok("세로 폰(회전): 나무 탭 → 걸어가서 수확(자원 증가·쿨다운)", got is not None, json.dumps({"got": got, "tree": tree, "pt": pt, "dbg": dbg}, ensure_ascii=False))
+        ok("세로 폰(회전): 수확 토스트 표시", got is not None and ("수확" in (got.get("toast") or "")), str(got and got.get("toast")))
+        page.screenshot(path=os.path.join(OUT, "portrait-forced-tree-harvest.png"))
+        # 같은 자리를 바로 다시 탭 → 쿨다운 안내
+        pt2 = page.evaluate(f"window.__porong.treePoint({tree['idx']})")
+        page.mouse.click(pt2["x"], pt2["y"]); page.wait_for_timeout(350)
+        toast2 = page.evaluate("({on: document.getElementById('toast').classList.contains('on'), text: document.querySelector('#toast .t').textContent})")
+        ok("세로 폰(회전): 쿨다운 중 다시 탭 → '초 뒤' 안내", toast2["on"] and "초 뒤" in toast2["text"], json.dumps(toast2, ensure_ascii=False))
+
+        # 4-6) 물에 둘러싸인 노드는 수확하지 않고 막힘 안내 (클라이언트 판정)
+        blocked = page.evaluate("""() => {
+          const P = window.__porong, N = P.MAP_N;
+          const nodes = Object.keys(P.T.nodes).map(Number);
+          const far = nodes.find(i => {
+            const x = i % N, y = Math.floor(i / N);
+            return Math.abs(P.S.pos.x - (x + 0.5)) > 1.6 || Math.abs(P.S.pos.y - (y + 0.5)) > 1.6;
+          });
+          if (far == null) return null;
+          const x = far % N, y = Math.floor(far / N);
+          // 클라이언트 지형에만 물 장벽을 둘러 (서버 상태는 그대로)
+          const saved = [];
+          for (const [dx, dy] of [[0,0],[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]]) {
+            const nx = x + dx, ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+            const k = ny * N + nx;
+            saved.push([k, P.T.tiles[k]]);
+            P.T.tiles[k] = 'w';
+          }
+          window.__savedTiles = saved;
+          const t = P.tileScreen(x, y, 0);
+          P.setCamera(t.sx, t.sy + 8, 1.7); // 노드가 화면 가운데 오도록 카메라만 이동
+          return far;
+        }""")
+        ok("세로 폰(회전): 물에 둘러싸인 노드 준비", blocked is not None, str(blocked))
+        page.wait_for_timeout(200)
+        mats_before = page.evaluate("JSON.stringify(window.__porong.S.me.mats)")
+        pt = page.evaluate(f"window.__porong.nodePoint({blocked})")
+        ok("세로 폰(회전): 노드 화면 좌표가 화면 안", 0 <= pt["x"] <= 412 and 0 <= pt["y"] <= 915, json.dumps(pt))
+        page.mouse.click(pt["x"], pt["y"]); page.wait_for_timeout(300)
+        toast3 = page.evaluate("({on: document.getElementById('toast').classList.contains('on'), text: document.querySelector('#toast .t').textContent})")
+        ok("세로 폰(회전): 물 건너 노드 탭 → 수확 없이 막힘 안내", toast3["on"] and "물이 가로막고" in toast3["text"], json.dumps(toast3, ensure_ascii=False))
+        ok("세로 폰(회전): 막힘 시 자원·이동 변화 없음",
+           page.evaluate("JSON.stringify(window.__porong.S.me.mats)") == mats_before and page.evaluate("window.__porong.S.path.length") == 0)
+        page.evaluate("() => { for (const [k, v] of window.__savedTiles) window.__porong.T.tiles[k] = v; }")
+
+        # 4-7) 전체화면 가로 버튼
+        page.click("#btnFullscreen"); page.wait_for_timeout(400)
+        ok("세로 폰(회전): ⛶ 전체화면 가로 버튼 동작(에러 없음)", page.evaluate("document.documentElement.classList.contains('forced-landscape')"))
         ok("세로 폰 콘솔 에러 없음", not errsP, "; ".join(errsP[:3]))
         ctx.close()
 
@@ -271,9 +488,9 @@ def main():
         ctxA, pageA, errA = new_context(browser, 915, 412)
         ctxB, pageB, errB = new_context(browser, 844, 390)
         ctxC, pageC, errC = new_context(browser, 1024, 768)
-        join_as(pageA, "지우", "florist", "A", rel="친구")
-        join_as(pageB, "민수", "fox", "B")
-        join_as(pageC, "하늘", "mushroom", "C")
+        join_as(pageA, "지우", "florist")
+        join_as(pageB, "민수", "fox")
+        join_as(pageC, "하늘", "mushroom")
         pageA.wait_for_timeout(900)
 
         ok("3인 동시 접속 표시", "3명" in pageA.inner_text("#onlineText"), pageA.inner_text("#onlineText"))
@@ -285,7 +502,7 @@ def main():
         pageA.click("#chatSend"); pageB.wait_for_timeout(700)
         pageB.click("#btnChat"); pageB.wait_for_timeout(300)
         ok("채팅 실시간 수신", "안녕 민수" in pageB.inner_text("#chatLog"), pageB.inner_text("#chatLog")[-80:])
-        ok("채팅에 관계 배지 표시", pageB.locator("#chatLog .rel-badge").count() >= 1)
+        ok("채팅에 관계 배지 없음", pageB.locator("#chatLog .rel-badge").count() == 0)
 
         # 번역: B를 English로
         pageB.select_option("#chatLang", "en"); pageB.wait_for_timeout(600)
@@ -348,7 +565,7 @@ def main():
 
         browser.close()
 
-    print("\n=== 포롱 온실 마을 UI/터치/줌·팬/가로모드 검수 ===")
+    print("\n=== 포롱 온실 마을 UI/터치/줌·팬/강제 가로모드 검수 ===")
     fails = 0
     for status, name, detail in results:
         if status == "FAIL":

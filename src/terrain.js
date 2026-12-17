@@ -44,7 +44,7 @@ export const PRESET_ORDER = ['river', 'pond', 'twins', 'terrace', 'forest'];
 
 /* 지형 공사 4종 (비용은 3×3 블록 단위) */
 export const OPS = {
-  path: { name: '길', icon: '🛤️', coins: 60, mat: 'wood', matN: 15, tile: 'p', hint: '풀·모래 → 흙길' },
+  path: { name: '길', icon: '🛤️', coins: 60, mat: 'wood', matN: 15, tile: 'p', hint: '풀·모래 → 흙길 / 물 → 나무 다리' },
   flower: { name: '꽃밭', icon: '🌸', coins: 120, mat: 'seed', matN: 30, tile: 'f', hint: '풀밭 → 꽃밭' },
   water: { name: '연못', icon: '💧', coins: 150, mat: 'stone', matN: 40, tile: 'w', hint: '땅 → 물' },
   land: { name: '매립', icon: '🪨', coins: 180, mat: 'stone', matN: 50, tile: 'g', hint: '물 → 땅' }
@@ -93,6 +93,7 @@ function fixWater(t, z, seed) {
       if (t[idxOf(x, y)] === 'w') continue;
       if (GH.some(([gx, gy]) => gx === x && gy === y)) continue;
       if (PLAZA.some(([gx, gy]) => gx === x && gy === y)) continue;
+      if (x === Math.floor(START_POS.x) && y === Math.floor(START_POS.y)) continue; // 시작 타일은 물 위로 돌리지 않는다
       const near = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
         const nx = x + dx, ny = y + dy;
         return inMap(nx, ny) && t[idxOf(nx, ny)] === 'w';
@@ -120,8 +121,7 @@ function fixWater(t, z, seed) {
   }
 }
 
-export function genMap(presetKey, seed) {
-  const N = MAP_N;
+export function genMap(presetKey, seed) {  const N = MAP_N;
   const t = new Array(MAP_TILES).fill('g');
   const z = new Array(MAP_TILES).fill(0);
   const rnd = mulberry32(seed >>> 0);
@@ -186,12 +186,104 @@ export function genMap(presetKey, seed) {
   // 랜드마크 고정 (온실·광장은 항상 땅 위에)
   GH.forEach(([x, y]) => { set(x, y, 'g'); z[idxOf(x, y)] = 0; });
   PLAZA.forEach(([x, y]) => { set(x, y, 'p'); z[idxOf(x, y)] = 0; });
+  // 플레이어가 서는 시작 타일(온실 앞, 10.5·13.5)도 항상 땅(광장 길) 위 — 물 위 스폰 금지
+  set(Math.floor(START_POS.x), Math.floor(START_POS.y), 'p');
+  z[idxOf(Math.floor(START_POS.x), Math.floor(START_POS.y))] = 0;
 
   fixWater(t, z, seed);
 
   PLAZA.concat(GH).forEach(([x, y]) => { z[idxOf(x, y)] = 0; });
 
+  connectStart(t, seed);
   return { tiles: t, heights: z };
+}
+
+/** 시작 타일에서 걸어갈 수 있는 타일 집합 (물·온실 제외, 4방향) */
+export function reachableTiles(tiles, sx = Math.floor(START_POS.x), sy = Math.floor(START_POS.y)) {
+  const seen = new Set();
+  const ok = i => tiles[i] !== 'w' && !GH.some(([gx, gy]) => idxOf(gx, gy) === i);
+  const s = idxOf(sx, sy);
+  if (!ok(s)) return seen;
+  seen.add(s);
+  const q = [s];
+  for (let h = 0; h < q.length; h++) {
+    const i = q[h];
+    const x = i % MAP_N, y = Math.floor(i / MAP_N);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = x + dx, ny = y + dy;
+      if (!inMap(nx, ny)) continue;
+      const ni = idxOf(nx, ny);
+      if (!ok(ni) || seen.has(ni)) continue;
+      seen.add(ni); q.push(ni);
+    }
+  }
+  return seen;
+}
+
+/** 연못 프리셋 등에서 시작 광장이 물에 둘러싸인 작은 섬이 되면 → 본토까지 모래톱(모래길)을 이어 준다.
+ *  시작 섬만 있을 때는 캐낼 수 있는 나무·자재가 하나도 없어 첫 경험이 막힌다. */
+function connectStart(t, seed) {
+  const MIN_OPEN = 140;
+  const isGh = i => { const x = i % MAP_N, y = Math.floor(i / MAP_N); return GH.some(([gx, gy]) => gx === x && gy === y); };
+  const walk = i => t[i] !== 'w' && !isGh(i);
+  // 걸어갈 수 있는 영역(구성 요소) 라벨링
+  const comp = new Int32Array(MAP_TILES).fill(-1);
+  const comps = [];
+  for (let i = 0; i < MAP_TILES; i++) {
+    if (!walk(i) || comp[i] >= 0) continue;
+    const cid = comps.length, cells = [], q = [i];
+    comp[i] = cid;
+    for (let h = 0; h < q.length; h++) {
+      const cur = q[h]; cells.push(cur);
+      const x = cur % MAP_N, y = Math.floor(cur / MAP_N);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy;
+        if (!inMap(nx, ny)) continue;
+        const ni = idxOf(nx, ny);
+        if (!walk(ni) || comp[ni] >= 0) continue;
+        comp[ni] = cid; q.push(ni);
+      }
+    }
+    comps.push(cells);
+  }
+  const startI = idxOf(Math.floor(START_POS.x), Math.floor(START_POS.y));
+  const startCid = comp[startI];
+  if (startCid < 0) return;
+  if (comps[startCid].length >= MIN_OPEN) return;
+  // 가장 큰 다른 영역(본토)
+  let mainCid = -1, mainSize = 0;
+  comps.forEach((cells, cid) => { if (cid !== startCid && cells.length > mainSize) { mainSize = cells.length; mainCid = cid; } });
+  if (mainCid < 0) return;
+  const mainSet = new Set(comps[mainCid]);
+  // 물·땅을 모두 지나되 온실만 피하는 최단 경로 BFS → 물 타일을 모래길로 바꾼다
+  const prev = new Int32Array(MAP_TILES).fill(-2);
+  const q = [startI]; prev[startI] = -1;
+  let found = -1;
+  for (let h = 0; h < q.length && found < 0; h++) {
+    const cur = q[h]; const x = cur % MAP_N, y = Math.floor(cur / MAP_N);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = x + dx, ny = y + dy;
+      if (!inMap(nx, ny)) continue;
+      const ni = idxOf(nx, ny);
+      if (prev[ni] !== -2 || isGh(ni)) continue;
+      prev[ni] = cur;
+      if (mainSet.has(ni)) { found = ni; break; }
+      q.push(ni);
+    }
+  }
+  if (found < 0) return;
+  const carve = new Set();
+  for (let cur = found; cur !== -1 && cur !== startI; cur = prev[cur]) {
+    if (t[cur] === 'w') { t[cur] = 's'; carve.add(cur); }
+  }
+  // 물 비율 하한(20%)을 넘기면 빈터를 물로 돌려 메운다 (정해진 해시 순서, 모래톱·광장·시작 타일 제외)
+  const minWater = Math.ceil(WATER_MIN * MAP_TILES);
+  const plazaSet = new Set(PLAZA.concat(GH).map(([x, y]) => idxOf(x, y)));
+  for (let pass = 0; pass < 4000 && countWater(t) < minWater; pass++) {
+    const i = Math.floor(hash2(pass, seed & 0xffff, 911) * MAP_TILES);
+    if (t[i] !== 'g' || plazaSet.has(i) || carve.has(i) || i === startI) continue;
+    t[i] = 'w';
+  }
 }
 
 export function genDecs(tiles, z, presetKey, seed) {
@@ -252,7 +344,50 @@ export function generateVillage(presetKey, seed) {
   const { tiles, heights } = genMap(key, seed);
   const decs = genDecs(tiles, heights, key, seed);
   const nodes = genNodes(tiles, decs, seed);
+  ensureStarterGatherables(tiles, decs, nodes, seed);
   return { tiles, heights, decs, nodes };
+}
+
+/** 시작 섬(&걸어갈 수 있는 땅)에 나무 2그루·자재 노드 3개는 반드시 있도록 보장한다 */
+function ensureStarterGatherables(tiles, decs, nodes, seed) {
+  const rnd = mulberry32((seed * 2654435761 + 77) >>> 0);
+  const reach = reachableTiles(tiles);
+  const plazaSet = new Set(PLAZA.concat(GH).map(([x, y]) => idxOf(x, y)));
+  const decAt = new Map(decs.map(d => [idxOf(d.x, d.y), d]));
+  const freeReach = [];
+  for (const i of reach) {
+    if (plazaSet.has(i) || decAt.has(i) || (i in nodes)) continue;
+    if (tiles[i] !== 'g' && tiles[i] !== 's') continue;
+    freeReach.push(i);
+  }
+  const pickFree = () => {
+    if (!freeReach.length) return -1;
+    const k = Math.floor(rnd() * freeReach.length);
+    return freeReach.splice(k, 1)[0];
+  };
+  // 나무: 시작 섬에 없으면 자란 자리(돌·풀·꽃 장식)를 나무로 바꾼다
+  const treesIn = () => decs.filter(d => d.type === 'tree' && (reach.has(idxOf(d.x, d.y)) || [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => inMap(d.x + dx, d.y + dy) && reach.has(idxOf(d.x + dx, d.y + dy)))));
+  let guard = 0;
+  while (treesIn().length < 2 && guard++ < 20) {
+    const swap = decs.find(d => (d.type === 'rock' || d.type === 'bush' || d.type === 'flowers') && reach.has(idxOf(d.x, d.y)));
+    if (swap) { swap.type = 'tree'; continue; }
+    const i = pickFree();
+    if (i < 0) break;
+    const x = i % MAP_N, y = Math.floor(i / MAP_N);
+    const d = { x, y, type: 'tree' };
+    decs.push(d); decAt.set(i, d);
+  }
+  // 자재 노드: 시작 섬(걸어갈 수 있는 곳)에 3개 이상 보장 (다른 쪽 노드를 옮긴다)
+  const nodesIn = () => Object.keys(nodes).filter(k => reach.has(Number(k)));
+  guard = 0;
+  while (nodesIn().length < 3 && guard++ < 20) {
+    const i = pickFree();
+    if (i < 0) break;
+    const outside = Object.keys(nodes).find(k => !reach.has(Number(k)));
+    const kind = outside != null ? nodes[outside] : ['wood', 'seed', 'stone'][Math.floor(rnd() * 3)];
+    if (outside != null) delete nodes[outside];
+    nodes[i] = kind;
+  }
 }
 
 export const blockTiles = (bx, by) => {

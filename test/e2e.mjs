@@ -7,8 +7,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { WebSocket } from 'ws';
-import { terraform } from '../src/world.js';
-import { generateVillage, blockProtected, BLOCK, MAP_N, blockCount, MAP_TILES } from '../src/terrain.js';
+import { terraform, gather, harvestTree, harvest, BLOCKED_BY_WATER } from '../src/world.js';
+import { generateVillage, blockProtected, BLOCK, MAP_N, blockCount, MAP_TILES, PLAZA, GH } from '../src/terrain.js';
 
 const PORT = 4311;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -147,17 +147,17 @@ const run = async () => {
     check('캐릭터 외형 7종(사람 4 + 귀여운 생물 3)', meta.styles?.length === 7, JSON.stringify(meta.styles?.map(s => s.key)));
     check('귀여운 생물 외형 포함(slime·mushroom·fox)',
       ['slime', 'mushroom', 'fox'].every(k => meta.styles.some(s => s.key === k)));
-    check('관계 프리셋은 선택사항 목록', Array.isArray(meta.relationshipPresets) && meta.relationshipPresets.includes('친구'), JSON.stringify(meta.relationshipPresets));
+    check('관계 프리셋 없음(관계 설정 제거)', !('relationshipPresets' in meta), JSON.stringify(Object.keys(meta)));
+    check('나무 쿨다운 설정 노출(30초)', meta.config?.treeCooldownMs === 30000, String(meta.config?.treeCooldownMs));
     check('정원 8명 · 기본 방 PORONG-HOME', meta.maxPlayers === 8 && meta.defaultRoom === 'PORONG-HOME');
     check('역할(role) 고정 목록 없음', !('roles' in meta));
 
-    // ---- 자유 입장: 닉네임·외형·관계(선택) ----
-    const jA = await join({ nick: '지우', style: 'florist', relationship: '친구', avatar: { skin: 0, outfit: 0, hat: 0 } });
+    // ---- 자유 입장: 방 코드·닉네임·캐릭터 외형 (관계 태그 없음) ----
+    const jA = await join({ nick: '지우', style: 'florist', avatar: { skin: 0, outfit: 0, hat: 0 } });
     const jB = await join({ nick: '민수', style: 'gardener', avatar: { skin: 1, outfit: 2, hat: 2 } });
     check('커스텀 닉네임 입장 token/playerId', !!jA.token && typeof jA.playerId === 'string' && jA.playerId.startsWith('p_'), jA.playerId);
     check('외형(style) 저장', jA.snapshot.me.style === 'florist' && jA.snapshot.me.nick === '지우');
-    check('관계 태그 저장(선택)', jA.snapshot.me.relationship === '친구');
-    check('관계 미설정이면 빈 값(배지 없음)', jB.snapshot.me.relationship === '');
+    check('관계 태그 항목이 응답에 없음', !('relationship' in jA.snapshot.me) && !('relationship' in jA.snapshot.players[0]), JSON.stringify(Object.keys(jA.snapshot.me)));
     check('플레이어 ID 고유', jA.playerId !== jB.playerId);
     check('다른 마을 시드', jA.snapshot.me.seed !== jB.snapshot.me.seed, `${jA.snapshot.me.seed} vs ${jB.snapshot.me.seed}`);
 
@@ -169,19 +169,19 @@ const run = async () => {
     const jFox = await join({ nick: '여우', style: 'fox' });
     check('생물 외형(fox) 입장', jFox.snapshot.me.style === 'fox');
 
-    // 닉네임·관계 필터 검증
+    // 닉네임 필터 검증 (관계 태그 입력은 무시된다)
     const badNick = await joinRaw({ nick: 'ㅅㅂ', style: 'gardener' });
     check('욕설 닉네임 거부(400)', badNick.status === 400 && badNick.body.code === 'blocked', JSON.stringify(badNick.body));
-    const badRel = await joinRaw({ nick: '정상', style: 'gardener', relationship: '010-1234-5678' });
-    check('개인정보 관계 태그 거부(400)', badRel.status === 400 && badRel.body.code === 'private', JSON.stringify(badRel.body));
+    const relIgnored = await joinRaw({ nick: '정상', style: 'gardener', relationship: '010-1234-5678' });
+    check('관계 태그 입력은 받지 않고 무시', relIgnored.status === 200 && !('relationship' in relIgnored.body.snapshot.me), JSON.stringify(relIgnored.body.code || Object.keys(relIgnored.body.snapshot?.me || {})));
     const anon = await joinRaw({ nick: '', style: 'slime' });
     check('빈 닉네임은 기본 이름 자동 지음', anon.status === 200 && anon.body.snapshot.me.nick === '포롱이', anon.body.snapshot?.me?.nick);
 
     // 토큰 재접속: 저장프로필 반영
-    const rejoin = await joinRaw({ token: jB.token, nick: '민수바뀜', style: 'mushroom', relationship: '동료' });
+    const rejoin = await joinRaw({ token: jB.token, nick: '민수바뀜', style: 'mushroom' });
     check('토큰 재접속(resumed) + 프로필 반영',
-      rejoin.status === 200 && rejoin.body.resumed === true && rejoin.body.snapshot.me.style === 'mushroom' && rejoin.body.snapshot.me.relationship === '동료',
-      JSON.stringify(rejoin.body.snapshot?.me && { s: rejoin.body.snapshot.me.style, r: rejoin.body.snapshot.me.relationship }));
+      rejoin.status === 200 && rejoin.body.resumed === true && rejoin.body.snapshot.me.style === 'mushroom',
+      JSON.stringify(rejoin.body.snapshot?.me && { s: rejoin.body.snapshot.me.style, n: rejoin.body.snapshot.me.nick }));
     // unknown token → 404 token-expired, 새 손님을 만들지 않는다
     const roomBefore = await (await fetch(`${BASE}/api/room/PORONG-HOME`)).json();
     const stale = await joinRaw({ token: 'stale-token-from-old-sleep', nick: '아무개', style: 'gardener' });
@@ -213,7 +213,7 @@ const run = async () => {
     a.send({ t: 'chat', text: '안녕 민수! 같이 놀자', lang: 'ko' });
     const chatB = await b.waitFor('chat', 5000, null, mChat);
     check('채팅 실시간 수신', chatB.msg.text.includes('안녕'), chatB.msg.text);
-    check('채팅에 style·relationship 포함', chatB.msg.style === 'florist' && chatB.msg.relationship === '친구');
+    check('채팅에 style 포함·관계 없음', chatB.msg.style === 'florist' && !('relationship' in chatB.msg));
     check('번역 사전 en 제공', !!chatB.msg.tr?.en, JSON.stringify(chatB.msg.tr));
 
     // 필터 3등급
@@ -304,22 +304,145 @@ const run = async () => {
     }
     check('물 20% 하한 가드 (576타일 기준)', !!lowGuard, lowGuard || '하한 미발동');
 
-    // ---- 채집 / 수확 ----
+    // ---- 채집 / 수확 (걸어가서만 수확 · 물 건너 원격 수확 금지) ----
     const mSync = a.mark();
     a.send({ t: 'sync' });
     const wSync = await a.waitFor('welcome', 3000, null, mSync);
-    const nodesNow = Object.keys(wSync.welcome.village.map.nodes);
+    const mapA = wSync.welcome.village.map;
+    const nodesNow = Object.keys(mapA.nodes);
     check('동기화 후 남은 채집 노드', nodesNow.length > 0, String(nodesNow.length));
-    const nodeIdx = nodesNow[0];
-    const mGather = a.mark();
-    a.send({ t: 'gather', idx: Number(nodeIdx) });
-    const gatherYou = await a.waitFor('you', 3000, null, mGather);
-    check('자재 채집 반영', !!gatherYou.me.mats, JSON.stringify(gatherYou.me.mats));
 
+    // 시작 위치(10.5, 13.5)에서 걸어갈 수 있으면서 가깝지 않은 노드·나무를 고른다
+    const walkableOf = (map, x, y) => {
+      if (x < 0 || y < 0 || x >= MAP_N || y >= MAP_N) return false;
+      if (map.tiles[y * MAP_N + x] === 'w') return false;
+      if (GH.some(([gx, gy]) => gx === x && gy === y)) return false;
+      return true;
+    };
+    const reachSet = (map, sx, sy) => {
+      const seen = new Set();
+      if (!walkableOf(map, sx, sy)) return seen;
+      const q = [[sx, sy]]; seen.add(sy * MAP_N + sx);
+      for (let h = 0; h < q.length; h++) {
+        const [x, y] = q[h];
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = x + dx, ny = y + dy;
+          if (!walkableOf(map, nx, ny)) continue;
+          const k = ny * MAP_N + nx;
+          if (seen.has(k)) continue;
+          seen.add(k); q.push([nx, ny]);
+        }
+      }
+      return seen;
+    };
+    const nearStart = (tx, ty) => Math.abs(10.5 - (tx + 0.5)) <= 1.6 && Math.abs(13.5 - (ty + 0.5)) <= 1.6;
+    const reach = reachSet(mapA, 10, 13);
+    let nodeIdx = -1, stand = null;
+    for (const k of nodesNow) {
+      const i = Number(k), nx = i % MAP_N, ny = Math.floor(i / MAP_N);
+      if (nearStart(nx, ny) || !reach.has(i)) continue;
+      const cand = [[nx + 1, ny], [nx - 1, ny], [nx, ny + 1], [nx, ny - 1]].find(([x, y]) => walkableOf(mapA, x, y) && reach.has(y * MAP_N + x));
+      if (cand) { nodeIdx = i; stand = cand; break; }
+    }
+    check('걸어갈 수 있는 자재 노드 찾음', nodeIdx >= 0, `nodes=${nodesNow.length}`);
+
+    // 1) 이동 없이(멀리서) 채집 요청 → 거부되어야 한다
+    const matsBeforeFar = JSON.stringify(wSync.welcome.me.mats);
+    const mFar = a.mark();
+    a.send({ t: 'gather', idx: nodeIdx });
+    const farToast = await a.waitFor('toast', 3000, m => m.kind === 'bad', mFar);
+    check('멀리서 원격 채집 거부(too-far)', farToast.code === 'too-far' || /가까이/.test(farToast.text || ''), JSON.stringify(farToast));
+    const mSync2 = a.mark(); a.send({ t: 'sync' }); const wSync2 = await a.waitFor('welcome', 3000, null, mSync2);
+    check('거부 시 자재 변화 없음', JSON.stringify(wSync2.welcome.me.mats) === matsBeforeFar);
+
+    // 2) 노드 옆 타일로 이동한 뒤 채집 → 성공
+    a.send({ t: 'move', x: stand[0] + 0.5, y: stand[1] + 0.5, dir: 'down', moving: false });
+    await sleep(150);
+    const mGather = a.mark();
+    a.send({ t: 'gather', idx: nodeIdx });
+    const gatherYou = await a.waitFor('you', 3000, null, mGather);
+    const gatherFx = await a.waitFor('fx', 3000, m => m.kind === 'gather', mGather);
+    const nodesMsg = await a.waitFor('nodes', 3000, null, mGather);
+    check('걸어가서 가까이서 채집 성공 + 자재 증가 + fx', !!gatherYou.me.mats && !!gatherFx.mat && gatherFx.count >= 1, JSON.stringify(gatherFx));
+    check('채집한 노드는 맵에서 사라짐', !(String(nodeIdx) in nodesMsg.nodes), String(nodeIdx));
+
+    // 3) 나무(사과나무·참나무) 흔들기 수확 + 30초 쿨다운
+    const treeList = mapA.decs.filter(d => d.type === 'tree');
+    let treeIdx = -1, treeStand = null;
+    for (const d of treeList) {
+      const i = d.y * MAP_N + d.x;
+      if (nearStart(d.x, d.y) || !reach.has(i)) continue;
+      const cand = [[d.x + 1, d.y], [d.x - 1, d.y], [d.x, d.y + 1], [d.x, d.y - 1]].find(([x, y]) => walkableOf(mapA, x, y) && reach.has(y * MAP_N + x));
+      if (cand) { treeIdx = i; treeStand = cand; break; }
+    }
+    check('걸어갈 수 있는 나무 찾음', treeIdx >= 0, `trees=${treeList.length}`);
+    // 시작 지점(온실 앞)으로 돌아간 뒤 멀리서 나무 수확 시도 → 거부
+    a.send({ t: 'move', x: 10.5, y: 13.5, dir: 'down', moving: false });
+    await sleep(150);
+    const mTreeFar = a.mark(); a.send({ t: 'tree', idx: treeIdx });
+    const treeFar = await a.waitFor('toast', 3000, m => m.kind === 'bad', mTreeFar);
+    check('멀리서 나무 수확 거부(too-far)', treeFar.code === 'too-far' || /가까이/.test(treeFar.text || ''), JSON.stringify(treeFar));
+    a.send({ t: 'move', x: treeStand[0] + 0.5, y: treeStand[1] + 0.5, dir: 'down', moving: false });
+    await sleep(150);
+    const coinsBeforeTree = wSync2.welcome.me.coins;
+    const mTree = a.mark();
+    a.send({ t: 'tree', idx: treeIdx });
+    const treeYou = await a.waitFor('you', 3000, m => m.me.treeCd && Object.keys(m.me.treeCd).length > 0, mTree);
+    const treeFx = await a.waitFor('fx', 3000, m => m.kind === 'tree', mTree);
+    check('나무 수확 보상(목재·코인) + fx', treeFx.wood >= 2 && treeFx.coins >= 4 && treeYou.me.coins > coinsBeforeTree, JSON.stringify({ wood: treeFx.wood, coins: treeFx.coins, fruit: treeFx.fruit }));
+    check('나무 쿨다운 기록(treeCd 30초)', treeYou.me.treeCd[String(treeIdx)] > Date.now(), JSON.stringify(treeYou.me.treeCd));
+    const mTreeCd = a.mark(); a.send({ t: 'tree', idx: treeIdx });
+    const cdToast = await a.waitFor('toast', 3000, m => m.kind === 'bad', mTreeCd);
+    check('나무 쿨다운 중 재수확 거부 안내', cdToast.code === 'cooldown' && /초 뒤/.test(cdToast.text || ''), JSON.stringify(cdToast));
+
+    // 4) 온실 수확 — 시작 위치(온실 앞)로 돌아가서 수확
+    a.send({ t: 'move', x: 10.5, y: 13.5, dir: 'down', moving: false });
+    await sleep(150);
     const mHarv = a.mark();
     a.send({ t: 'harvest' });
     const harv = await a.waitFor('you', 3000, m => m.me.harvestAt > 0, mHarv);
     check('온실 수확 쿨다운 설정', harv.me.harvestAt > Date.now());
+
+    // 5) 물 건너 노드·나무는 다리(길)를 놓기 전엔 수확 불가 — 고정 지형 단위 검증
+    {
+      const tiles = new Array(MAP_TILES).fill('g');
+      const heights = new Array(MAP_TILES).fill(0);
+      for (let y = 0; y < MAP_N; y++) tiles[y * MAP_N + 11] = 'w'; // x=11 세로 개울 (완전한 물 장벽)
+      const nodeFar = 5 * MAP_N + 12;   // 개울 건너 (12,5)
+      const nodeFar2 = 5 * MAP_N + 15;  // 같은 건너편 강둑 (15,5)
+      const treeFar = 6 * MAP_N + 13;   // 개울 건너 (13,6)
+      const fake = {
+        id: 'p_craft', nick: '공사', style: 'gardener',
+        map: { tiles, heights, decs: [{ x: 13, y: 6, type: 'tree' }], nodes: { [nodeFar]: 'stone', [nodeFar2]: 'wood' } },
+        coins: 1000, mats: { wood: 999, seed: 999, stone: 999 }, rare: 0,
+        terra: { undo: null }, exchange: { date: '2026-12-18', spent: 0 },
+        scout: { run: null, daily: { date: '2026-12-18', mat: 0, coin: 0 }, news: [] },
+        harvestAt: 0, treeCd: {}, gems: 0, lang: 'ko', autoTranslate: true,
+        preset: 'river', seed: 1, avatar: { skin: 0, outfit: 0, hat: 0 }
+      };
+      const fakeRoom = { code: 'CRAFT', players: { p_craft: fake }, chats: [], respawns: [] };
+
+      const gFar = gather(fake, fakeRoom, nodeFar, { x: 10.5, y: 5.5 });
+      check('물 건너 노드 원격 채집 차단', !gFar.ok && gFar.code === 'blocked' && gFar.error === BLOCKED_BY_WATER, JSON.stringify(gFar));
+      const tFar = harvestTree(fake, fakeRoom, treeFar, { x: 10.5, y: 6.5 });
+      check('물 건너 나무 원격 수확 차단', !tFar.ok && tFar.code === 'blocked' && tFar.error === BLOCKED_BY_WATER, JSON.stringify(tFar));
+      const gWater = gather(fake, fakeRoom, nodeFar, { x: 11.5, y: 5.5 });
+      check('물 위에서 건너편 노드 채집 차단', !gWater.ok && gWater.code === 'blocked', JSON.stringify(gWater));
+      check('차단 시 자재·노드·쿨다운 그대로', fake.mats.stone === 999 && fake.coins === 1000 && (String(nodeFar) in fake.map.nodes) && Object.keys(fake.treeCd).length === 0);
+
+      // 길(path) 공사: 물 타일 위에 놓으면 판자길(p) = 나무 다리가 되어 건널 수 있다
+      const bridge = terraform(fake, fakeRoom, 'path', 3, 1); // x 9..11, y 3..5 → (11,3~5) 물이 다리로
+      check('물 위 길 공사 = 나무 다리 생성', bridge.ok === true && fake.map.tiles[5 * MAP_N + 11] === 'p', JSON.stringify(bridge.error || ''));
+      const gOk = gather(fake, fakeRoom, nodeFar, { x: 11.5, y: 5.5 });
+      check('다리를 놓으면 건너편 노드 채집 가능', gOk.ok === true && fake.mats.stone > 999, JSON.stringify(gOk.error || gOk.kind));
+      const tOk = harvestTree(fake, fakeRoom, treeFar, { x: 12.5, y: 6.5 });
+      check('건너편 나무 수확(가까이) 성공', tOk.ok === true && tOk.wood >= 2, JSON.stringify(tOk.error || tOk.wood));
+      const gTooFar = gather(fake, fakeRoom, nodeFar2, { x: 12.5, y: 5.5 });
+      check('같은 땅이라도 멀면 수확 거부(가까이 걸어가기)', !gTooFar.ok && gTooFar.code === 'too-far', JSON.stringify(gTooFar));
+      const woodBefore = fake.mats.wood;
+      const gNear = gather(fake, fakeRoom, nodeFar2, { x: 14.5, y: 5.5 });
+      check('걸어가 가까이서야 건너편 노드 채집 성공', gNear.ok === true && fake.mats.wood > woodBefore, JSON.stringify(gNear.error || gNear.kind));
+    }
 
     // ---- 소식꾼 파견 ----
     const mDisp = a.mark();
@@ -346,9 +469,9 @@ const run = async () => {
 
     // ---- 프로필 설정 (외형·관계·언어) ----
     const mProf = b.mark();
-    b.send({ t: 'profile', patch: { lang: 'en', autoTranslate: true, style: 'slime', relationship: '' } });
+    b.send({ t: 'profile', patch: { lang: 'en', autoTranslate: true, style: 'slime' } });
     const bYou = await b.waitFor('you', 3000, m => m.me.lang === 'en', mProf);
-    check('언어·외형·관계 변경 반영', bYou.me.lang === 'en' && bYou.me.style === 'slime' && bYou.me.relationship === '');
+    check('언어·외형 변경 반영(관계 필드 없음)', bYou.me.lang === 'en' && bYou.me.style === 'slime' && !('relationship' in bYou.me));
     // 잘못된 프로필 패치는 거부
     const mBad = b.mark();
     b.send({ t: 'profile', patch: { nick: 'ㅅㅂ' } });
@@ -396,6 +519,9 @@ const run = async () => {
     check('필터에도 개인 실명 없음', !['하준', '석진', '보라'].some(w => filterSrc.includes(w)));
     const srcAll = ['public/index.html', 'public/app.js', 'src/world.js'].map(f => fs.readFileSync(path.join(root, f), 'utf8')).join('\n');
     check('24×24 상수 일치(MAP_N=24)', /MAP_N\s*=\s*24/.test(srcAll) && MAP_N === 24 && MAP_TILES === 576);
+    const uiAll = ['public/index.html', 'public/app.js', 'public/style.css'].map(f => fs.readFileSync(path.join(root, f), 'utf8')).join('\n');
+    check('관계 태그 UI·라벨 없음', !['관계 태그', 'relChips', 'relChip', 'rel-badge', 'relationship'].some(w => uiAll.includes(w)), 'found relationship UI');
+    check('세로 회전 안내 배너 제거(강제 가로 회전)', !uiAll.includes('rotateHint') && !uiAll.includes('rotate-hint') && uiAll.includes('forced-landscape'), 'rotate-hint should be gone');
     check('캐릭터 스프라이트 파일 존재', ['char_gardener', 'char_florist', 'char_traveler', 'char_leaf', 'char_slime', 'char_mushroom', 'char_fox']
       .every(n => fs.existsSync(path.join(root, 'public', 'assets', n + '.png'))));
 

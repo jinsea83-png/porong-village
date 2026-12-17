@@ -19,19 +19,27 @@ def main():
         pg.on("pageerror", lambda e: errs.append(str(e)))
         pg.on("console", lambda m: errs.append(m.text) if m.type == "error" and "Failed to load resource" not in m.text else None)
         pg.goto(BASE, wait_until="networkidle")
+        pg.wait_for_timeout(500)
+        # 스플래시/타이틀 화면: '터치하여 시작'을 눌러야 로비가 보인다 (강제 가로 회전 상태)
+        ok("첫 실행: 스플래시/타이틀 화면", pg.is_visible("#splash") and pg.is_visible("#splashStart") and "포롱 온실 마을" in pg.inner_text("#splash .splash-title"))
+        ok("로비는 스플래시에 가려져 있음", pg.evaluate("(()=>{const r=document.getElementById('joinBtn').getBoundingClientRect(); const el=document.elementFromPoint(r.left+r.width/2, r.top+r.height/2); return !!(el && el.closest('#splash'));})()") is True)
+        pg.screenshot(path=os.path.join(OUT, "flow-splash.png"))
+        pg.click("#splashStart"); pg.wait_for_timeout(450)
+        ok("터치하여 시작 → 스플래시 닫히고 로비", pg.is_visible("#joinBtn") and not pg.is_visible("#splash"))
+        ok("세로 폰 412×915: 강제 가로 회전 유지(로비)", pg.evaluate("document.documentElement.classList.contains('forced-landscape')"))
+        pg.wait_for_timeout(300)
         pg.fill("#roomCode", ROOM)
         pg.fill("#nickInput", "플로우")
         pg.click('.style-card[data-style="leaf"]')
         pg.click("#joinBtn")
         pg.wait_for_selector("#game:not(.hidden)", timeout=8000)
         pg.wait_for_timeout(800)
-        # 세로 폰 회전 안내 배너가 있으면 '세로로 계속'으로 닫는다
-        if pg.is_visible("#rotateHint"):
-            pg.click("#rotateDismiss"); pg.wait_for_timeout(200)
         pg.screenshot(path=os.path.join(OUT, "flow-joined.png"))
         first_id = pg.evaluate("window.__porong.S.me.id")
         ok("로비에서 자유 닉네임 입장", pg.evaluate("window.__porong.S.me.nick") == "플로우" and first_id.startswith("p_"), first_id)
-        ok("관계 미설정이면 관계 배지 없음", pg.locator("#peopleList .rel-badge").count() == 0)
+        ok("세로 폰 412×915: 강제 가로 회전 유지(게임)", pg.evaluate("document.documentElement.classList.contains('forced-landscape')") and pg.evaluate("(()=>{const c=document.getElementById('world'); return c.clientWidth > c.clientHeight})()"))
+        ok("관계 태그 UI·배지 없음", pg.locator("#relChips, #relCustom, .rel-chip, .rel-badge").count() == 0
+           and "관계" not in pg.inner_text("#game") and "관계" not in pg.inner_text("#joinScreen"))
 
         # 1) 상점: 별빛 충전 → 코인 교환 → 자재 구매 → 쿠폰
         gem0 = pg.evaluate("window.__porong.S.me.gems")
@@ -73,18 +81,22 @@ def main():
           const N = P.MAP_N;
           const lm = [[11,11],[12,11],[11,12],[12,12],[10,11],[13,11],[10,12],[13,12],[11,10],[12,10],[11,13],[12,13]];
           const protectedBlock = (bx, by) => lm.some(([x, y]) => Math.floor(x / 3) === bx && Math.floor(y / 3) === by);
-          const hasGrass = (bx, by) => {
+          const hasHouse = (bx, by) => P.T.decs.some(d => (d.type === 'house1' || d.type === 'house2') && Math.floor(d.x / 3) === bx && Math.floor(d.y / 3) === by);
+          const hasChange = (bx, by) => {
             for (let y = by * 3; y < by * 3 + 3; y++) for (let x = bx * 3; x < bx * 3 + 3; x++) {
-              const t = P.T.tiles[y * N + x]; if (t === 'g' || t === 's') return true;
+              const t = P.T.tiles[y * N + x]; if (t === 'g' || t === 's' || t === 'w') return true;
             }
             return false;
           };
           const cands = [];
           for (let ty = 4; ty < 20; ty++) for (let tx = 4; tx < 20; tx++) {
             const bx = Math.floor(tx / 3), by = Math.floor(ty / 3);
-            if (protectedBlock(bx, by) || !hasGrass(bx, by)) continue;
+            if (protectedBlock(bx, by) || hasHouse(bx, by) || !hasChange(bx, by)) continue;
             const c = P.centerOf(tx, ty);
-            if (c.x > r.left + 30 && c.x < r.right - 30 && c.y > r.top + 90 && c.y < r.bottom - 190) cands.push([tx, ty]);
+            if (!(c.x > r.left + 30 && c.x < r.right - 30 && c.y > r.top + 90 && c.y < r.bottom - 190)) continue;
+            const el = document.elementFromPoint(c.x, c.y);
+            if (!el || el.id !== 'world') continue;
+            cands.push([tx, ty]);
           }
           return cands[0] || null;
         }""")
@@ -123,14 +135,13 @@ def main():
         ok("설정에 어린이/취침/부모확인 없음", all(k not in settings_text for k in ["어린이", "취침", "부모", "이용 시간"]))
         pg.click('#themeGrid .theme-card[data-theme="cbb"]'); pg.wait_for_timeout(300)
         pg.fill("#setNick", "플로우2")
-        pg.fill("#setRel", "친구")
         pg.select_option("#setStyle", "slime")
         pg.click("#setSave"); pg.wait_for_timeout(900)
         ok("테마 저장(localStorage)", pg.evaluate("localStorage.getItem('porong_theme')") == "cbb")
         ok("닉네임 변경 반영", pg.evaluate("window.__porong.S.me.nick") == "플로우2", str(pg.evaluate("window.__porong.S.me.nick")))
         ok("외형 변경 반영", pg.evaluate("window.__porong.S.me.style") == "slime", str(pg.evaluate("window.__porong.S.me.style")))
-        ok("관계 태그 저장 + 사람들 목록 배지", pg.evaluate("window.__porong.S.me.relationship") == "친구"
-           and pg.locator("#peopleList .rel-badge").count() == 1, str(pg.evaluate("window.__porong.S.me.relationship")))
+        ok("설정에 관계 항목·배지 없음", pg.locator("#setRel, #setRelChips, .rel-badge").count() == 0
+           and "관계" not in pg.inner_text("#peopleList"))
         pg.screenshot(path=os.path.join(OUT, "flow-cbb-phone.png"))
 
         # 5) 새로고침 후 자동 재입장(토큰 + 저장 프로필 유지)
@@ -139,9 +150,9 @@ def main():
         pg.wait_for_timeout(900)
         ok("새로고침 후 자동 재입장(같은 플레이어)", pg.evaluate("window.__porong.S.me && window.__porong.S.me.id") == first_id,
            str(pg.evaluate("window.__porong.S.me && window.__porong.S.me.id")))
-        ok("재입장 후 닉네임·외형·관계 유지",
-           pg.evaluate("window.__porong.S.me.nick") == "플로우2" and pg.evaluate("window.__porong.S.me.style") == "slime"
-           and pg.evaluate("window.__porong.S.me.relationship") == "친구")
+        ok("유효 세션 새로고침은 스플래시를 건너뛰고 바로 게임", not pg.is_visible("#splash") and pg.is_visible("#game"))
+        ok("재입장 후 닉네임·외형 유지",
+           pg.evaluate("window.__porong.S.me.nick") == "플로우2" and pg.evaluate("window.__porong.S.me.style") == "slime")
         ok("테마 유지", pg.evaluate("document.body.dataset.theme") == "cbb", pg.evaluate("document.body.dataset.theme"))
         ok("재입장 후 코인 유지", pg.evaluate("window.__porong.S.me.coins") > 0)
 
@@ -152,10 +163,9 @@ def main():
         ok("만료 토큰 새로고침 → 게임 대신 로비 화면", pg.is_visible("#joinScreen") and not pg.is_visible("#game"))
         ok("만료 토큰으로 '손님' 자동 입장하지 않음", pg.evaluate("window.__porong.S.me") is None)
         ok("로비에 만료 안내 문구", "만료" in pg.inner_text("#joinErr"), pg.inner_text("#joinErr"))
-        ok("로비에 저장했던 닉네임·외형·관계 미리 채워짐",
-           pg.input_value("#nickInput") == "플로우2" and pg.evaluate("document.querySelector('#styleGrid .style-card.on').dataset.style") == "slime"
-           and pg.input_value("#relCustom") == "친구" or pg.inner_text("#relChips .rel-chip.on") == "친구",
-           f"{pg.input_value('#nickInput')} / {pg.inner_text('#relChips .rel-chip.on')}")
+        ok("로비에 저장했던 닉네임·외형 미리 채워짐",
+           pg.input_value("#nickInput") == "플로우2" and pg.evaluate("document.querySelector('#styleGrid .style-card.on').dataset.style") == "slime",
+           f"{pg.input_value('#nickInput')}")
         pg.screenshot(path=os.path.join(OUT, "flow-token-expired-lobby.png"))
         # 다시 입장하면 새 토큰으로 정상 입장
         pg.click("#joinBtn")

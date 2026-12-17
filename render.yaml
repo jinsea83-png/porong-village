@@ -18,3 +18,5 @@ services:
         value: "90"
       - key: NODE_RESPAWN_SEC
         value: "30"
+      - key: TREE_COOLDOWN_SEC
+        value: "30"

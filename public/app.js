@@ -8,6 +8,46 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
+/* ---------- 강제 가로모드 (세로 화면에서도 90° 돌려 가로 무대) ----------
+   세로 화면(폰·좁은 창)에서는 #app 을 90° 회전해 가로 무대(100dvh × 100dvw)로 보여 준다.
+   화면(clientX/clientY) 좌표와 무대(스테이지) 로컬 좌표를 서로 바꿔 주는 함수들. */
+const FORCE_LANDSCAPE_MAX_W = 768;
+function isCoarsePointer() {
+  return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+}
+function shouldForceLandscape() {
+  return window.innerHeight > window.innerWidth && (window.innerWidth <= FORCE_LANDSCAPE_MAX_W || isCoarsePointer());
+}
+function isForcedLandscape() {
+  return document.documentElement.classList.contains('forced-landscape');
+}
+function syncOrientationMode() {
+  const want = shouldForceLandscape();
+  if (want !== isForcedLandscape()) document.documentElement.classList.toggle('forced-landscape', want);
+  return want;
+}
+/** 화면 좌표 → 무대 로컬 좌표 (회전 중에는 rotate(90deg) 의 역변환) */
+function viewportToLocal(vx, vy) {
+  if (!isForcedLandscape()) return { x: vx, y: vy };
+  const app = document.getElementById('app');
+  if (!app) return { x: vx, y: vy };
+  const r = app.getBoundingClientRect();
+  // 로컬 (lx, ly) → 화면 (r.left + r.width - ly, r.top + lx)
+  return { x: vy - r.top, y: r.left + r.width - vx };
+}
+/** 무대 로컬 좌표 → 화면 좌표 */
+function localToViewport(lx, ly) {
+  if (!isForcedLandscape()) return { x: lx, y: ly };
+  const app = document.getElementById('app');
+  if (!app) return { x: lx, y: ly };
+  const r = app.getBoundingClientRect();
+  return { x: r.left + r.width - ly, y: r.top + lx };
+}
+/** 캔버스의 레이아웃 상자 — CSS 변환(회전)과 무관한 로컬 크기 */
+function stageBox() {
+  return { left: 0, top: 0, width: Math.max(1, canvas.clientWidth || window.innerWidth), height: Math.max(1, canvas.clientHeight || window.innerHeight) };
+}
+
 /* 24×24 타일 (576타일) — 한 화면에 다 담는 캔버스 논리 크기 820×520 */
 const MAP_N = 24, MAP_TILES = MAP_N * MAP_N, BLOCK = 3, TW = 32, TH = 16, ZS = 7, CLIFF = 18;
 const CW = 820, CH = 520, OX = 410, OY = 62;
@@ -30,8 +70,10 @@ const S = {
   serverOffset: 0,
   ws: null, connected: false, joinBusy: false, unread: 0,
   zoom: 1, cam: { x: CW / 2, y: CH / 2 }, maxPlayers: 8, panel: null,
+  treeCd: {}, floats: [],
   lastTs: 0, raf: 0
 };
+const MAT_ICON = { wood: { icon: '🪵', name: '목재' }, seed: { icon: '🌸', name: '꽃씨' }, stone: { icon: '🪨', name: '돌' } };
 
 /* ---------- 테마 팔레트 ----------
    기본 팔레트는 시안(downloads/porong-landscape-mockup-1-clean.png)에서 직접 뽑은 색:
@@ -130,10 +172,6 @@ function hash2(x, y, s) {
 }
 const idxOf = (x, y) => y * MAP_N + x;
 const styleGlyph = s => STYLE_GLYPH[s] || '🙂';
-function relBadge(p) {
-  const r = p && p.relationship;
-  return r ? ` <span class="rel-badge">${escapeHtml(r)}</span>` : '';
-}
 
 /* ---------- 스프라이트 도구 ----------
    월드는 오프스크린 캔버스(CW×CH)에 그리고, 카메라(줌·팬) 영역을 화면 캔버스에 잘라 그린다. */
@@ -1001,7 +1039,44 @@ function drawScene(ts) {
       const gy = o.sy + 13;
       if (o.type === 'house1') drawArt('house_warm', o.sx, gy);
       else if (o.type === 'house2') drawArt('house_blue', o.sx, gy);
-      else if (o.type === 'tree') drawArt(hash2(o.x, o.y, 91) > 0.5 ? 'tree_fruit' : 'tree_oak', o.sx, gy, -1);
+      else if (o.type === 'tree') {
+        const tidx = idxOf(o.x, o.y);
+        const fruit = hash2(o.x, o.y, 91) > 0.5;
+        const tkey = fruit ? 'tree_fruit' : 'tree_oak';
+        const until = (S.treeCd && S.treeCd[tidx]) || 0;
+        const left = until - serverNow();
+        const cooling = left > 0;
+        ctx.save();
+        if (cooling) ctx.globalAlpha = 0.7;
+        drawArt(tkey, o.sx, gy, -1);
+        ctx.restore();
+        if (cooling) {
+          const sec = Math.ceil(left / 1000);
+          const lx = Math.round(o.sx), ly = Math.round(gy - artHeight(tkey) - 8);
+          const label = `⏳ ${sec}s`;
+          ctx.save();
+          ctx.font = '900 9px system-ui, sans-serif';
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          const tw = ctx.measureText(label).width + 9;
+          ctx.fillStyle = 'rgba(43,29,20,.85)';
+          ctx.beginPath();
+          if (ctx.roundRect) ctx.roundRect(lx - tw / 2, ly - 7, tw, 14, 5); else ctx.rect(lx - tw / 2, ly - 7, tw, 14);
+          ctx.fill();
+          ctx.fillStyle = '#ffe9a8';
+          ctx.fillText(label, lx, ly + 0.5);
+          ctx.restore();
+        } else if (fruit) {
+          // 사과나무 반짝임 — 톡 누르면 걸어가서 수확할 수 있다
+          const ph = ((ts / 1300) + (o.x * 3 + o.y) * 0.37) % 1;
+          const a = Math.sin(ph * Math.PI);
+          if (a > 0.15) {
+            ctx.fillStyle = `rgba(255,250,220,${0.95 * a})`;
+            const gx2 = o.sx + 8, gy2 = gy - 27 - ph * 6;
+            ctx.fillRect(gx2, gy2 - 2, 1.5, 5);
+            ctx.fillRect(gx2 - 2, gy2, 5, 1.5);
+          }
+        }
+      }
       else if (o.type === 'rock') drawArt('rock', o.sx, gy + 1, 0, 0.8);
       else if (o.type === 'bush') drawArt('bush_flower', o.sx, gy);
       else if (o.type === 'flowers') drawArt('bush_flower', o.sx, gy + 2, 0, 0.72);
@@ -1047,6 +1122,7 @@ function drawScene(ts) {
   }
 
   if (S.blockSel) drawBlockGlow(S.blockSel.bx, S.blockSel.by, ts);
+  drawFloats(ts);
 
   // 목적지 표시
   if (S.path.length) {
@@ -1064,7 +1140,7 @@ function drawScene(ts) {
 
 /** 카메라 영역만 화면 캔버스에 잘라 그린다 — 픽셀아트는 imageSmoothingEnabled=false로 선명하게 */
 function present() {
-  const rect = canvas.getBoundingClientRect();
+  const rect = stageBox();
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const bw = Math.max(1, Math.round(rect.width * dpr));
   const bh = Math.max(1, Math.round(rect.height * dpr));
@@ -1088,8 +1164,8 @@ function updateWalk(dt) {
     S.path.shift();
     if (!S.path.length) {
       S.moving = false;
+      sendMove(true); // 도착 위치를 서버에 먼저 알리고 나서 수확 요청을 보낸다 (서버 거리 검증)
       runPending();
-      sendMove(true);
       return;
     }
   } else {
@@ -1118,7 +1194,7 @@ function updateRemotes(dt) {
 }
 
 function updateLabels(ts) {
-  const rect = canvas.getBoundingClientRect();
+  const rect = stageBox();
   if (!rect.width) return;
   const vw = rect.width / S.zoom, vh = rect.height / S.zoom;
   const left = S.cam.x - vw / 2;
@@ -1192,7 +1268,7 @@ function saveProfile(p) {
   if (!p) return;
   try {
     localStorage.setItem(STORAGE.profile, JSON.stringify({
-      nick: p.nick, style: p.style, relationship: p.relationship || '',
+      nick: p.nick, style: p.style,
       avatar: p.avatar, room: S.room?.code || p.room || 'PORONG-HOME'
     }));
   } catch (e) { /* 저장 불가 환경 */ }
@@ -1203,20 +1279,61 @@ function loadProfile() {
 }
 
 function showJoinScreen() {
+  hideSplash(true);
   document.body.classList.remove('in-game');
   $('#game').classList.add('hidden');
   $('#joinScreen').classList.remove('hidden');
   closeAllPanels();
 }
 
+/* ---------- 스플래시 / 타이틀 화면 ---------- */
+let splashStarted = false;
+function hideSplash(instant) {
+  const sp = $('#splash');
+  if (!sp || sp.classList.contains('hidden')) return;
+  if (instant) { sp.classList.add('hidden'); sp.classList.remove('leaving'); return; }
+  sp.classList.add('leaving');
+  setTimeout(() => { sp.classList.add('hidden'); sp.classList.remove('leaving'); }, 280);
+}
+function showSplash() {
+  const sp = $('#splash');
+  if (!sp) return;
+  sp.classList.remove('hidden', 'leaving');
+  $('#joinScreen').classList.add('hidden');
+  $('#game').classList.add('hidden');
+  document.body.classList.remove('in-game');
+}
+function isSplashOpen() {
+  const sp = $('#splash');
+  return !!sp && !sp.classList.contains('hidden') && !sp.classList.contains('leaving');
+}
+function startFromSplash() {
+  if (splashStarted || !isSplashOpen()) return;
+  splashStarted = true;
+  enterFullscreenLandscape(); // 사용자 동작(터치) 안에서 전체화면 + 가로 방향 잠금 시도
+  hideSplash(false);
+  document.body.classList.add('started');
+  $('#game').classList.add('hidden');
+  $('#joinScreen').classList.remove('hidden');
+  closeAllPanels();
+  window.scrollTo(0, 0);
+}
+function initSplash() {
+  const sp = $('#splash');
+  const btn = $('#splashStart');
+  if (!sp) return;
+  sp.addEventListener('click', () => startFromSplash());
+  if (btn) btn.addEventListener('click', e => { e.preventDefault(); startFromSplash(); });
+  document.addEventListener('keydown', e => {
+    if (isSplashOpen() && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); startFromSplash(); }
+  });
+}
+
 /* 로비 입력값 → 입장 payload */
 function lobbyPayload() {
   const room = ($('#roomCode').value || 'PORONG-HOME').trim().toUpperCase() || 'PORONG-HOME';
   const nick = ($('#nickInput').value || '').trim();
-  const relChip = $('#relChips .rel-chip.on');
-  let relationship = relChip ? relChip.dataset.rel : '';
-  if (relationship === '__custom') relationship = ($('#relCustom').value || '').trim();
-  return { room, nick, style: lobbyStyle, relationship, avatar: { ...lobbyAvatar } };
+  return { room, nick, style: lobbyStyle, avatar: { ...lobbyAvatar } };
 }
 
 async function join(payload, opts = {}) {
@@ -1241,16 +1358,17 @@ async function join(payload, opts = {}) {
 }
 
 function enterGame(out) {
+  hideSplash(true);
   applyWelcome(out.snapshot, [], null);
   $('#joinScreen').classList.add('hidden');
   $('#game').classList.remove('hidden');
   document.body.classList.add('in-game');
+  syncOrientationMode();
   resizeCanvas();
   setTimeout(resizeCanvas, 150);
   saveProfile({ ...S.me, room: S.room?.code });
   connect();
   startUiLoop();
-  tryLockLandscape();
 }
 
 let wsRetry = 0;
@@ -1321,6 +1439,7 @@ function applyWelcome(w, presence) {
 function updateMe(me) {
   if (!me) return;
   S.me = me;
+  S.treeCd = Object.assign({}, me.treeCd || {});
   S.lang = me.lang;
   S.auto = me.autoTranslate;
   $('#curGem').textContent = me.gems;
@@ -1407,7 +1526,23 @@ function handle(m) {
       break;
     }
     case 'fx':
-      if (m.ownerId === S.place) toast(`🌾 ${m.by} 님이 온실을 수확했어요`, 'good');
+      if (m.ownerId !== S.place) break;
+      if (m.kind === 'harvest') { toast(`🌾 ${m.by} 님이 온실을 수확했어요`, 'good'); break; }
+      if (m.kind === 'gather') {
+        const z = T.heights[idxOf(m.x, m.y)] || 0;
+        const { sx, sy } = tileScreen(m.x, m.y, z);
+        const info = MAT_ICON[m.mat] || { icon: '🌿' };
+        addFloat(sx, sy - 4, `${info.icon} +${m.count}`, '#fff7d6');
+        break;
+      }
+      if (m.kind === 'tree') {
+        const z = T.heights[idxOf(m.x, m.y)] || 0;
+        const { sx, sy } = tileScreen(m.x, m.y, z);
+        const txt = `${m.fruit ? '🍎' : '🌳'} 🪵+${m.wood} 🪙+${m.coins}${m.seed ? ` 🌸+${m.seed}` : ''}`;
+        addFloat(sx, sy - 30, txt, '#fff7d6');
+        if (S.me) { S.treeCd = S.treeCd || {}; S.treeCd[m.idx] = m.until; }
+        break;
+      }
       break;
     case 'scout-sent':
       updateScoutPanel();
@@ -1523,7 +1658,7 @@ function renderPlayers() {
     row.innerHTML = `
       <span class="fi">${styleGlyph(p.style)}</span>
       <div>
-        <div class="fn">${escapeHtml(p.nick)}${relBadge(p)}${p.id === S.me?.id ? ' (나)' : ''}</div>
+        <div class="fn">${escapeHtml(p.nick)}${p.id === S.me?.id ? ' (나)' : ''}</div>
         <div class="fv">${on ? '접속 중' : '오프라인'} · ${escapeHtml(p.presetName || '')}</div>
       </div>
       <span class="go"></span>`;
@@ -1661,7 +1796,7 @@ function renderChat(scroll) {
       const mine = m.from === S.me?.id;
       div.className = 'msg' + (mine ? ' me' : '');
       const { text, tag } = messageText(m);
-      div.innerHTML = `<div class="who">${styleGlyph(m.style)} ${escapeHtml(m.nick)}${relBadge(m)}</div>
+      div.innerHTML = `<div class="who">${styleGlyph(m.style)} ${escapeHtml(m.nick)}</div>
         <span class="bub">${escapeHtml(text)}${tag === 'T' ? '<span class="tagT">번역</span>' : tag === 'O' ? '<span class="tagO">원문</span>' : ''}</span>`;
     }
     log.appendChild(div);
@@ -1702,19 +1837,48 @@ function toast(text, kind) {
   toastTimer = setTimeout(() => { el.className = kind || ''; }, 2600);
 }
 
+/* ---------- 캔버스 위 떠오르는 득표 텍스트 (+🪵 +3 등) ---------- */
+function addFloat(wx, wy, text, color) {
+  S.floats.push({ x: wx, y: wy, text, color: color || '#fff7d6', at: performance.now(), dur: 1500 });
+  if (S.floats.length > 24) S.floats.shift();
+}
+function drawFloats(ts) {
+  if (!S.floats.length) return;
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (let i = S.floats.length - 1; i >= 0; i--) {
+    const f = S.floats[i];
+    const age = ts - f.at;
+    if (age < 0 || age > f.dur) { S.floats.splice(i, 1); continue; }
+    const p = age / f.dur;
+    const y = f.y - p * 26;
+    const alpha = p < 0.7 ? 1 : Math.max(0, 1 - (p - 0.7) / 0.3);
+    const size = 12 + Math.round((1 - p) * 3);
+    ctx.font = `900 ${size}px system-ui, sans-serif`;
+    ctx.globalAlpha = alpha;
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = 'rgba(43,29,20,.92)';
+    ctx.strokeText(f.text, f.x, y);
+    ctx.fillStyle = f.color || '#fff7d6';
+    ctx.fillText(f.text, f.x, y);
+  }
+  ctx.restore();
+}
+
 /* ---------- 카메라 (줌 0.45~2.5x · 팬) ---------- */
 function isMobileLike() {
   const touch = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || (navigator.maxTouchPoints || 0) > 0;
   return window.innerWidth <= 960 || touch;
 }
 function fitZoomForView() {
-  const r = canvas.getBoundingClientRect();
+  const r = stageBox();
   const w = Math.max(1, r.width), h = Math.max(1, r.height);
   return Math.min(w / CW, h / CH);
 }
 function clampZoom(z) { return clamp(z, ZOOM.min, ZOOM.max); }
 function clampCamera() {
-  const r = canvas.getBoundingClientRect();
+  const r = stageBox();
   const vw = Math.max(1, r.width) / S.zoom, vh = Math.max(1, r.height) / S.zoom;
   S.cam.x = vw >= CW ? CW / 2 : clamp(S.cam.x, vw / 2, CW - vw / 2);
   S.cam.y = vh >= CH ? CH / 2 : clamp(S.cam.y, vh / 2, CH - vh / 2);
@@ -1744,7 +1908,7 @@ function updateZoomUi() {
   if (el) el.textContent = `${Math.round(S.zoom * 100)}%`;
 }
 function worldToClient(wx, wy) {
-  const rect = canvas.getBoundingClientRect();
+  const rect = stageBox();
   const vw = rect.width / S.zoom, vh = rect.height / S.zoom;
   return {
     x: rect.left + (wx - (S.cam.x - vw / 2)) * S.zoom,
@@ -1753,7 +1917,7 @@ function worldToClient(wx, wy) {
   };
 }
 function clientToWorld(cx, cy) {
-  const rect = canvas.getBoundingClientRect();
+  const rect = stageBox();
   const vw = rect.width / S.zoom, vh = rect.height / S.zoom;
   return {
     x: S.cam.x - vw / 2 + ((cx - rect.left) / Math.max(1, rect.width)) * vw,
@@ -1762,7 +1926,7 @@ function clientToWorld(cx, cy) {
   };
 }
 function zoomAt(clientX, clientY, nextZoom) {
-  const rect = canvas.getBoundingClientRect();
+  const rect = stageBox();
   const z0 = S.zoom;
   const w0 = rect.width / z0, h0 = rect.height / z0;
   const fx = (clientX - rect.left) / Math.max(1, rect.width);
@@ -1778,7 +1942,7 @@ function zoomAt(clientX, clientY, nextZoom) {
   updateZoomUi();
 }
 function zoomCenter(mult) {
-  const rect = canvas.getBoundingClientRect();
+  const rect = stageBox();
   zoomAt(rect.left + rect.width / 2, rect.top + rect.height / 2, S.zoom * mult);
 }
 
@@ -1787,7 +1951,8 @@ const pointers = new Map();
 let gesture = null;
 
 function canvasPoint(ev) {
-  const w = clientToWorld(ev.clientX, ev.clientY);
+  const lp = viewportToLocal(ev.clientX, ev.clientY);
+  const w = clientToWorld(lp.x, lp.y);
   return { x: w.x, y: w.y };
 }
 
@@ -1795,16 +1960,17 @@ function onPointerDown(ev) {
   if (!S.me) return;
   ev.preventDefault();
   try { canvas.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
-  pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+  const lp = viewportToLocal(ev.clientX, ev.clientY);
+  pointers.set(ev.pointerId, { x: lp.x, y: lp.y });
   if (pointers.size === 1) {
     gesture = {
       mode: 'tap', id: ev.pointerId,
-      startX: ev.clientX, startY: ev.clientY,
+      startX: lp.x, startY: lp.y,
       startCam: { x: S.cam.x, y: S.cam.y }, moved: false
     };
   } else if (pointers.size === 2) {
     const [a, b] = [...pointers.values()];
-    const rect = canvas.getBoundingClientRect();
+    const rect = stageBox();
     const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     const vw = rect.width / S.zoom, vh = rect.height / S.zoom;
     gesture = {
@@ -1822,11 +1988,12 @@ function onPointerDown(ev) {
 function onPointerMove(ev) {
   const p = pointers.get(ev.pointerId);
   if (!p || !S.me) return;
-  p.x = ev.clientX; p.y = ev.clientY;
+  const lp = viewportToLocal(ev.clientX, ev.clientY);
+  p.x = lp.x; p.y = lp.y;
   if (pointers.size === 2 && gesture && gesture.mode === 'pinch') {
     ev.preventDefault();
     const [a, b] = [...pointers.values()];
-    const rect = canvas.getBoundingClientRect();
+    const rect = stageBox();
     const dist = Math.hypot(a.x - b.x, a.y - b.y);
     const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     const nz = clampZoom(gesture.zoom * (dist / gesture.dist));
@@ -1841,7 +2008,7 @@ function onPointerMove(ev) {
     return;
   }
   if (pointers.size === 1 && gesture && gesture.mode !== 'pinch') {
-    const dx = ev.clientX - gesture.startX, dy = ev.clientY - gesture.startY;
+    const dx = lp.x - gesture.startX, dy = lp.y - gesture.startY;
     if (!gesture.moved && Math.hypot(dx, dy) > 8) gesture.moved = true;
     if (gesture.moved) {
       ev.preventDefault();
@@ -1875,12 +2042,130 @@ function onPointerUp(ev) {
 function onWheel(ev) {
   if (!S.me) return;
   ev.preventDefault();
-  zoomAt(ev.clientX, ev.clientY, S.zoom * Math.exp(-ev.deltaY * 0.0015));
+  const lp = viewportToLocal(ev.clientX, ev.clientY);
+  zoomAt(lp.x, lp.y, S.zoom * Math.exp(-ev.deltaY * 0.0015));
+}
+
+/* ---------- 걸어가서 수확 (물 건너 원격 수확·순간이동 금지) ---------- */
+const BLOCKED_BY_WATER_MSG = '물이 가로막고 있어 갈 수 없어요! 🛠 공사로 길·매립을 놓아 건너가 보세요.';
+function serverNow() { return Date.now() + S.serverOffset; }
+function isNearTile(tx, ty, r = 1.5) {
+  return Math.abs(S.pos.x - (tx + 0.5)) <= r && Math.abs(S.pos.y - (ty + 0.5)) <= r;
+}
+function blockedToast() { toast(BLOCKED_BY_WATER_MSG, 'bad'); }
+function standTilesAround(x, y) { return [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1], [x, y]]; }
+let GH_STANDS = null;
+function greenhouseStands() {
+  if (GH_STANDS) return GH_STANDS;
+  const out = [];
+  for (const [gx, gy] of GH_TILES) {
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = gx + dx, ny = gy + dy;
+      if (nx < 0 || ny < 0 || nx >= MAP_N || ny >= MAP_N) continue;
+      if (GH_TILES.some(([a, b]) => a === nx && b === ny)) continue;
+      if (!out.some(([a, b]) => a === nx && b === ny)) out.push([nx, ny]);
+    }
+  }
+  GH_STANDS = out;
+  return out;
+}
+
+/** 목표 타일(들)까지 BFS 경로로 걸어가 도착하면 cb 실행.
+ *  이미 가까우면(<=1.5타일) 바로 실행. 물에 막혀 길이 없으면 수확하지 않고 안내만 띄운다. */
+function walkToTarget(targetTiles, standTiles, cb) {
+  if (!S.me) return false;
+  if (targetTiles.some(([x, y]) => isNearTile(x, y))) { cb(); return true; }
+  const startX = Math.floor(S.pos.x), startY = Math.floor(S.pos.y);
+  let bestPath = null;
+  for (const [x, y] of standTiles) {
+    if (!walkable(x, y)) continue;
+    if (x === startX && y === startY) continue;
+    const path = findPath(S.pos.x, S.pos.y, x, y);
+    if (path.length && (!bestPath || path.length < bestPath.length)) bestPath = path;
+  }
+  if (!bestPath) { blockedToast(); return false; }
+  S.pending = cb;
+  S.path = bestPath;
+  return true;
+}
+
+function harvestGreenhouse() {
+  if (!S.me) return;
+  if (S.place !== S.me.id) { toast('내 마을에서만 수확할 수 있어요.', 'bad'); return; }
+  walkToTarget(GH_TILES, greenhouseStands(), () => send({ t: 'harvest' }));
+}
+
+function tapNode(idx) {
+  if (S.place !== S.me.id) { toast('남의 마을 자재는 채집할 수 없어요. 내 마을에서 채집해 보세요.', 'bad'); return; }
+  const nx = idx % MAP_N, ny = Math.floor(idx / MAP_N);
+  walkToTarget([[nx, ny]], standTilesAround(nx, ny), () => send({ t: 'gather', idx }));
+}
+
+function tapTree(idx) {
+  if (S.place !== S.me.id) { toast('남의 마을 나무는 수확할 수 없어요. 내 마을에서 해 보세요.', 'bad'); return; }
+  const tx = idx % MAP_N, ty = Math.floor(idx / MAP_N);
+  const until = (S.treeCd && S.treeCd[idx]) || 0;
+  const left = until - serverNow();
+  if (left > 0) {
+    const sec = Math.ceil(left / 1000);
+    toast(`이미 수확했어요 · ${sec}초 뒤 다시 열려요`, 'bad');
+    const z = T.heights[idx] || 0;
+    const { sx, sy } = tileScreen(tx, ty, z);
+    addFloat(sx, sy - 34, `⏳ ${sec}초`, '#ffe9a8');
+    return;
+  }
+  walkToTarget([[tx, ty]], standTilesAround(tx, ty), () => send({ t: 'tree', idx }));
+}
+
+function nodeHitAt(px, py, radius) {
+  let best = null;
+  for (const k of Object.keys(T.nodes)) {
+    const idx = Number(k);
+    const { sx, sy } = nodeScreen(idx);
+    const d = Math.hypot(px - sx, py - sy);
+    if (d < radius && (!best || d < best.dist)) best = { idx, dist: d };
+  }
+  return best;
+}
+
+/** 나무 판정 — 몸통(바닥)부터 잎(캐노피)까지 넉넉한 사각형 (42×51 스프라이트). 겹치면 앞쪽 나무 우선 */
+function treeHitAt(px, py) {
+  let best = null;
+  for (const d of T.decs) {
+    if (d.type !== 'tree') continue;
+    const idx = idxOf(d.x, d.y);
+    const z = T.heights[idx] || 0;
+    const { sx, sy } = tileScreen(d.x, d.y, z);
+    if (px < sx - 24 || px > sx + 24 || py < sy - 42 || py > sy + 14) continue;
+    const depth = d.x + d.y;
+    const dist = Math.hypot(px - sx, py - (sy - 12));
+    if (!best || depth > best.depth || (depth === best.depth && dist < best.dist)) best = { x: d.x, y: d.y, idx, depth, dist };
+  }
+  return best;
+}
+
+function selectBlockAt(t) {
+  const bx = Math.floor(t.x / BLOCK), by = Math.floor(t.y / BLOCK);
+  S.blockSel = { bx, by };
+  $('#mapBlock').textContent = `(${bx}, ${by})`;
+  const cost = OPS_LOCAL[S.tool];
+  if (!cost) return;
+  $('#btnApply').hidden = false;
+  $('#btnApply').textContent = `${cost.icon} ${cost.name} 실행`;
+  $('#tbHint').textContent = `블록 (${bx}, ${by}) 선택 · ${cost.name} 🪙${cost.coins} + ${cost.matName} ${cost.matN}`;
+  if (S.place !== S.me.id) { toast('남의 마을은 공사할 수 없어요. 내 마을에서 해 보세요.', 'bad'); }
 }
 
 function handleTap(clientX, clientY) {
   if (!S.me) return;
   const { x, y } = clientToWorld(clientX, clientY);
+
+  // 0) 공사 도구를 든 동안에는 탭 = 지형 블록 선택 (나무·노드·온실을 가로채지 않는다)
+  if (S.tool) {
+    const t0 = pickTile(x, y);
+    if (t0) selectBlockAt(t0);
+    return;
+  }
 
   // 1) 소식꾼 인사
   for (const sc of (S.village?.scouts || [])) {
@@ -1893,48 +2178,30 @@ function handleTap(clientX, clientY) {
     }
   }
 
-  // 2) 자재 노드
-  let hitNode = null;
-  for (const k of Object.keys(T.nodes)) {
-    const idx = Number(k);
-    const { sx, sy } = nodeScreen(idx);
-    if (Math.hypot(x - sx, y - sy) < 20) { hitNode = idx; break; }
-  }
-  if (hitNode != null) {
-    if (S.place !== S.me.id) { toast('남의 마을 자재는 채집할 수 없어요. 내 마을에서 채집해 보세요.', 'bad'); return; }
-    const nx = hitNode % MAP_N, ny = Math.floor(hitNode / MAP_N);
-    walkNear(nx, ny, () => { send({ t: 'gather', idx: hitNode }); });
-    return;
-  }
+  // 2) 자재 노드 (정확한 원) → 나무(넉넉한 사각형) → 자재 노드 (넓은 원)
+  const preciseNode = nodeHitAt(x, y, 22);
+  if (preciseNode) { tapNode(preciseNode.idx); return; }
+  const tree = treeHitAt(x, y);
+  if (tree) { tapTree(tree.idx); return; }
+  const looseNode = nodeHitAt(x, y, 30);
+  if (looseNode) { tapNode(looseNode.idx); return; }
 
-  // 3) 온실 수확 (픽셀 알파 판정 — 지붕/몸통을 탭해도 인식)
+  // 3) 온실 수확 (픽셀 알파 판정 — 지붕/몸통을 탭해도 인식) → 온실 앞까지 걸어간 뒤 수확
   const tapTile = pickTile(x, y);
   const onGhTile = !!(tapTile && GH_TILES.some(([gx, gy]) => tapTile.x === gx && tapTile.y === gy));
   const inFrontOfGh = !!(tapTile && (tapTile.x + tapTile.y) >= 23);
   const onGreenhouse = onGhTile || (inFrontOfGh && ghContains(x, y));
   if (onGreenhouse) {
-    if (S.place !== S.me.id) { toast('내 마을에서만 수확할 수 있어요.', 'bad'); return; }
-    send({ t: 'harvest' });
+    harvestGreenhouse();
     return;
   }
 
-  // 4) 타일
+  // 4) 타일로 걸어가기
   const t = tapTile;
   if (!t) return;
-  if (S.tool) {
-    const bx = Math.floor(t.x / BLOCK), by = Math.floor(t.y / BLOCK);
-    S.blockSel = { bx, by };
-    $('#mapBlock').textContent = `(${bx}, ${by})`;
-    const cost = OPS_LOCAL[S.tool];
-    $('#btnApply').hidden = false;
-    $('#btnApply').textContent = `${cost.icon} ${cost.name} 실행`;
-    $('#tbHint').textContent = `블록 (${bx}, ${by}) 선택 · ${cost.name} 🪙${cost.coins} + ${cost.matName} ${cost.matN}`;
-    if (S.place !== S.me.id) { toast('남의 마을은 공사할 수 없어요. 내 마을에서 해 보세요.', 'bad'); }
-    return;
-  }
   S.pending = null;
   const path = findPath(S.pos.x, S.pos.y, t.x, t.y);
-  if (path.length) S.path = path; else S.path = [];
+  if (path.length) S.path = path; else { S.path = []; blockedToast(); }
 }
 
 function walkNear(tx, ty, cb) {
@@ -2093,7 +2360,7 @@ function renderScoutModal() {
     const d = document.createElement('div');
     d.className = 'fam-card';
     const online = S.presence.some(pr => pr.id === p.id);
-    d.innerHTML = `<b>${styleGlyph(p.style)} ${escapeHtml(p.nick)}${relBadge(p)} 마을</b>
+    d.innerHTML = `<b>${styleGlyph(p.style)} ${escapeHtml(p.nick)} 마을</b>
       <small>${escapeHtml(p.presetName || '')} · ${online ? '접속 중' : '오프라인'}</small>`;
     const b = document.createElement('button');
     b.className = 'btn small green';
@@ -2177,31 +2444,45 @@ function setPanel(name) {
 }
 function closeAllPanels() { if (S.panel) { S.panel = null; applyPanel(); } }
 
-/* ---------- 가로 회전 안내 + 방향 잠금 시도 ---------- */
-function tryLockLandscape() {
+/* ---------- 강제 가로모드(방향) + 전체화면 가로 잠금 ---------- */
+async function enterFullscreenLandscape() {
   try {
-    if (screen.orientation && typeof screen.orientation.lock === 'function') {
-      const p = screen.orientation.lock('landscape');
-      if (p && typeof p.catch === 'function') p.catch(() => {});
+    const el = document.documentElement;
+    if (isMobileLike() && !document.fullscreenElement && el.requestFullscreen) {
+      const p = el.requestFullscreen({ navigationUI: 'hide' });
+      if (p && typeof p.catch === 'function') await p.catch(() => {});
     }
-  } catch (e) { /* 미지원 기기·브라우저 */ }
+  } catch (e) { /* 전체화면 미지원/거부 */ }
+  try {
+    if (document.fullscreenElement && screen.orientation && typeof screen.orientation.lock === 'function') {
+      const p2 = screen.orientation.lock('landscape');
+      if (p2 && typeof p2.catch === 'function') await p2.catch(() => {});
+    }
+  } catch (e) { /* 방향 잠금 미지원/거부 — CSS 90° 회전이 계속 가로를 유지한다 */ }
+  syncOrientationMode();
+  resizeCanvas();
 }
 
-function initRotateHint() {
-  const hint = $('#rotateHint');
-  const btn = $('#rotateDismiss');
-  if (!hint || !btn) return;
-  try { if (sessionStorage.getItem('porong_rotate_dismissed') === '1') hint.classList.add('dismissed'); } catch (e) {}
-  btn.addEventListener('click', () => {
-    hint.classList.add('dismissed');
-    try { sessionStorage.setItem('porong_rotate_dismissed', '1'); } catch (e) {}
-  });
+function initOrientation() {
+  const fsBtn = $('#btnFullscreen');
+  if (fsBtn) {
+    fsBtn.onclick = () => enterFullscreenLandscape();
+    const refresh = () => {
+      const on = !!document.fullscreenElement;
+      fsBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      fsBtn.classList.toggle('on', on);
+    };
+    document.addEventListener('fullscreenchange', refresh);
+    refresh();
+  }
+  window.addEventListener('resize', () => { syncOrientationMode(); resizeCanvas(); });
+  window.addEventListener('orientationchange', () => { syncOrientationMode(); setTimeout(() => { syncOrientationMode(); resizeCanvas(); }, 220); });
 }
 
-/* ---------- 로비(입장) — 누구나 이름·외형·관계(선택)를 자유롭게 ---------- */
+/* ---------- 로비(입장) — 방 코드·닉네임·캐릭터 외형만 ---------- */
 let lobbyStyle = 'gardener';
 const lobbyAvatar = { skin: 0, outfit: 0, hat: 0 };
-const lobbyProfile = { nick: '', relationship: '', room: 'PORONG-HOME' };
+const lobbyProfile = { nick: '', room: 'PORONG-HOME' };
 
 function saveLobbyProfile() {
   try {
@@ -2210,7 +2491,6 @@ function saveLobbyProfile() {
       ...p,
       nick: lobbyProfile.nick,
       style: lobbyStyle,
-      relationship: lobbyProfile.relationship,
       avatar: { ...lobbyAvatar },
       room: lobbyProfile.room || 'PORONG-HOME'
     }));
@@ -2236,26 +2516,6 @@ function prefillLobbyFromProfile() {
   if (p.avatar) Object.assign(lobbyAvatar, p.avatar);
   $$('#skinOpts .sw').forEach(b => b.classList.toggle('on', Number(b.dataset.i) === lobbyAvatar.skin));
   $$('#outfitOpts .sw').forEach(b => b.classList.toggle('on', Number(b.dataset.i) === lobbyAvatar.outfit));
-  const rel = p.relationship || '';
-  const preset = $$('#relChips .rel-chip').find(c => c.dataset.rel === rel);
-  $$('#relChips .rel-chip').forEach(c => c.classList.remove('on'));
-  if (preset && rel !== '') {
-    preset.classList.add('on');
-    $('#relCustom').classList.add('hidden');
-    $('#relCustom').value = '';
-    lobbyProfile.relationship = rel;
-  } else if (rel) {
-    $$('#relChips .rel-chip').forEach(c => c.classList.toggle('on', c.dataset.rel === '__custom'));
-    $('#relCustom').classList.remove('hidden');
-    $('#relCustom').value = rel;
-    lobbyProfile.relationship = rel;
-  } else {
-    const none = $$('#relChips .rel-chip').find(c => c.dataset.rel === '');
-    if (none) none.classList.add('on');
-    $('#relCustom').classList.add('hidden');
-    $('#relCustom').value = '';
-    lobbyProfile.relationship = '';
-  }
   drawCharInto($('#joinPreview'), lobbyStyle, lobbyAvatar);
 }
 
@@ -2286,30 +2546,12 @@ function initJoinScreen() {
     b.addEventListener('click', () => setLobbyStyle(b.dataset.style, true));
   });
 
-  const relChips = $$('#relChips .rel-chip');
-  relChips.forEach(b => {
-    b.addEventListener('click', () => {
-      relChips.forEach(x => x.classList.remove('on'));
-      b.classList.add('on');
-      const v = b.dataset.rel;
-      $('#relCustom').classList.toggle('hidden', v !== '__custom');
-      if (v === '__custom') { $('#relCustom').focus(); lobbyProfile.relationship = $('#relCustom').value.trim(); }
-      else lobbyProfile.relationship = v;
-      saveLobbyProfile();
-    });
-  });
-  $('#relCustom').addEventListener('input', () => {
-    relChips.forEach(x => x.classList.toggle('on', x.dataset.rel === '__custom'));
-    lobbyProfile.relationship = $('#relCustom').value.trim();
-    saveLobbyProfile();
-  });
-
   $('#joinBtn').addEventListener('click', async () => {
     const payload = lobbyPayload();
     lobbyProfile.nick = payload.nick;
-    lobbyProfile.relationship = payload.relationship;
     lobbyProfile.room = payload.room;
     saveLobbyProfile();
+    enterFullscreenLandscape(); // 첫 사용자 동작에서 전체화면 가로 전환 시도
     await join(payload);
   });
 }
@@ -2336,7 +2578,7 @@ function initGame() {
 
   $('#btnUndo').onclick = () => send({ t: 'undo' });
   $('#btnApply').onclick = () => applyTerra();
-  $('#btnHarvest').onclick = () => send({ t: 'harvest' });
+  $('#btnHarvest').onclick = () => harvestGreenhouse();
 
   $('#zoomIn').onclick = () => zoomCenter(1.25);
   $('#zoomOut').onclick = () => zoomCenter(0.8);
@@ -2386,9 +2628,6 @@ function initGame() {
     closeAllPanels();
   }, true);
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAllPanels(); });
-
-  window.addEventListener('resize', () => resizeCanvas());
-  window.addEventListener('orientationchange', () => setTimeout(resizeCanvas, 250));
 }
 
 function openSettings() {
@@ -2397,7 +2636,6 @@ function openSettings() {
   const cfg = { ...me.avatar };
   $('#setNick').value = me.nick;
   $('#setStyle').value = me.style || 'gardener';
-  $('#setRel').value = me.relationship || '';
   $('#setLang').value = me.lang;
   $('#setAuto').checked = !!me.autoTranslate;
   const preview = () => drawCharInto($('#setPreview'), $('#setStyle').value, cfg);
@@ -2406,15 +2644,6 @@ function openSettings() {
   preview();
   PREVIEW_HOOKS = [preview];
   $$('#themeGrid .theme-card').forEach(b => b.classList.toggle('on', b.dataset.theme === S.theme));
-  const relChips = $$('#setRelChips .rel-chip');
-  relChips.forEach(b => {
-    b.classList.toggle('on', b.dataset.rel !== '' && b.dataset.rel === (me.relationship || ''));
-    if (b.dataset.rel === '') {
-      b.textContent = me.relationship ? '지우기' : '설정 안 함';
-      b.classList.toggle('on', !me.relationship);
-    }
-    b.onclick = () => { $('#setRel').value = b.dataset.rel; };
-  });
   openModal('#mSettings');
 
   $('#setStyle').onchange = () => preview();
@@ -2422,7 +2651,6 @@ function openSettings() {
     const patch = {
       nick: $('#setNick').value.trim() || me.nick,
       style: $('#setStyle').value,
-      relationship: $('#setRel').value.trim(),
       lang: $('#setLang').value,
       autoTranslate: $('#setAuto').checked,
       avatar: cfg
@@ -2445,8 +2673,9 @@ function boot() {
   const savedTheme = localStorage.getItem(STORAGE.theme) || 'default';
   setTheme(savedTheme, false);
   buildToolbar();
-  initRotateHint();
+  initOrientation();
   initJoinScreen();
+  initSplash();
   initGame();
   prefillLobbyFromProfile();
   clampCamera();
@@ -2457,6 +2686,8 @@ function boot() {
   const token = localStorage.getItem(STORAGE.token);
   const room = localStorage.getItem(STORAGE.room);
   if (token) {
+    // 저장된 세션으로 자동 이어입장하는 경우에는 스플래시를 건너뛰고 바로 입장한다
+    hideSplash(true);
     $('#roomCode').value = room || 'PORONG-HOME';
     const saved = loadProfile() || {};
     api('/api/join', {
@@ -2464,7 +2695,6 @@ function boot() {
       token,
       nick: saved.nick || undefined,
       style: saved.style || undefined,
-      relationship: saved.relationship !== undefined ? saved.relationship : undefined,
       avatar: saved.avatar || undefined
     })
       .then(out => {
@@ -2483,20 +2713,45 @@ function boot() {
 }
 
 /* ---------- 디버그/검수용 훅 ---------- */
+/* 좌표 규약: centerOf/screenOf/treePoint/nodePoint/pickAt 은 '화면(viewport) 좌표'를 주고받는다.
+   내부 계산은 무대 로컬 좌표(강제 가로 회전 시 90° 역변환 포함)로 한다. */
 window.__porong = {
   S,
   get T() { return T; },
   MAP_N, CW, CH, tileScreen, pickTile, GH_CX, GH_CY,
   worldToClient, clientToWorld, zoomAt, fitAll, resetCamera,
+  isForcedLandscape, viewportToLocal, localToViewport, stageBox, serverNow,
+  findPath, walkable, idxOf, sendMove,
   centerOf(tx, ty) {
     const z = T.heights[idxOf(tx, ty)] || 0;
     const { sx, sy } = tileScreen(tx, ty, z);
     const p = worldToClient(sx, sy + 8);
-    return { x: p.x, y: p.y, scale: p.scale };
+    const v = localToViewport(p.x, p.y);
+    return { x: v.x, y: v.y, lx: p.x, ly: p.y, scale: p.scale };
   },
-  screenOf(wx, wy) { return worldToClient(wx, wy); },
+  screenOf(wx, wy) {
+    const p = worldToClient(wx, wy);
+    const v = localToViewport(p.x, p.y);
+    return { x: v.x, y: v.y, lx: p.x, ly: p.y, scale: p.scale };
+  },
+  nodePoint(idx) {
+    const { sx, sy } = nodeScreen(Number(idx));
+    const p = worldToClient(sx, sy);
+    const v = localToViewport(p.x, p.y);
+    return { x: v.x, y: v.y };
+  },
+  treePoint(idx) {
+    const i = Number(idx);
+    const x = i % MAP_N, y = Math.floor(i / MAP_N);
+    const z = T.heights[i] || 0;
+    const { sx, sy } = tileScreen(x, y, z);
+    const p = worldToClient(sx, sy - 14); // 나무 잎(캐노피) 중앙
+    const v = localToViewport(p.x, p.y);
+    return { x: v.x, y: v.y };
+  },
   pickAt(cssX, cssY) {
-    const w = clientToWorld(cssX, cssY);
+    const lp = viewportToLocal(cssX, cssY);
+    const w = clientToWorld(lp.x, lp.y);
     return { tile: pickTile(w.x, w.y), canvas: { x: w.x, y: w.y }, rect: w.rect };
   },
   setTool(t) { S.tool = t; $$('#toolWrap .tool').forEach(el => el.classList.toggle('on', el.dataset.op === S.tool)); },
