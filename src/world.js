@@ -15,7 +15,7 @@ const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data');
 const DATA_FILE = process.env.DATA_FILE || path.join(DATA_DIR, 'state.json');
 
 export const CONFIG = {
-  defaultRoom: 'HAJUN-HOME',
+  defaultRoom: 'PORONG-HOME',
   maxPlayers: 8,
   harvestCooldownMs: Number(process.env.HARVEST_COOLDOWN_SEC || 90) * 1000,
   nodeRespawnMs: Number(process.env.NODE_RESPAWN_SEC || 30) * 1000,
@@ -33,7 +33,7 @@ export const CONFIG = {
 const ROLE_INFO = {
   dad: { label: '아빠', emoji: '👨', nick: '아빠', child: false },
   mom: { label: '엄마', emoji: '👩', nick: '엄마', child: false },
-  hajun: { label: '하준이', emoji: '🧒', nick: '하준이', child: true },
+  sprout: { label: '새싹', emoji: '🧒', nick: '새싹', child: true },
   guest: { label: '게스트', emoji: '🙂', nick: '손님', child: false }
 };
 
@@ -71,7 +71,7 @@ export function loadState() {
     console.error('[porong] state load failed:', e.message);
     STATE = emptyState();
   }
-  ensureRoom(CONFIG.defaultRoom, '하준이네 온실 마을');
+  ensureRoom(CONFIG.defaultRoom, '포롱 온실 마을');
   return STATE;
 }
 
@@ -99,7 +99,7 @@ function ensureRoom(code, name) {
   if (!STATE.rooms[c]) {
     STATE.rooms[c] = {
       code: c,
-      name: name || (c === CONFIG.defaultRoom ? '하준이네 온실 마을' : `${c} 마을`),
+      name: name || (c === CONFIG.defaultRoom ? '포롱 온실 마을' : `${c} 마을`),
       createdAt: new Date().toISOString(),
       players: {},
       chats: [],
@@ -164,7 +164,7 @@ export function joinRoom({ room, role, nick, avatar, token }) {
     }
   }
 
-  const rl = ['dad', 'mom', 'hajun'].includes(role) ? role : 'guest';
+  const rl = ['dad', 'mom', 'sprout'].includes(role) ? role : 'guest';
   if (Object.keys(r.players).length >= CONFIG.maxPlayers) {
     return { ok: false, error: '이 방은 정원(8명)이 가득 찼어요.' };
   }
@@ -542,13 +542,13 @@ export function shop(p, r, action, arg) {
       saveSoon();
       return { ok: true, events: [{ toPlayer: p.id, msg: { t: 'you', me: meView(p) } }, { toPlayer: p.id, msg: { t: 'toast', text: '🎟 쿠폰 사용! ✦50', kind: 'good' } }] };
     }
-    if (code === 'HAJUNHOME') {
-      if (p.coupons.HAJUNHOME) return { ok: false, error: '이미 사용한 쿠폰이에요.' };
-      p.coupons.HAJUNHOME = true; p.coins += 200;
+    if (code === 'PORONGHOME') {
+      if (p.coupons.PORONGHOME) return { ok: false, error: '이미 사용한 쿠폰이에요.' };
+      p.coupons.PORONGHOME = true; p.coins += 200;
       saveSoon();
       return { ok: true, events: [{ toPlayer: p.id, msg: { t: 'you', me: meView(p) } }, { toPlayer: p.id, msg: { t: 'toast', text: '🎟 쿠폰 사용! 🪙200', kind: 'good' } }] };
     }
-    return { ok: false, error: '쿠폰 코드를 확인해 주세요. (테스트: PORONG / HAJUNHOME)' };
+    return { ok: false, error: '쿠폰 코드를 확인해 주세요. (테스트: PORONG / PORONGHOME)' };
   }
   return { ok: false, error: '알 수 없는 상점 요청이에요.' };
 }

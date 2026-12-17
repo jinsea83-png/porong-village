@@ -81,7 +81,7 @@ function hash2(x, y, s) {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 const idxOf = (x, y) => y * MAP_N + x;
-const glyphName = { dad: '👨', mom: '👩', hajun: '🧒', guest: '🙂' };
+const glyphName = { dad: '👨', mom: '👩', sprout: '🧒', guest: '🙂' };
 
 /* ---------- 스프라이트 도구 ---------- */
 const canvas = $('#world');
@@ -892,7 +892,7 @@ async function api(path, body) {
 }
 
 async function join(role, nick, avatar, token) {
-  const room = ($('#roomCode').value || 'HAJUN-HOME').trim().toUpperCase();
+  const room = ($('#roomCode').value || 'PORONG-HOME').trim().toUpperCase();
   S.joinBusy = true;
   $('#joinBtn').disabled = true;
   $('#joinErr').classList.remove('on');
@@ -926,7 +926,7 @@ async function join(role, nick, avatar, token) {
 let wsRetry = 0;
 function connect() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  const url = `${proto}://${location.host}/ws?token=${encodeURIComponent(S.token)}&room=${encodeURIComponent(S.room?.code || 'HAJUN-HOME')}`;
+  const url = `${proto}://${location.host}/ws?token=${encodeURIComponent(S.token)}&room=${encodeURIComponent(S.room?.code || 'PORONG-HOME')}`;
   let ws;
   try { ws = new WebSocket(url); } catch (e) { retry(); return; }
   S.ws = ws;
@@ -1566,7 +1566,7 @@ function renderShop(tab) {
       grid.appendChild(d);
     }
   } else if (tab === 'coupon') {
-    body.innerHTML = `<p class="muted">테스트 쿠폰: <b>PORONG</b>(✦50) · <b>HAJUNHOME</b>(🪙200)</p>
+    body.innerHTML = `<p class="muted">테스트 쿠폰: <b>PORONG</b>(✦50) · <b>PORONGHOME</b>(🪙200)</p>
       <div class="field"><label for="couponInput">쿠폰 코드</label><input id="couponInput" type="text" placeholder="PORONG"></div>
       <button class="btn green block" id="couponBtn">쿠폰 사용</button>`;
     $('#couponBtn').onclick = () => {
@@ -1738,17 +1738,17 @@ function initJoinScreen() {
       $$('#roleGrid .role-card').forEach(x => x.classList.remove('on'));
       b.classList.add('on');
       role = b.dataset.role;
-      const nick = { dad: '아빠', mom: '엄마', hajun: '하준이', guest: '' }[role];
+      const nick = { dad: '아빠', mom: '엄마', sprout: '새싹', guest: '' }[role];
       $('#nickInput').value = nick;
-      $('#curfewField').classList.toggle('hidden', role !== 'hajun' && role !== 'guest');
-      if (role === 'hajun') previews();
+      $('#curfewField').classList.toggle('hidden', role !== 'sprout' && role !== 'guest');
+      if (role === 'sprout') previews();
     });
   });
 
   $('#joinBtn').addEventListener('click', async () => {
-    const nick = $('#nickInput').value.trim() || { dad: '아빠', mom: '엄마', hajun: '하준이', guest: '손님' }[role];
+    const nick = $('#nickInput').value.trim() || { dad: '아빠', mom: '엄마', sprout: '새싹', guest: '손님' }[role];
     await join(role, nick, cfg);
-    if (role === 'hajun') {
+    if (role === 'sprout') {
       send({ t: 'profile', patch: { child: true, curfew: { hour: Number($('#joinCurfew').value), minute: 0 } } });
     }
   });
@@ -1889,8 +1889,8 @@ function boot() {
   const token = localStorage.getItem(STORAGE.token);
   const room = localStorage.getItem(STORAGE.room);
   if (token) {
-    $('#roomCode').value = room || 'HAJUN-HOME';
-    api('/api/join', { room: room || 'HAJUN-HOME', token })
+    $('#roomCode').value = room || 'PORONG-HOME';
+    api('/api/join', { room: room || 'PORONG-HOME', token })
       .then(out => {
         S.token = out.token;
         applyWelcome(out.snapshot, [], null);

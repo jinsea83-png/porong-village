@@ -24,7 +24,7 @@ def new_context(browser, w, h):
     page.on("pageerror", lambda e: errors.append(str(e)))
     return ctx, page, errors
 
-def join_as(page, role, nick, tag, room="HAJUN-HOME"):
+def join_as(page, role, nick, tag, room="PORONG-HOME"):
     page.goto(BASE, wait_until="networkidle")
     page.wait_for_timeout(400)
     page.fill("#roomCode", room)
@@ -122,11 +122,11 @@ def main():
         ctxC, pageC, errC = new_context(browser, 1024, 768)
         join_as(pageA, "dad", "아빠", "A")
         join_as(pageB, "mom", "엄마", "B")
-        join_as(pageC, "hajun", "하준이", "C")
+        join_as(pageC, "sprout", "새싹", "C")
         pageA.wait_for_timeout(800)
 
         ok("3인 동시 접속 표시", "3명" in pageA.inner_text("#onlineText"), pageA.inner_text("#onlineText"))
-        ok("하준이 어린이 모드", pageC.inner_text("#modeTxt").strip() == "어린이 모드", pageC.inner_text("#modeTxt"))
+        ok("새싹 어린이 모드", pageC.inner_text("#modeTxt").strip() == "어린이 모드", pageC.inner_text("#modeTxt"))
 
         # 채팅: A → B
         pageA.click("#chatHandle"); pageA.wait_for_timeout(200)
@@ -189,7 +189,7 @@ def main():
             ok("소식꾼 인사(보낸 사람에게 알림)", greeted >= 1, str(greeted))
             pageB.screenshot(path=os.path.join(OUT, "greet-B.png"))
 
-        # 어린이 이용시간 시뮬레이션 (태블릿 하준이)
+        # 어린이 이용시간 시뮬레이션 (태블릿 새싹)
         if pageC.is_visible("#mExit"):
             pageC.click("#exitDemo")
             pageC.wait_for_timeout(400)

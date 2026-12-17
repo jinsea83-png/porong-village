@@ -19,8 +19,8 @@ def main():
         pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
         pg.goto(BASE, wait_until="networkidle")
         pg.fill("#roomCode", "FLOW-TEST")
-        pg.click('.role-card[data-role="hajun"]')
-        pg.fill("#nickInput", "하준이")
+        pg.click('.role-card[data-role="sprout"]')
+        pg.fill("#nickInput", "새싹")
         pg.click("#joinBtn")
         pg.wait_for_selector("#game:not(.hidden)", timeout=8000)
         pg.wait_for_timeout(800)
@@ -54,7 +54,7 @@ def main():
         ok("자재 구매 (+30 목재)", wood1 == wood0 + 30, f"{wood0} → {wood1}")
 
         pg.click('#shopTabs .tab[data-tab="coupon"]'); pg.wait_for_timeout(300)
-        pg.fill("#couponInput", "HAJUNHOME")
+        pg.fill("#couponInput", "PORONGHOME")
         coin2 = pg.evaluate("window.__porong.S.me.coins")
         pg.click("#couponBtn"); pg.wait_for_timeout(800)
         coin3 = pg.evaluate("window.__porong.S.me.coins")
@@ -108,7 +108,7 @@ def main():
         pg.reload(wait_until="networkidle")
         pg.wait_for_selector("#game:not(.hidden)", timeout=8000)
         pg.wait_for_timeout(800)
-        ok("새로고침 후 자동 재입장", pg.evaluate("window.__porong.S.me && window.__porong.S.me.id") == "p_hajun",
+        ok("새로고침 후 자동 재입장", pg.evaluate("window.__porong.S.me && window.__porong.S.me.id") == "p_sprout",
            str(pg.evaluate("window.__porong.S.me && window.__porong.S.me.id")))
         ok("테마 유지", pg.evaluate("document.body.dataset.theme") == "cbb", pg.evaluate("document.body.dataset.theme"))
         ok("재입장 후 코인 유지", pg.evaluate("window.__porong.S.me.coins") > 0)

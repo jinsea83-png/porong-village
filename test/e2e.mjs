@@ -59,7 +59,7 @@ async function join(role, nick, avatar) {
   const r = await fetch(`${BASE}/api/join`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ room: 'HAJUN-HOME', role, nick, avatar })
+    body: JSON.stringify({ room: 'PORONG-HOME', role, nick, avatar })
   });
   const j = await r.json();
   if (!r.ok || !j.ok) throw new Error('join failed: ' + JSON.stringify(j));
@@ -75,7 +75,7 @@ class Client {
   }
   connect() {
     return new Promise((resolve, reject) => {
-      this.ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws?token=${this.token}&room=HAJUN-HOME`);
+      this.ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws?token=${this.token}&room=PORONG-HOME`);
       this.ws.on('open', resolve);
       this.ws.on('error', reject);
       this.ws.on('message', raw => {
@@ -134,7 +134,7 @@ const run = async () => {
     // 역할 중복 거부
     const dup = await fetch(`${BASE}/api/join`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ room: 'HAJUN-HOME', role: 'dad', nick: '아빠2' })
+      body: JSON.stringify({ room: 'PORONG-HOME', role: 'dad', nick: '아빠2' })
     });
     const dupJ = await dup.json();
     check('이미 입장한 역할은 거부(409)', dup.status === 409 && dupJ.code === 'role-taken', JSON.stringify(dupJ));
@@ -285,7 +285,7 @@ const run = async () => {
     await sleep(900);
     const stateFile = path.join(DATA_DIR, 'state.json');
     const saved = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
-    const room = saved.rooms['HAJUN-HOME'];
+    const room = saved.rooms['PORONG-HOME'];
     check('파일 영속화(state.json)', !!room?.players?.p_dad, Object.keys(saved.rooms || {}).join(','));
     check('채팅 로그 저장', room.chats.length > 0, String(room.chats.length));
 

@@ -24,6 +24,6 @@
 3. Environment: `NODE_VERSION=20.18.1` (선택: `DISPATCH_ARRIVE_SEC`, `DISPATCH_DURATION_SEC`, `HARVEST_COOLDOWN_SEC`)
 
 ## 가족 테스트 방법
-- 세 기기에서 같은 주소 접속 → 방 코드 `HAJUN-HOME` → 아빠/엄마/하준이 선택
-- 하준이 모드는 21:00 종료라 밤 테스트 시 "부모 확인 · 30분 더 놀기"를 누르면 됩니다.
+- 세 기기에서 같은 주소 접속 → 방 코드 `PORONG-HOME` → 아빠/엄마/새싹 선택
+- 새싹(아이) 모드는 21:00 종료라 밤 테스트 시 "보호자 확인 · 30분 더 놀기"를 누르면 됩니다.
 - Render Free는 15분 미접속 시 슬립합니다. 첫 접속은 30초쯤 걸릴 수 있어요.
