@@ -35,7 +35,7 @@ const S = {
 
 /* ---------- 테마 팔레트 ----------
    기본 팔레트는 시안(downloads/porong-landscape-mockup-1-clean.png)에서 직접 뽑은 색:
-   풀밭 #a2ae4e·#7e964e·#667c44, 물 #5aa8bc·#4e8aa2·#42728a,
+   풀밭 #a2ae4e·#7e964e·#667c44, 물 #5aa8b4·#4e94a6·#356f83,
    흙·나무 #a27242·#8a5a36·#66422a·#5a361e, 크림 HUD #f8e7c7, 윤곽 #362a1e */
 const SOIL_WARM = { lip: '#7e964e', lip2: '#aebc58', soil1: '#a27242', soil2: '#7e5a36', soil3: '#5a361e', soilEdge: '#3a2415', pebble: '#cbad6f' };
 const PALETTES = {
@@ -59,7 +59,7 @@ const PALETTES = {
         flower: '#ff6f9c', flower2: '#ffd166', flower3: '#fff7e0', dark: '#7e5a36', deep: '#5a361e'
       }, SOIL_WARM, { lip: '#93a34c', lip2: '#b6c25c', soil1: '#966642', soil2: '#754c2c', soil3: '#54351d', soilEdge: '#36200f' }),
       w: Object.assign({
-        top: '#5aa8bc', top2: '#8fd4e8', bot: '#4e94ac', dark: '#3f8098', deep: '#336a82', foam: '#edfaff'
+        top: '#5aa8b4', top2: '#79c2cd', bot: '#4e94a6', dark: '#428394', deep: '#356f83', foam: '#e9f8fb'
       }, SOIL_WARM, { lip: '#8ecfd8', lip2: '#c4ecf2', soil1: '#8a6240', soil2: '#6e4a2e', soil3: '#51341f', soilEdge: '#33200f', pebble: '#b49763' })
     }
   },

@@ -128,7 +128,7 @@ const run = async () => {
     check('채팅에 style·relationship', chat.msg?.style === 'slime' && chat.msg?.relationship === '친구');
 
     const m4 = c2.mark();
-    c1.send({ t: 'goto', place: a.body.playerId });
+    c2.send({ t: 'goto', place: a.body.playerId });
     const pl = await c2.waitFor('place', 8000, null, m4);
     check('마을 방문(goto)', pl.village?.ownerId === a.body.playerId);
     await sleep(200);
