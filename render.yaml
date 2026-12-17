@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: porong-village
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "20.18.1"
+      - key: DISPATCH_ARRIVE_SEC
+        value: "6"
+      - key: DISPATCH_DURATION_SEC
+        value: "180"
+      - key: HARVEST_COOLDOWN_SEC
+        value: "90"
+      - key: NODE_RESPAWN_SEC
+        value: "30"

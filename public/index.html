@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#fdf6ea">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>포롱 온실 마을 — 가족 테스트 서버</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body data-theme="default">
+
+<!-- ================= 입장 ================= -->
+<div id="joinScreen" class="join">
+  <div class="join-card">
+    <div class="join-head">
+      <div class="join-logo">🌱</div>
+      <div>
+        <h1>포롱 온실 마을</h1>
+        <p class="join-sub">하준이네 3인 가족 테스트 서버 · 실시간 멀티플레이</p>
+      </div>
+    </div>
+
+    <div class="join-body">
+      <div class="field">
+        <label for="roomCode">가족 방 코드</label>
+        <input id="roomCode" type="text" value="HAJUN-HOME" maxlength="20" autocomplete="off" spellcheck="false">
+        <p class="hint">세 명이 같은 코드로 들어오면 같은 마을 방에서 만나요.</p>
+      </div>
+
+      <div class="field">
+        <label>누구로 들어갈까요?</label>
+        <div class="role-grid" id="roleGrid">
+          <button class="role-card on" data-role="dad"><span class="em">👨</span><b>아빠</b><small>오석진</small></button>
+          <button class="role-card" data-role="mom"><span class="em">👩</span><b>엄마</b><small>문보라</small></button>
+          <button class="role-card" data-role="hajun"><span class="em">🧒</span><b>하준이</b><small>어린이 모드</small></button>
+          <button class="role-card" data-role="guest"><span class="em">🙂</span><b>직접 입력</b><small>게스트</small></button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="nickInput">닉네임</label>
+        <input id="nickInput" type="text" maxlength="12" value="아빠" autocomplete="off">
+      </div>
+
+      <div class="field">
+        <label>도트 캐릭터 꾸미기</label>
+        <div class="avatar-row">
+          <div class="avatar-preview"><canvas id="joinPreview" width="56" height="62"></canvas></div>
+          <div class="avatar-opts">
+            <div class="opt-line" id="skinOpts"><span class="opt-label">피부</span></div>
+            <div class="opt-line" id="outfitOpts"><span class="opt-label">옷</span></div>
+            <div class="opt-line" id="hatOpts"><span class="opt-label">모자</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="field hidden" id="curfewField">
+        <label for="joinCurfew">어린이 이용 종료 시각</label>
+        <select id="joinCurfew">
+          <option value="20">20:00</option>
+          <option value="21" selected>21:00</option>
+          <option value="22">22:00</option>
+        </select>
+        <p class="hint">종료 10분 전부터 알림이 뜨고 1분마다 카운트다운해요.</p>
+      </div>
+
+      <div id="joinErr" class="join-err"></div>
+      <button id="joinBtn" class="btn big green block">마을 입장</button>
+      <p class="join-note">설치 없이 브라우저에서 바로 열려요. 폰 2대 + 태블릿 1대에 맞춰 만들었어요.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 게임 ================= -->
+<div id="game" class="game hidden">
+  <header id="hud">
+    <div class="brand">
+      <div class="logo">🌱</div>
+      <div class="brand-t">
+        <b>포롱 온실 마을</b>
+        <small id="villageMeta">—</small>
+      </div>
+    </div>
+
+    <div class="cur" id="curBar">
+      <button class="chip gem" id="gemChip" title="별빛 보석 · 모의 충전">
+        <span>✦</span><b id="curGem">30</b><span class="plus">+</span>
+      </button>
+      <div class="chip coin"><span>🪙</span><b id="curCoin">0</b></div>
+      <div class="chip mat"><span>🌿</span><b id="curMat">0</b></div>
+    </div>
+
+    <div class="hud-actions">
+      <button class="btn ghost" id="btnShop">🪙 상점</button>
+      <button class="btn" id="btnScout">✉️ 소식꾼</button>
+      <button class="btn ghost icon" id="btnSettings" aria-label="설정">⚙️</button>
+    </div>
+  </header>
+
+  <div id="onlineBar">
+    <span id="onlineText">가족 3명 중 1명 접속</span>
+    <span id="connDot" class="dot"></span>
+  </div>
+
+  <div id="placeBar"></div>
+
+  <main id="stage">
+    <div id="viewCol">
+    <section id="viewWrap">
+      <canvas id="world" width="400" height="240" aria-label="포롱 온실 마을 지형"></canvas>
+      <div id="labels"></div>
+
+      <!-- 마을 정보 -->
+      <div id="mapInfo" class="glass">
+        <div class="pt"><span id="mapEmoji">🌊</span><b id="mapPreset">강변 온실</b></div>
+        <div class="row seed"><span>시드</span><code id="mapSeed">—</code></div>
+        <div class="waterbox">
+          <div class="lab"><span>물 비율</span><span id="mapWaterTxt">0%</span></div>
+          <div class="waterbar"><span class="band"></span><span class="fill" id="waterFill"></span></div>
+          <div class="lab sub"><span>가드 20~60%</span><span id="mapWaterNum">0/144</span></div>
+        </div>
+        <div class="row"><span>선택 블록</span><b id="mapBlock">없음</b></div>
+      </div>
+
+      <!-- 채팅 -->
+      <div id="chatDock" class="glass collapsed">
+        <button id="chatHandle">
+          <span>💬 가족 채팅</span><span class="badge hidden" id="chatBadge">0</span>
+          <span class="arrow" id="chatArrow">▲</span>
+        </button>
+        <div id="chatBody">
+          <div class="chat-top">
+            <select id="chatLang" aria-label="채팅 언어">
+              <option value="ko">🇰🇷 한국어</option>
+              <option value="en">🇬🇧 English</option>
+              <option value="ja">🇯🇵 日本語</option>
+            </select>
+            <label class="switch"><input type="checkbox" id="chatAuto" checked> 자동 번역</label>
+          </div>
+          <div id="chatLog"></div>
+          <div class="quick" id="quickPhrases">
+            <button data-phrase="안녕!">안녕!</button>
+            <button data-phrase="같이 놀자!">같이 놀자!</button>
+            <button data-phrase="고마워!">고마워!</button>
+            <button data-phrase="예뻐!">예뻐!</button>
+            <button data-phrase="소식꾼 보냈어!">소식꾼 보냈어!</button>
+          </div>
+          <div id="chatErr"></div>
+          <div class="chat-input">
+            <input id="chatInput" type="text" maxlength="90" placeholder="가족에게 인사해 보세요" autocomplete="off">
+            <button class="btn small" id="chatSend">전송</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="toast"><div class="t"></div></div>
+    </section>
+
+    <!-- 지형 공사 (캔버스 아래 고정 바 — 플레이 화면을 가리지 않음) -->
+    <div id="toolbar" class="glass">
+      <div class="tb-title">3×3 블록 지형 공사 <small>지형을 탭해 블록 선택</small></div>
+      <div class="tb-tools" id="toolWrap"></div>
+      <div class="tb-foot">
+        <button class="btn tiny ghost" id="btnUndo" disabled>↩ 되돌리기</button>
+        <span id="tbHint">블록을 먼저 선택하세요.</span>
+        <button class="btn tiny green" id="btnApply" hidden>공사 실행</button>
+      </div>
+      <div class="emote-row">
+        <button class="btn tiny ghost" id="tbToggle">🛠 공사</button>
+        <span class="elab">감정</span>
+        <button class="emote" data-emote="😊">😊</button>
+        <button class="emote" data-emote="👋">👋</button>
+        <button class="emote" data-emote="❤️">❤️</button>
+        <button class="emote" data-emote="✨">✨</button>
+        <button class="emote" data-emote="🎉">🎉</button>
+      </div>
+    </div>
+    </div>
+
+    <aside id="side">
+      <div class="card">
+        <h3><span class="em">🏡</span>마을 상태<span class="r" id="placeOwner">내 마을</span></h3>
+        <div class="kv"><span>온실 수확</span><b id="harvestTxt">가능</b></div>
+        <div class="bar gold"><i id="harvestBar" style="width:100%"></i></div>
+        <button class="btn green block" id="btnHarvest">🌾 온실 수확 +🪙40 · 자재 25</button>
+        <div class="divider"></div>
+        <div class="kv"><span>내 재화</span><b id="myMats">—</b></div>
+        <p class="muted">지형 위 반짝이는 자재를 탭하면 채집돼요. (30초 뒤 다시 자람)</p>
+      </div>
+
+      <div class="card">
+        <h3><span class="em">👨‍👩‍👦</span>가족<span class="r" id="famCount">1/3</span></h3>
+        <div id="famList" class="fam-list"></div>
+        <button class="btn block" id="btnScout2">✉️ 소식꾼 파견</button>
+      </div>
+
+      <div class="card">
+        <h3><span class="em">✉️</span>소식꾼<span class="r" id="scoutSlot">대기 중</span></h3>
+        <div id="scoutStatus" class="muted">아직 보낸 소식꾼이 없어요.</div>
+        <div class="divider"></div>
+        <div class="kv"><span>오늘 파견 자재</span><b id="capMat">0 / 60</b></div>
+        <div class="bar"><i id="capMatBar" style="width:0%"></i></div>
+        <div class="kv"><span>오늘 파견 코인</span><b id="capCoin">0 / 75</b></div>
+        <div class="bar gold"><i id="capCoinBar" style="width:0%"></i></div>
+        <div id="newsList" class="news-list"></div>
+      </div>
+
+      <div class="card">
+        <h3><span class="em">🪙</span>재화 흐름</h3>
+        <ul class="flow">
+          <li><span class="n">1차</span><span><b>별빛 보석 ✦</b> — 모의 충전 전용. 진행 게이트 사용 불가</span></li>
+          <li><span class="n">2차</span><span><b>온실 코인 🪙</b> — 부탁·수확·파견 / 1✦=100🪙 (일 200🪙)</span></li>
+          <li><span class="n">3차</span><span><b>자연 자재 🌿</b> — 채집·파견·수확 / 60🪙=자재 30</span></li>
+        </ul>
+      </div>
+
+      <div class="card" id="curfewCard">
+        <h3><span class="em">🌙</span>이용 시간</h3>
+        <div class="kv"><span>모드</span><b id="modeTxt">어른</b></div>
+        <div class="kv"><span>종료 시각</span><b id="curfewTxt">제한 없음</b></div>
+        <div class="kv"><span>남은 시간</span><b id="remainTxt">—</b></div>
+        <div class="btns">
+          <button class="btn tiny ghost" id="btnMode">어린이 모드 켜기</button>
+          <button class="btn tiny" id="btnSimCurfew">10초 시뮬레이션</button>
+        </div>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<!-- ================= 모달: 상점 ================= -->
+<div class="modal" id="mShop">
+  <div class="modal-card wide">
+    <div class="mhead"><b>🪙 상점</b><span class="sub">MVP 모의 결제 · 쿠폰</span></div>
+    <button class="x" data-close>✕</button>
+    <div class="mbody">
+      <div class="tabs">
+        <button class="tab on" data-tab="gem">✦ 별빛 충전</button>
+        <button class="tab" data-tab="coin">🪙 코인 교환</button>
+        <button class="tab" data-tab="mat">🌿 자재 구매</button>
+        <button class="tab" data-tab="coupon">🎟 쿠폰</button>
+      </div>
+      <div id="shopBody"></div>
+    </div>
+    <div class="mfoot">
+      <span class="muted left">사업자등록·PG 전이라 실제 청구는 없어요. <b class="demo">테스트 모드</b></span>
+      <button class="btn ghost" data-close>닫기</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 모달: 소식꾼 ================= -->
+<div class="modal" id="mScout">
+  <div class="modal-card wide">
+    <div class="mhead"><b>✉️ 소식꾼 파견</b><span class="sub">내 도트 캐릭터가 가족 마을로</span></div>
+    <button class="x" data-close>✕</button>
+    <div class="mbody">
+      <div class="scout-top">
+        <div class="avatar-preview big"><canvas id="scoutPreview" width="56" height="62"></canvas></div>
+        <div>
+          <div class="scout-me" id="scoutMe">—</div>
+          <p class="muted">보낸 소식꾼은 상대 마을에 실제로 서고, 상대가 인사하면 선물을 받아요. 돌아오면 그 마을 소식과 보상을 가져와요.</p>
+        </div>
+      </div>
+      <div class="divider"></div>
+      <div class="sec-title">어느 가족 마을로 보낼까요?</div>
+      <div class="fam-grid" id="scoutTargets"></div>
+      <div id="scoutMsg" class="muted"></div>
+    </div>
+    <div class="mfoot">
+      <span class="muted left" id="scoutFoot">파견 비용 🪙30 · 3분 뒤 귀환</span>
+      <button class="btn ghost" data-close>닫기</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 모달: 설정 ================= -->
+<div class="modal" id="mSettings">
+  <div class="modal-card wide">
+    <div class="mhead"><b>⚙️ 설정</b><span class="sub">화면 테마 · 언어 · 이용 시간</span></div>
+    <button class="x" data-close>✕</button>
+    <div class="mbody">
+      <div class="sec-title">화면 테마 / 색각 배려</div>
+      <div class="theme-grid" id="themeGrid">
+        <button class="theme-card on" data-theme="default">
+          <span class="swatches"><i style="background:#a9d68e"></i><i style="background:#8ecfe7"></i><i style="background:#f7a7c2"></i><i style="background:#d9bd8b"></i></span>
+          <b>기본</b><small>파스텔 온실 톤 · 짙은 갈색 윤곽</small>
+        </button>
+        <button class="theme-card" data-theme="cba">
+          <span class="swatches"><i style="background:#1f7fa8"></i><i style="background:#59c7e0"></i><i style="background:#f2b134"></i><i style="background:#fff3d0"></i></span>
+          <b>색각 A · 적록</b><small>파랑·시안·앰버 · 물결/점 패턴</small>
+        </button>
+        <button class="theme-card" data-theme="cbb">
+          <span class="swatches"><i style="background:#0f4f52"></i><i style="background:#ff7a59"></i><i style="background:#ffe9c4"></i><i style="background:#2b1d14"></i></span>
+          <b>색각 B · 청황</b><small>코랄·딥틸·크림 · 최진한 윤곽</small>
+        </button>
+      </div>
+
+      <div class="divider"></div>
+      <div class="field two">
+        <div>
+          <label for="setLang">채팅 언어</label>
+          <select id="setLang">
+            <option value="ko">🇰🇷 한국어</option>
+            <option value="en">🇬🇧 English</option>
+            <option value="ja">🇯🇵 日本語</option>
+          </select>
+        </div>
+        <div>
+          <label for="setNick">닉네임</label>
+          <input id="setNick" type="text" maxlength="12">
+        </div>
+      </div>
+      <div class="field">
+        <label class="switch big"><input type="checkbox" id="setAuto"> 자동 번역 (받는 언어로)</label>
+      </div>
+      <div class="divider"></div>
+      <div class="sec-title">어린이 이용 시간</div>
+      <div class="field two">
+        <div>
+          <label class="switch big"><input type="checkbox" id="setChild"> 어린이 모드 (하준이)</label>
+        </div>
+        <div>
+          <label for="setCurfew">종료 시각</label>
+          <select id="setCurfew">
+            <option value="19">19:00</option>
+            <option value="20">20:00</option>
+            <option value="21">21:00</option>
+            <option value="22">22:00</option>
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <label>도트 캐릭터</label>
+        <div class="avatar-row">
+          <div class="avatar-preview"><canvas id="setPreview" width="56" height="62"></canvas></div>
+          <div class="avatar-opts">
+            <div class="opt-line" id="setSkinOpts"><span class="opt-label">피부</span></div>
+            <div class="opt-line" id="setOutfitOpts"><span class="opt-label">옷</span></div>
+            <div class="opt-line" id="setHatOpts"><span class="opt-label">모자</span></div>
+          </div>
+        </div>
+      </div>
+      <p class="muted">테마는 이 기기에 저장되고, 설정은 가족 방 전체에 실시간으로 반영돼요.</p>
+    </div>
+    <div class="mfoot">
+      <button class="btn ghost" data-close>닫기</button>
+      <button class="btn green" id="setSave">저장</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 모달: 이용 종료 ================= -->
+<div class="modal" id="mExit">
+  <div class="modal-card">
+    <div class="mhead"><b>🌙 이용 시간 종료</b></div>
+    <div class="mbody">
+      <div class="exit-big">
+        <div class="moon">🌙</div>
+        <h2>오늘은 여기까지예요</h2>
+        <p class="muted" id="exitReason">어린이 이용 시간 제한 시각이 되었어요.</p>
+      </div>
+      <div class="savebox">
+        <div>✓ 마을 지형 · 시드 저장 완료</div>
+        <div>✓ 재화(보석·코인·자재) 저장 완료</div>
+        <div>✓ 도트 캐릭터 · 소식꾼 상태 저장 완료</div>
+        <p class="muted" id="exitTime">—</p>
+      </div>
+    </div>
+    <div class="mfoot">
+      <button class="btn green" id="exitDemo">데모: 다시 시작</button>
+    </div>
+  </div>
+</div>
+
+<!-- 카운트다운 팝 -->
+<div class="curfew-pop" id="curfewPop">
+  <div class="cp-h" id="cpHead">종료 10분 전</div>
+  <div class="cp-b">
+    <div class="big" id="cpBig">10</div>
+    <p id="cpText">곧 이용 시간이 끝나요. 하던 공사는 자동 저장돼요.</p>
+    <button class="btn tiny ghost" id="cpClose">확인</button>
+  </div>
+</div>
+
+<script src="/app.js"></script>
+</body>
+</html>
