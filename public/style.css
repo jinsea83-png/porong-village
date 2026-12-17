@@ -469,12 +469,19 @@ body[data-theme="cbb"] .tool.on { background: linear-gradient(#ffe3d6, #ffc8b2);
 
 /* ---------- 채팅 ---------- */
 #chatDock {
-  position: absolute; right: 8px; bottom: 8px;
-  width: 320px; max-width: calc(100% - 16px);
-  z-index: 9;
+  position: fixed;
+  right: 8px;
+  bottom: 8px;
+  width: 352px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 210px);
+  display: flex;
+  flex-direction: column;
+  z-index: 30;
   overflow: hidden;
+  background: var(--panel3);
 }
-#chatDock.collapsed { width: auto; }
+#chatDock.collapsed { width: auto; max-height: none; }
 #chatHandle {
   display: flex; align-items: center; gap: 6px;
   width: 100%; min-height: 42px; padding: 7px 11px;
@@ -485,7 +492,7 @@ body[data-theme="cbb"] .tool.on { background: linear-gradient(#ffe3d6, #ffc8b2);
 #chatDock:not(.collapsed) #chatHandle { border-bottom: 2px solid var(--line); }
 #chatHandle .badge { background: var(--pink); color: #5a1a2c; border-radius: 7px; padding: 0 6px; font-size: 10.5px; font-weight: 900; }
 #chatHandle .arrow { margin-left: auto; font-size: 10px; color: var(--ink2); }
-#chatBody { display: none; flex-direction: column; height: 340px; }
+#chatBody { display: none; flex-direction: column; flex: 1; min-height: 0; max-height: 520px; }
 #chatDock.open #chatBody { display: flex; }
 .chat-top { display: flex; align-items: center; gap: 7px; padding: 5px 8px; border-bottom: 1.5px solid var(--line-soft); background: var(--panel3); }
 .chat-top select { font-size: 11.5px; font-weight: 800; padding: 4px 5px; border-radius: 8px; border: 1.5px solid var(--line); background: #fff; }
@@ -731,12 +738,20 @@ body[data-theme="cbb"] .tab.on { background: linear-gradient(#ffe3d6, #ffc8b2); 
   }
   #mapInfo { min-width: 0; padding: 6px 7px; max-width: 46%; }
   #mapInfo .row code { font-size: 10px; }
-  #chatDock { right: 6px; bottom: 6px; }
+  #chatDock {
+    position: fixed;
+    right: 6px;
+    top: calc(var(--view-top, 170px) + 8px);
+    bottom: auto;
+    width: 300px;
+    max-width: calc(100% - 12px);
+    max-height: none;
+  }
   #chatDock.open {
-    position: fixed; left: 6px; right: 6px; bottom: 6px;
+    position: fixed; left: 6px; right: 6px; top: auto; bottom: 6px;
     width: auto; max-width: none; z-index: 50;
   }
-  #chatBody { height: min(54dvh, 420px); }
+  #chatDock.open #chatBody { display: flex; height: min(54dvh, 420px); flex: none; }
   #toolbar { padding: 5px 6px 6px; }
   .tool { width: 66px; min-height: 56px; }
   .tool .t-ico { font-size: 17px; }
@@ -777,8 +792,6 @@ body[data-theme="cbb"] .tab.on { background: linear-gradient(#ffe3d6, #ffc8b2); 
   .emote-row { margin-top: 4px; justify-content: space-between; }
   .emote { width: 34px; height: 34px; font-size: 16px; }
   .emote-row .elab { font-size: 10px; }
-  #chatDock { right: 6px; top: 6px; bottom: auto; }
-  #chatDock.open { position: fixed; left: 6px; right: 6px; top: auto; bottom: 6px; width: auto; max-width: none; z-index: 50; }
   .join-head h1 { font-size: 18px; }
   .role-grid { grid-template-columns: repeat(2, 1fr); }
   .role-card { min-height: 70px; }

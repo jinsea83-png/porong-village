@@ -905,6 +905,8 @@ async function join(role, nick, avatar, token) {
     $('#joinScreen').classList.add('hidden');
     $('#game').classList.remove('hidden');
     fitCanvas();
+    setTimeout(fitCanvas, 120);
+    setTimeout(fitCanvas, 500);
     connect();
     startCurfewLoop();
   } catch (e) {
@@ -995,9 +997,11 @@ function updateMe(me) {
   $('#myMats').textContent = `🪵${m.wood || 0} · 🌸${m.seed || 0} · 🪨${m.stone || 0}` + (me.rare ? ` · 💠${me.rare}` : '');
   $('#chatLang').value = me.lang;
   $('#chatAuto').checked = !!me.autoTranslate;
+  renderQuick();
   updateHarvest();
   updateScoutPanel();
   updateCurfewText();
+  updateUndoState();
 }
 
 function handle(m) {
@@ -1189,7 +1193,12 @@ function updateMapInfo() {
   $('#mapWaterNum').textContent = `${Math.round((v.water || 0) * MAP_TILES)}/${MAP_TILES}`;
   $('#placeOwner').textContent = v.ownerId === S.me?.id ? '내 마을' : `${v.ownerNick} 마을`;
   $('#villageMeta').textContent = `${S.room?.code || ''} · ${S.me?.nick || ''} · ${v.villageName}`;
-  $('#btnUndo').disabled = !(S.me && S.me.canUndo && v.ownerId === S.me.id);
+  updateUndoState();
+}
+
+function updateUndoState() {
+  const can = !!(S.me && S.me.canUndo && S.village && S.village.ownerId === S.me.id);
+  $('#btnUndo').disabled = !can;
 }
 
 function updateHarvest() {
@@ -1275,6 +1284,18 @@ function fmtLeft(ms) {
 
 /* ---------- 채팅 ---------- */
 function myLang() { return S.lang || 'ko'; }
+
+const QUICK = {
+  ko: ['안녕!', '같이 놀자!', '고마워!', '예뻐!', '소식꾼 보냈어!'],
+  en: ['Hello!', "Let's play!", 'Thanks!', 'Pretty!', 'I sent my messenger!'],
+  ja: ['こんにちは！', '一緒に遊ぼう！', 'ありがとう！', 'きれい！', '使いを送ったよ']
+};
+function renderQuick() {
+  const list = QUICK[myLang()] || QUICK.ko;
+  $$('#quickPhrases button').forEach((b, i) => {
+    if (list[i]) { b.textContent = list[i]; b.dataset.phrase = list[i]; }
+  });
+}
 
 function messageText(m) {
   const lang = myLang();
@@ -1691,6 +1712,11 @@ function fitCanvas() {
   if (h > availH) { h = availH; w = h * CW / CH; }
   canvas.style.width = Math.floor(w) + 'px';
   canvas.style.height = Math.floor(h) + 'px';
+  if (rect.height > 80 && rect.width > 80) {
+    const root = document.documentElement.style;
+    root.setProperty('--view-top', Math.round(rect.top) + 'px');
+    root.setProperty('--view-bottom', Math.round(window.innerHeight - rect.bottom) + 'px');
+  }
 }
 
 /* ---------- 초기화 ---------- */
@@ -1754,12 +1780,14 @@ function initGame() {
     S.unread = 0;
     $('#chatBadge').classList.add('hidden');
     if (d.classList.contains('open')) { const log = $('#chatLog'); log.scrollTop = log.scrollHeight; }
+    fitCanvas();
   };
   $('#chatSend').onclick = sendChat;
   $('#chatInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendChat(); });
   $('#chatLang').onchange = e => {
     S.lang = e.target.value;
     send({ t: 'profile', patch: { lang: S.lang } });
+    renderQuick();
     renderChat(false);
   };
   $('#chatAuto').onchange = e => {
@@ -1804,7 +1832,7 @@ function initGame() {
     S.curfewSnooze = Date.now() + 30 * 60 * 1000;
     closeModal('#mExit');
     hideCurfewPop();
-    toast('데모: 30분 더 놀 수 있어요 (가족 테스트용)', 'good');
+    toast('30분 더 놀 수 있어요. (보호자 확인)', 'good');
   };
 
   $('#themeGrid') && $$('#themeGrid .theme-card').forEach(b => {

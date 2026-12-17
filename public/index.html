@@ -124,37 +124,6 @@
         <div class="row"><span>선택 블록</span><b id="mapBlock">없음</b></div>
       </div>
 
-      <!-- 채팅 -->
-      <div id="chatDock" class="glass collapsed">
-        <button id="chatHandle">
-          <span>💬 가족 채팅</span><span class="badge hidden" id="chatBadge">0</span>
-          <span class="arrow" id="chatArrow">▲</span>
-        </button>
-        <div id="chatBody">
-          <div class="chat-top">
-            <select id="chatLang" aria-label="채팅 언어">
-              <option value="ko">🇰🇷 한국어</option>
-              <option value="en">🇬🇧 English</option>
-              <option value="ja">🇯🇵 日本語</option>
-            </select>
-            <label class="switch"><input type="checkbox" id="chatAuto" checked> 자동 번역</label>
-          </div>
-          <div id="chatLog"></div>
-          <div class="quick" id="quickPhrases">
-            <button data-phrase="안녕!">안녕!</button>
-            <button data-phrase="같이 놀자!">같이 놀자!</button>
-            <button data-phrase="고마워!">고마워!</button>
-            <button data-phrase="예뻐!">예뻐!</button>
-            <button data-phrase="소식꾼 보냈어!">소식꾼 보냈어!</button>
-          </div>
-          <div id="chatErr"></div>
-          <div class="chat-input">
-            <input id="chatInput" type="text" maxlength="90" placeholder="가족에게 인사해 보세요" autocomplete="off">
-            <button class="btn small" id="chatSend">전송</button>
-          </div>
-        </div>
-      </div>
-
       <div id="toast"><div class="t"></div></div>
     </section>
 
@@ -177,6 +146,37 @@
         <button class="emote" data-emote="🎉">🎉</button>
       </div>
     </div>
+    </div>
+
+  <!-- 채팅 (데스크톱: 오른쪽 열 / 폰: 시트) -->
+  <div id="chatDock" class="glass collapsed">
+      <button id="chatHandle">
+        <span>💬 가족 채팅</span><span class="badge hidden" id="chatBadge">0</span>
+        <span class="arrow" id="chatArrow">▲</span>
+      </button>
+      <div id="chatBody">
+        <div class="chat-top">
+          <select id="chatLang" aria-label="채팅 언어">
+            <option value="ko">🇰🇷 한국어</option>
+            <option value="en">🇬🇧 English</option>
+            <option value="ja">🇯🇵 日本語</option>
+          </select>
+          <label class="switch"><input type="checkbox" id="chatAuto" checked> 자동 번역</label>
+        </div>
+        <div id="chatLog"></div>
+        <div class="quick" id="quickPhrases">
+          <button data-phrase="안녕!">안녕!</button>
+          <button data-phrase="같이 놀자!">같이 놀자!</button>
+          <button data-phrase="고마워!">고마워!</button>
+          <button data-phrase="예뻐!">예뻐!</button>
+          <button data-phrase="소식꾼 보냈어!">소식꾼 보냈어!</button>
+        </div>
+        <div id="chatErr"></div>
+        <div class="chat-input">
+          <input id="chatInput" type="text" maxlength="90" placeholder="가족에게 인사해 보세요" autocomplete="off">
+          <button class="btn small" id="chatSend">전송</button>
+        </div>
+      </div>
     </div>
 
     <aside id="side">
@@ -236,7 +236,7 @@
     <div class="mhead"><b>🪙 상점</b><span class="sub">MVP 모의 결제 · 쿠폰</span></div>
     <button class="x" data-close>✕</button>
     <div class="mbody">
-      <div class="tabs">
+      <div class="tabs" id="shopTabs">
         <button class="tab on" data-tab="gem">✦ 별빛 충전</button>
         <button class="tab" data-tab="coin">🪙 코인 교환</button>
         <button class="tab" data-tab="mat">🌿 자재 구매</button>
@@ -370,7 +370,7 @@
       </div>
     </div>
     <div class="mfoot">
-      <button class="btn green" id="exitDemo">데모: 다시 시작</button>
+      <button class="btn green" id="exitDemo">부모 확인 · 30분 더 놀기</button>
     </div>
   </div>
 </div>

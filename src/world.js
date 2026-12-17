@@ -8,7 +8,7 @@ import {
   MAP_N, MAP_TILES, BLOCK, blockCount, blockTiles, blockProtected,
   PRESETS, PRESET_ORDER, OPS, MAT_INFO, generateVillage, waterRatio, countWater, idxOf, inMap
 } from './terrain.js';
-import { checkChat, translate, translationFor, LANGS } from './filter.js';
+import { checkChat, translate, LANGS } from './filter.js';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data');
