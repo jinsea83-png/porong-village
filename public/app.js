@@ -44,8 +44,8 @@ const PALETTES = {
         top: '#dcae72', top2: '#efc994', bot: '#c99a5f', seam: '#a4734a', nail: '#7a5636', dark: '#bd8f58', deep: '#9a7044'
       }, SOIL_WARM, { lip: '#b7c98b', lip2: '#d5e4a8', soil1: '#a97a52', soil2: '#8d6240', soil3: '#744c30', soilEdge: '#573620' }),
       f: Object.assign({
-        top: '#b57d50', top2: '#c68d5d', bot: '#9c6a43', furrow: '#77492c', leaf: '#7cba64',
-        flower: '#f79dba', flower2: '#f8d067', flower3: '#fdf6e2', dark: '#8e5f3b', deep: '#6f452a'
+        top: '#c1885a', top2: '#d19a69', bot: '#a87449', furrow: '#8a5a36', leaf: '#7cba64',
+        flower: '#f9789f', flower2: '#ffd166', flower3: '#fffdf0', dark: '#8e5f3b', deep: '#6f452a'
       }, SOIL_WARM, { lip: '#9cc97f', lip2: '#bfe19c', soil1: '#b07c50', soil2: '#945f3c', soil3: '#7a4a2d', soilEdge: '#5d3821' }),
       w: Object.assign({
         top: '#79cdec', top2: '#a7e4f8', bot: '#63bede', dark: '#4aaacd', deep: '#3a93b8', foam: '#eafcff'
@@ -355,14 +355,15 @@ function paintTop(x, kind, p, v) {
         x.fillRect(px, py, 1, 1);
       }
     }
-    const flowerCols = [p.flower, p.flower2, p.flower3, p.leaf];
-    for (let i = 0; i < 5; i++) {
-      const px = 4 + Math.floor(rnd() * 22), py = 3 + Math.floor(rnd() * 9);
+    const flowerCols = [p.flower, p.flower2, p.flower3, p.flower, p.leaf, p.flower2, p.flower3];
+    for (let i = 0; i < 8; i++) {
+      const px = 3 + Math.floor(rnd() * 23), py = 3 + Math.floor(rnd() * 9);
       if (!diamondInside(px + 1, py + 2)) continue;
       const c = flowerCols[(i + v) % flowerCols.length];
       dot(px, py + 1, p.leaf, 1, 2);
-      dot(px + 1, py, c, 2, 2);
-      if (rnd() > 0.5) dot(px + 1, py, p.flower3, 1, 1);
+      dot(px, py, c, 3, 2);
+      dot(px + 1, py, p.flower3, 1, 1);
+      if (rnd() > 0.55) dot(px + 1, py + 2, p.leaf, 2, 1);
     }
   } else if (kind === 'w') {
     for (let row = 0; row < 4; row++) {
