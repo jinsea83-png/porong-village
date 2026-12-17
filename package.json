@@ -2,7 +2,7 @@
   "name": "porong-village-server",
   "version": "1.0.0",
   "private": true,
-  "description": "포롱 온실 마을 — 3인 가족 실시간 테스트 서버 (Express + ws)",
+  "description": "포롱 온실 마을 — 누구나 함께 가꾸는 실시간 마을 테스트 서버 (Express + ws)",
   "type": "module",
   "main": "server.js",
   "engines": {

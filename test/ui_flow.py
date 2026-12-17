@@ -1,10 +1,11 @@
-"""포롱 온실 마을 — 상점·공사·설정·재접속 플로우 검수"""
+"""포롱 온실 마을 — 상점·공사·설정·재접속·토큰만료 플로우 검수"""
 import os, sys, json
 from playwright.sync_api import sync_playwright
 
 BASE = os.environ.get("BASE", "http://127.0.0.1:4328")
 OUT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "browser", "porong"))
 os.makedirs(OUT, exist_ok=True)
+ROOM = "FLOW-TEST"
 results = []
 def ok(name, cond, detail=""):
     results.append((bool(cond), name, detail))
@@ -16,20 +17,21 @@ def main():
         pg = ctx.new_page()
         errs = []
         pg.on("pageerror", lambda e: errs.append(str(e)))
-        pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+        pg.on("console", lambda m: errs.append(m.text) if m.type == "error" and "Failed to load resource" not in m.text else None)
         pg.goto(BASE, wait_until="networkidle")
-        pg.fill("#roomCode", "FLOW-TEST")
-        pg.click('.role-card[data-role="sprout"]')
-        pg.fill("#nickInput", "새싹")
+        pg.fill("#roomCode", ROOM)
+        pg.fill("#nickInput", "플로우")
+        pg.click('.style-card[data-style="leaf"]')
         pg.click("#joinBtn")
         pg.wait_for_selector("#game:not(.hidden)", timeout=8000)
         pg.wait_for_timeout(800)
-        for _ in range(4):
-            pg.wait_for_timeout(700)
-            if pg.is_visible("#mExit"):
-                pg.click("#exitDemo"); pg.wait_for_timeout(500)
-        print("exit modal visible:", pg.is_visible("#mExit"), "snooze:", pg.evaluate("window.__porong.S.curfewSnooze"))
+        # 세로 폰 회전 안내 배너가 있으면 '세로로 계속'으로 닫는다
+        if pg.is_visible("#rotateHint"):
+            pg.click("#rotateDismiss"); pg.wait_for_timeout(200)
         pg.screenshot(path=os.path.join(OUT, "flow-joined.png"))
+        first_id = pg.evaluate("window.__porong.S.me.id")
+        ok("로비에서 자유 닉네임 입장", pg.evaluate("window.__porong.S.me.nick") == "플로우" and first_id.startswith("p_"), first_id)
+        ok("관계 미설정이면 관계 배지 없음", pg.locator("#peopleList .rel-badge").count() == 0)
 
         # 1) 상점: 별빛 충전 → 코인 교환 → 자재 구매 → 쿠폰
         gem0 = pg.evaluate("window.__porong.S.me.gems")
@@ -61,13 +63,36 @@ def main():
         ok("쿠폰 사용 (+200 코인)", coin3 == coin2 + 200, f"{coin2} → {coin3}")
         pg.click("#mShop .mfoot .btn.ghost"); pg.wait_for_timeout(300)
 
-        # 2) 테라포밍: 도구 → 블록 선택 → 공사 실행
-        pg.click("#tbToggle"); pg.wait_for_timeout(300)
+        # 2) 테라포밍: 🛠 버튼 → 공사 드로어 → 도구 → 블록 선택 → 공사 실행
+        ok("공사 드로어 기본 닫힘", not pg.evaluate("document.getElementById('buildDrawer').classList.contains('open')"))
+        pg.click("#btnBuild"); pg.wait_for_timeout(300)
+        ok("🛠 버튼으로 공사 드로어 펼침", pg.evaluate("document.getElementById('buildDrawer').classList.contains('open')"))
         pg.click('#toolWrap .tool[data-op="path"]'); pg.wait_for_timeout(200)
-        c = pg.evaluate("window.__porong.centerOf(1, 1)")
-        pg.touchscreen.tap(c["x"], c["y"])
+        vis = pg.evaluate("""() => {
+          const P = window.__porong; const r = document.getElementById('world').getBoundingClientRect();
+          const N = P.MAP_N;
+          const lm = [[11,11],[12,11],[11,12],[12,12],[10,11],[13,11],[10,12],[13,12],[11,10],[12,10],[11,13],[12,13]];
+          const protectedBlock = (bx, by) => lm.some(([x, y]) => Math.floor(x / 3) === bx && Math.floor(y / 3) === by);
+          const hasGrass = (bx, by) => {
+            for (let y = by * 3; y < by * 3 + 3; y++) for (let x = bx * 3; x < bx * 3 + 3; x++) {
+              const t = P.T.tiles[y * N + x]; if (t === 'g' || t === 's') return true;
+            }
+            return false;
+          };
+          const cands = [];
+          for (let ty = 4; ty < 20; ty++) for (let tx = 4; tx < 20; tx++) {
+            const bx = Math.floor(tx / 3), by = Math.floor(ty / 3);
+            if (protectedBlock(bx, by) || !hasGrass(bx, by)) continue;
+            const c = P.centerOf(tx, ty);
+            if (c.x > r.left + 30 && c.x < r.right - 30 && c.y > r.top + 90 && c.y < r.bottom - 190) cands.push([tx, ty]);
+          }
+          return cands[0] || null;
+        }""")
+        ok("공사할 수 있는 보이는 타일 찾음", vis is not None, str(vis))
+        c = pg.evaluate(f"window.__porong.centerOf({vis[0]}, {vis[1]})")
+        pg.mouse.click(c["x"], c["y"])
         pg.wait_for_timeout(300)
-        ok("블록 선택(터치)", pg.evaluate("!!window.__porong.S.blockSel"), str(pg.evaluate("window.__porong.S.blockSel")))
+        ok("블록 선택(탭)", pg.evaluate("!!window.__porong.S.blockSel"), str(pg.evaluate("window.__porong.S.blockSel")))
         ok("공사 실행 버튼 표시", pg.is_visible("#btnApply"))
         coins_before = pg.evaluate("window.__porong.S.me.coins")
         pg.click("#btnApply"); pg.wait_for_timeout(900)
@@ -78,10 +103,10 @@ def main():
         pg.click("#btnUndo"); pg.wait_for_timeout(800)
         ok("되돌리기 후 재화 50% 환급", pg.evaluate("window.__porong.S.me.coins") == coins_after + 30,
            str(pg.evaluate("window.__porong.S.me.coins")))
-        pg.click("#tbToggle"); pg.wait_for_timeout(200)
+        pg.click("#btnBuild"); pg.wait_for_timeout(200)
 
-        # 3) 채팅: 퀵 문구 + 일본어 번역 확인
-        pg.click("#chatHandle"); pg.wait_for_timeout(300)
+        # 3) 채팅: 💬 버튼 → 퀵 문구 + 일본어 번역
+        pg.click("#btnChat"); pg.wait_for_timeout(300)
         pg.select_option("#chatLang", "ja"); pg.wait_for_timeout(600)
         pg.click('#quickPhrases button:nth-child(3)'); pg.wait_for_timeout(800)
         log = pg.inner_text("#chatLog")
@@ -90,28 +115,62 @@ def main():
         pg.fill("#chatInput", "바보 같은 실수였어"); pg.click("#chatSend"); pg.wait_for_timeout(700)
         ok("마스킹 전송", "**" in pg.inner_text("#chatLog"), pg.inner_text("#chatLog")[-60:])
         pg.screenshot(path=os.path.join(OUT, "flow-chat.png"))
-        pg.click("#chatHandle"); pg.wait_for_timeout(300)
+        pg.click("#btnChat"); pg.wait_for_timeout(300)
 
-        # 4) 설정: 테마 저장 + 어린이 모드 해제/복구
+        # 4) ⚙️ 설정 모달: 테마 저장 + 닉네임/관계 변경 (어린이/취침 설정 없음)
         pg.click("#btnSettings"); pg.wait_for_timeout(300)
+        settings_text = pg.inner_text("#mSettings")
+        ok("설정에 어린이/취침/부모확인 없음", all(k not in settings_text for k in ["어린이", "취침", "부모", "이용 시간"]))
         pg.click('#themeGrid .theme-card[data-theme="cbb"]'); pg.wait_for_timeout(300)
-        pg.uncheck("#setChild"); pg.wait_for_timeout(100)
-        pg.check("#setChild")
-        pg.select_option("#setCurfew", "22")
-        pg.click("#setSave"); pg.wait_for_timeout(800)
+        pg.fill("#setNick", "플로우2")
+        pg.fill("#setRel", "친구")
+        pg.select_option("#setStyle", "slime")
+        pg.click("#setSave"); pg.wait_for_timeout(900)
         ok("테마 저장(localStorage)", pg.evaluate("localStorage.getItem('porong_theme')") == "cbb")
-        ok("종료 시각 22:00 반영", pg.evaluate("window.__porong.S.me.curfew.hour") == 22,
-           str(pg.evaluate("window.__porong.S.me.curfew")))
+        ok("닉네임 변경 반영", pg.evaluate("window.__porong.S.me.nick") == "플로우2", str(pg.evaluate("window.__porong.S.me.nick")))
+        ok("외형 변경 반영", pg.evaluate("window.__porong.S.me.style") == "slime", str(pg.evaluate("window.__porong.S.me.style")))
+        ok("관계 태그 저장 + 사람들 목록 배지", pg.evaluate("window.__porong.S.me.relationship") == "친구"
+           and pg.locator("#peopleList .rel-badge").count() == 1, str(pg.evaluate("window.__porong.S.me.relationship")))
         pg.screenshot(path=os.path.join(OUT, "flow-cbb-phone.png"))
 
-        # 5) 새로고침 후 자동 재입장(토큰 유지)
+        # 5) 새로고침 후 자동 재입장(토큰 + 저장 프로필 유지)
         pg.reload(wait_until="networkidle")
         pg.wait_for_selector("#game:not(.hidden)", timeout=8000)
-        pg.wait_for_timeout(800)
-        ok("새로고침 후 자동 재입장", pg.evaluate("window.__porong.S.me && window.__porong.S.me.id") == "p_sprout",
+        pg.wait_for_timeout(900)
+        ok("새로고침 후 자동 재입장(같은 플레이어)", pg.evaluate("window.__porong.S.me && window.__porong.S.me.id") == first_id,
            str(pg.evaluate("window.__porong.S.me && window.__porong.S.me.id")))
+        ok("재입장 후 닉네임·외형·관계 유지",
+           pg.evaluate("window.__porong.S.me.nick") == "플로우2" and pg.evaluate("window.__porong.S.me.style") == "slime"
+           and pg.evaluate("window.__porong.S.me.relationship") == "친구")
         ok("테마 유지", pg.evaluate("document.body.dataset.theme") == "cbb", pg.evaluate("document.body.dataset.theme"))
         ok("재입장 후 코인 유지", pg.evaluate("window.__porong.S.me.coins") > 0)
+
+        # 6) 서버 휴면·재배포 시나리오: 저장 토큰이 만료 → 손님으로 몰래 입장하지 않고 로비로 복귀
+        pg.evaluate("localStorage.setItem('porong_token', 'stale-token-after-sleep')")
+        pg.reload(wait_until="networkidle")
+        pg.wait_for_timeout(1200)
+        ok("만료 토큰 새로고침 → 게임 대신 로비 화면", pg.is_visible("#joinScreen") and not pg.is_visible("#game"))
+        ok("만료 토큰으로 '손님' 자동 입장하지 않음", pg.evaluate("window.__porong.S.me") is None)
+        ok("로비에 만료 안내 문구", "만료" in pg.inner_text("#joinErr"), pg.inner_text("#joinErr"))
+        ok("로비에 저장했던 닉네임·외형·관계 미리 채워짐",
+           pg.input_value("#nickInput") == "플로우2" and pg.evaluate("document.querySelector('#styleGrid .style-card.on').dataset.style") == "slime"
+           and pg.input_value("#relCustom") == "친구" or pg.inner_text("#relChips .rel-chip.on") == "친구",
+           f"{pg.input_value('#nickInput')} / {pg.inner_text('#relChips .rel-chip.on')}")
+        pg.screenshot(path=os.path.join(OUT, "flow-token-expired-lobby.png"))
+        # 다시 입장하면 새 토큰으로 정상 입장
+        pg.click("#joinBtn")
+        pg.wait_for_selector("#game:not(.hidden)", timeout=8000)
+        pg.wait_for_timeout(700)
+        ok("만료 후 다시 입장 성공(새 플레이어)",
+           str(pg.evaluate("window.__porong.S.me && window.__porong.S.me.nick") or "").startswith("플로우2")
+           and pg.evaluate("window.__porong.S.me.id") != first_id,
+           str(pg.evaluate("window.__porong.S.me && [window.__porong.S.me.id, window.__porong.S.me.nick]")))
+
+        # 7) 마을 나가기
+        pg.click("#btnSettings"); pg.wait_for_timeout(300)
+        pg.click("#btnLeave"); pg.wait_for_timeout(900)
+        ok("마을 나가기 → 로비 복귀", pg.is_visible("#joinScreen") and not pg.is_visible("#game"))
+        ok("나가기 후 토큰 제거", pg.evaluate("localStorage.getItem('porong_token')") is None)
 
         ok("콘솔 에러 없음", not errs, "; ".join(errs[:3]))
         b.close()

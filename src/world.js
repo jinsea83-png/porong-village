@@ -1,5 +1,5 @@
 /* 포롱 온실 마을 — 게임 상태/규칙 (서버 권위)
-   방(가족 코드) · 플레이어 · 마을 지형 · 재화 · 테라포밍 · 소식꾼 파견 · 채팅 · 이용시간 */
+   방(방 코드) · 자유 프로필(닉네임·외형·선택 관계) · 마을 지형 · 재화 · 테라포밍 · 소식꾼 파견 · 채팅 */
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -30,14 +30,24 @@ export const CONFIG = {
   matPerPurchase: 30
 };
 
-const ROLE_INFO = {
-  dad: { label: '아빠', emoji: '👨', nick: '아빠', child: false },
-  mom: { label: '엄마', emoji: '👩', nick: '엄마', child: false },
-  sprout: { label: '새싹', emoji: '🧒', nick: '새싹', child: true },
-  guest: { label: '게스트', emoji: '🙂', nick: '손님', child: false }
+/* 캐릭터 외형(스타일) — 누구나 자유롭게 고르는 스프라이트. 가족 역할과 무관하다. */
+const STYLE_ORDER = ['gardener', 'florist', 'traveler', 'leaf', 'slime', 'mushroom', 'fox'];
+const STYLE_INFO = {
+  gardener: { key: 'gardener', label: '정원사', emoji: '🌿', sprite: 'char_gardener' },
+  florist: { key: 'florist', label: '꽃지기', emoji: '🌸', sprite: 'char_florist' },
+  traveler: { key: 'traveler', label: '나그네', emoji: '🧢', sprite: 'char_traveler' },
+  leaf: { key: 'leaf', label: '잎새', emoji: '🍃', sprite: 'char_leaf' },
+  slime: { key: 'slime', label: '새싹 슬라임', emoji: '💚', sprite: 'char_slime' },
+  mushroom: { key: 'mushroom', label: '버섯 요정', emoji: '🍄', sprite: 'char_mushroom' },
+  fox: { key: 'fox', label: '아기 여우', emoji: '🦊', sprite: 'char_fox' }
 };
 
-export { ROLE_INFO, PRESETS, PRESET_ORDER, OPS, MAT_INFO, LANGS };
+/* 관계 설정은 선택사항 — 비워 두면 어떤 배지도 보이지 않는다. */
+const RELATIONSHIP_PRESETS = ['가족', '친구', '연인', '동료', '보호자', '아이'];
+const NICK_SUGGESTIONS = ['포롱이', '민들레', '해바라기', '구름', '이슬', '단풍', '별빛', '바람'];
+const DEFAULT_NICK = '포롱이';
+
+export { STYLE_INFO, STYLE_ORDER, RELATIONSHIP_PRESETS, NICK_SUGGESTIONS, PRESETS, PRESET_ORDER, OPS, MAT_INFO, LANGS };
 
 /* ---------- 날짜(한국 시간) ---------- */
 export function kstDate(d = new Date()) {
@@ -64,6 +74,7 @@ export function loadState() {
     if (fs.existsSync(DATA_FILE)) {
       STATE = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
       if (!STATE.rooms) STATE = emptyState();
+      migrateState(STATE);
     } else {
       STATE = emptyState();
     }
@@ -116,21 +127,84 @@ function newSeed() {
   return crypto.randomInt(1, 2 ** 31 - 1);
 }
 
-function freshPlayer(role, nick, avatar) {
-  const info = ROLE_INFO[role] || ROLE_INFO.guest;
+/** 예전 상태 파일(역할 기반 p_dad/p_mom…)을 자유 설정 플레이어로 옮긴다 */
+function migrateState(state) {
+  const legacy = { dad: 'gardener', mom: 'florist', sprout: 'leaf', guest: 'traveler' };
+  for (const r of Object.values(state.rooms || {})) {
+    for (const p of Object.values(r.players || {})) {
+      if (!p.style) p.style = legacy[p.role] || 'traveler';
+      if (typeof p.relationship !== 'string') p.relationship = '';
+      delete p.role;
+    }
+  }
+}
+
+export function cleanText(raw, max) {
+  return String(raw == null ? '' : raw)
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max);
+}
+
+/** 닉네임·관계 태그처럼 다른 사람에게 보이는 짧은 문구 검증 (채팅 필터와 같은 기준) */
+function checkLabel(raw, max) {
+  const cleaned = cleanText(raw, max);
+  if (!cleaned) return { ok: false, code: 'empty', error: '이름을 입력해 주세요.' };
+  const res = checkChat(cleaned);
+  if (!res.ok) return { ok: false, code: res.code, error: res.reason };
+  const text = cleanText(res.text, max);
+  if (!text) return { ok: false, code: 'empty', error: '이름을 입력해 주세요.' };
+  return { ok: true, text, masked: !!res.masked };
+}
+
+function checkRelationship(raw) {
+  const cleaned = cleanText(raw, 16);
+  if (!cleaned) return { ok: true, text: '', masked: false };
+  const res = checkChat(cleaned);
+  if (!res.ok) return { ok: false, code: res.code, error: res.reason };
+  return { ok: true, text: cleanText(res.text, 16), masked: !!res.masked };
+}
+
+function sanitizeAvatar(avatar, base) {
+  const out = { skin: 0, outfit: 0, hat: 0, ...(base || {}) };
+  if (avatar && typeof avatar === 'object') {
+    for (const k of ['skin', 'outfit', 'hat']) {
+      if (avatar[k] !== undefined && Number.isFinite(Number(avatar[k]))) {
+        out[k] = Math.abs(Math.round(Number(avatar[k]))) % 16;
+      }
+    }
+  }
+  return out;
+}
+
+function pickStyle(style) {
+  if (STYLE_INFO[style]) return style;
+  return STYLE_ORDER[crypto.randomInt(0, STYLE_ORDER.length)];
+}
+
+function uniqueNick(r, nick, selfId) {
+  const taken = new Set(Object.values(r.players).filter(p => p.id !== selfId).map(p => p.nick));
+  if (!taken.has(nick)) return nick;
+  let i = 2;
+  const base = nick.slice(0, 11);
+  while (taken.has(`${base}${i}`)) i += 1;
+  return `${base}${i}`;
+}
+
+function freshPlayer({ id, nick, style, relationship, avatar }) {
   const seed = newSeed();
   const preset = PRESET_ORDER[crypto.randomInt(0, PRESET_ORDER.length)];
   const map = generateVillage(preset, seed);
   return {
-    id: role === 'guest' ? 'p_' + crypto.randomUUID().slice(0, 8) : 'p_' + role,
+    id,
     token: crypto.randomUUID(),
-    role,
-    nick: (nick || info.nick).slice(0, 12),
-    avatar: { skin: 0, outfit: 0, hat: 0, ...(avatar || {}) },
+    nick,
+    style,
+    relationship: relationship || '',
+    avatar: sanitizeAvatar(avatar),
     lang: 'ko',
     autoTranslate: true,
-    child: info.child,
-    curfew: { hour: info.child ? 21 : 22, minute: 0, country: 'KR' },
     preset,
     seed,
     map,
@@ -148,50 +222,74 @@ function freshPlayer(role, nick, avatar) {
   };
 }
 
-export function joinRoom({ room, role, nick, avatar, token }) {
+/**
+ * 입장 / 재접속 / 프로필 수정.
+ * - 토큰을 보냈는데 그 토큰을 모르면(서버 휴면·재배포로 상태 초기화) 새 손님을 만들지 않고 token-expired를 돌려준다.
+ * - 토큰과 함께 저장해 둔 프로필(nick/style/relationship/avatar…)이 오면 재접속 때 그대로 반영한다.
+ */
+export function joinRoom({ room, nick, style, avatar, relationship, token }) {
   const r = ensureRoom(room);
   const players = Object.values(r.players);
 
-  // 토큰 재접속
   if (token) {
     const found = players.find(p => p.token === token);
-    if (found) {
-      found.lastSeen = Date.now();
-      if (nick) found.nick = String(nick).slice(0, 12);
-      if (avatar) found.avatar = { ...found.avatar, ...avatar };
-      saveSoon();
-      return { ok: true, player: found, room: r, resumed: true };
+    if (!found) {
+      return { ok: false, code: 'token-expired', error: '이전 입장 정보를 찾을 수 없어요. 다시 입장해 주세요.' };
     }
+    const res = applyProfile(found, r, { nick, style, avatar, relationship });
+    if (!res.ok) return res;
+    found.lastSeen = Date.now();
+    saveSoon();
+    return { ok: true, player: found, room: r, resumed: true };
   }
 
-  const rl = ['dad', 'mom', 'sprout'].includes(role) ? role : 'guest';
-  if (Object.keys(r.players).length >= CONFIG.maxPlayers) {
-    return { ok: false, error: '이 방은 정원(8명)이 가득 찼어요.' };
-  }
-  if (rl !== 'guest') {
-    const slot = r.players['p_' + rl];
-    if (slot) {
-      return {
-        ok: false,
-        code: 'role-taken',
-        error: `${ROLE_INFO[rl].label} 자리는 이미 입장했어요. 다른 캐릭터를 골라 주세요.`
-      };
-    }
+  if (players.length >= CONFIG.maxPlayers) {
+    return { ok: false, code: 'room-full', error: `이 방은 정원(${CONFIG.maxPlayers}명)이 가득 찼어요.` };
   }
 
-  let finalNick = (nick || '').trim().slice(0, 12) || ROLE_INFO[rl].nick;
-  if (rl === 'guest') {
-    let i = 2;
-    const base = finalNick;
-    while (Object.values(r.players).some(p => p.nick === finalNick)) finalNick = `${base}${i++}`;
+  let finalNick = DEFAULT_NICK;
+  if (cleanText(nick, 12)) {
+    const res = checkLabel(nick, 12);
+    if (!res.ok) return res;
+    finalNick = res.text;
   }
+  finalNick = uniqueNick(r, finalNick, null);
 
-  const p = freshPlayer(rl, finalNick, avatar);
+  const rel = checkRelationship(relationship);
+  if (!rel.ok) return rel;
+
+  let id = 'p_' + crypto.randomUUID().slice(0, 8);
+  while (r.players[id]) id = 'p_' + crypto.randomUUID().slice(0, 8);
+
+  const p = freshPlayer({
+    id,
+    nick: finalNick,
+    style: pickStyle(style),
+    relationship: rel.text,
+    avatar
+  });
   r.players[p.id] = p;
   saveSoon();
 
   pushSysChat(r, `${p.nick} 님이 마을에 들어왔어요.`);
   return { ok: true, player: p, room: r, resumed: false };
+}
+
+/** 마을에서 나가기 — 입장 토큰을 가진 플레이어를 방에서 제거한다 */
+export function leaveRoom(roomCode, token) {
+  const r = getRoom(roomCode);
+  if (!r) return { ok: false, code: 'no-room', error: '방을 찾을 수 없어요.' };
+  const p = Object.values(r.players).find(x => x.token === token);
+  if (!p) return { ok: false, code: 'token-expired', error: '참가자를 찾을 수 없어요.' };
+  delete r.players[p.id];
+  r.respawns = r.respawns.filter(rs => rs.ownerId !== p.id);
+  r.chats = r.chats.filter(m => m.from !== p.id);
+  for (const o of Object.values(r.players)) {
+    if (o.scout?.run?.toId === p.id) o.scout.run = null;
+  }
+  pushSysChat(r, `${p.nick} 님이 마을을 나갔어요.`);
+  saveSoon();
+  return { ok: true, playerId: p.id, nick: p.nick };
 }
 
 export function findPlayer(roomCode, playerIdOrToken) {
@@ -204,8 +302,8 @@ export function findPlayer(roomCode, playerIdOrToken) {
 /* ---------- 뷰 ---------- */
 export function meView(p) {
   return {
-    id: p.id, nick: p.nick, role: p.role, avatar: p.avatar, lang: p.lang,
-    autoTranslate: p.autoTranslate, child: p.child, curfew: p.curfew,
+    id: p.id, nick: p.nick, style: p.style, relationship: p.relationship || '', avatar: p.avatar, lang: p.lang,
+    autoTranslate: p.autoTranslate,
     gems: p.gems, coins: p.coins, mats: p.mats, rare: p.rare,
     preset: p.preset, presetName: PRESETS[p.preset]?.name || p.preset, seed: p.seed,
     water: Number(waterRatio(p.map.tiles).toFixed(3)),
@@ -223,7 +321,7 @@ export function meView(p) {
 
 export function publicPlayers(r) {
   return Object.values(r.players).map(p => ({
-    id: p.id, nick: p.nick, role: p.role, avatar: p.avatar, child: p.child,
+    id: p.id, nick: p.nick, style: p.style, relationship: p.relationship || '', avatar: p.avatar,
     preset: p.preset, presetName: PRESETS[p.preset]?.name || p.preset,
     villageName: `${p.nick}의 온실 마을`,
     scout: p.scout.run ? { toId: p.scout.run.toId, arriveAt: p.scout.run.arriveAt, endAt: p.scout.run.endAt, arrived: !!p.scout.run.arrived } : null
@@ -277,7 +375,8 @@ export function snapshotFor(r, p, place) {
       dispatchDurationMs: CONFIG.dispatchDurationMs,
       harvestCooldownMs: CONFIG.harvestCooldownMs,
       dailyCoinExchange: CONFIG.dailyCoinExchange,
-      gemPerCoin: CONFIG.gemPerCoin
+      gemPerCoin: CONFIG.gemPerCoin,
+      maxPlayers: CONFIG.maxPlayers
     }
   };
 }
@@ -298,7 +397,8 @@ export function say(p, r, text, lang) {
     kind: 'user',
     from: p.id,
     nick: p.nick,
-    role: p.role,
+    style: p.style,
+    relationship: p.relationship || '',
     lang: LANGS.includes(lang) ? lang : p.lang,
     text: res.text,
     masked: !!res.masked,
@@ -322,21 +422,34 @@ function addMats(p, kind, n) {
   p.mats[kind] += n;
 }
 
-export function profile(p, patch) {
-  if (patch.nick) p.nick = String(patch.nick).slice(0, 12);
-  if (patch.avatar) p.avatar = { skin: 0, outfit: 0, hat: 0, ...p.avatar, ...patch.avatar };
-  if (patch.lang && LANGS.includes(patch.lang)) p.lang = patch.lang;
+/** 프로필 패치 적용 — 정의된 항목만 바꾼다 (재접속 시 저장 프로필과 프로필 설정에 공용) */
+function applyProfile(p, r, patch) {
+  if (!patch || typeof patch !== 'object') return { ok: true, masked: false };
+  let masked = false;
+  if (patch.nick !== undefined) {
+    const res = checkLabel(patch.nick, 12);
+    if (!res.ok) return res;
+    p.nick = uniqueNick(r, res.text, p.id);
+    masked = masked || !!res.masked;
+  }
+  if (patch.style !== undefined && STYLE_INFO[patch.style]) p.style = patch.style;
+  if (patch.relationship !== undefined) {
+    const rel = checkRelationship(patch.relationship);
+    if (!rel.ok) return rel;
+    p.relationship = rel.text;
+    masked = masked || !!rel.masked;
+  }
+  if (patch.avatar !== undefined) p.avatar = sanitizeAvatar(patch.avatar, p.avatar);
+  if (patch.lang !== undefined && LANGS.includes(patch.lang)) p.lang = patch.lang;
   if (typeof patch.autoTranslate === 'boolean') p.autoTranslate = patch.autoTranslate;
-  if (typeof patch.child === 'boolean') {
-    p.child = patch.child;
-    if (!p.child) p.curfew = { ...p.curfew, hour: 23, minute: 0 };
-    else if (p.curfew.hour >= 23) p.curfew = { ...p.curfew, hour: 21, minute: 0 };
-  }
-  if (patch.curfew && Number.isFinite(patch.curfew.hour)) {
-    p.curfew = { ...p.curfew, hour: Math.max(18, Math.min(23, Math.round(patch.curfew.hour))), minute: Number.isFinite(patch.curfew.minute) ? Math.max(0, Math.min(59, Math.round(patch.curfew.minute))) : 0 };
-  }
+  return { ok: true, masked };
+}
+
+export function profile(p, r, patch) {
+  const res = applyProfile(p, r, patch);
+  if (!res.ok) return { ok: false, code: res.code, error: res.error };
   saveSoon();
-  return meView(p);
+  return { ok: true, me: meView(p), masked: !!res.masked };
 }
 
 /* ---------- 채집/수확 ---------- */
@@ -568,7 +681,7 @@ const RUMORS = [
 export function dispatch(p, r, toId) {
   if (p.scout.run) return { ok: false, error: '이미 소식꾼이 다녀오는 중이에요. 돌아오면 다시 보낼 수 있어요.' };
   const target = r.players[toId];
-  if (!target) return { ok: false, error: '파견할 가족을 골라 주세요.' };
+  if (!target) return { ok: false, error: '파견할 상대를 골라 주세요.' };
   if (target.id === p.id) return { ok: false, error: '내 마을로는 보낼 수 없어요.' };
   if (p.coins < CONFIG.dispatchCost) return { ok: false, error: `온실 코인이 부족해요. (필요 🪙${CONFIG.dispatchCost})` };
 
@@ -717,21 +830,6 @@ export function tick() {
     }
   }
   return events;
-}
-
-/* ---------- 이용시간(어린이 모드) ---------- */
-export function curfewInfo(p) {
-  if (!p.child) return { limited: false };
-  const now = new Date();
-  const mins = kstMinutes(now);
-  const curfewMins = p.curfew.hour * 60 + p.curfew.minute;
-  const remain = curfewMins - mins;
-  return {
-    limited: true,
-    curfew: `${String(p.curfew.hour).padStart(2, '0')}:${String(p.curfew.minute).padStart(2, '0')}`,
-    remainMin: remain,
-    minutesToWarn: 10
-  };
 }
 
 export { pushSysChat };

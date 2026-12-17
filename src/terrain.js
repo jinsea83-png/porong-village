@@ -1,24 +1,31 @@
 /* 포롱 온실 마을 — 지형 생성 (서버/테스트 공용)
-   12×12 타일 · 시드 반랜덤 프리셋 5종 · 물 비율 20~60% 가드
-   프로토타입 v1(downloads/_porong_main.js)의 생성기를 그대로 이관했습니다. */
+   24×24 타일 (576타일) · 시드 반랜덤 프리셋 5종 · 물 비율 20~60% 가드
+   프로토타입 v1(downloads/_porong_main.js)의 생성기를 24×24로 확장했습니다. */
 
-export const MAP_N = 12;
+export const MAP_N = 24;
 export const MAP_TILES = MAP_N * MAP_N;
 export const BLOCK = 3;
 export const WATER_MIN = 0.2;
 export const WATER_MAX = 0.6;
 
-export const GH = [[5, 5], [6, 5], [5, 6], [6, 6]]; // 유리 온실(고정 랜드마크)
-export const PLAZA = [[4, 5], [7, 5], [4, 6], [7, 6], [5, 7], [6, 7], [5, 4], [6, 4]];
+/* 유리 온실(고정 랜드마크) — 24×24 한가운데 2×2 네 칸 */
+export const GH = [[11, 11], [12, 11], [11, 12], [12, 12]];
+export const GH_CENTER = { x: 11.5, y: 11.5 };
+export const PLAZA = [
+  [10, 11], [13, 11], [10, 12], [13, 12],
+  [11, 10], [12, 10], [11, 13], [12, 13]
+];
+/* 플레이어 시작 타일 (온실 남쪽 광장 앞) */
+export const START_POS = { x: 10.5, y: 13.5 };
 
 export const PRESETS = {
   river: {
-    name: '강변 온실', emoji: '🌊', water: 0.29, hills: 0,
+    name: '강변 온실', emoji: '🌊', water: 0.24, hills: 0,
     desc: 'S자 개울이 중앙을 가로지르는 기본형. 다리와 물길.'
   },
   pond: {
     name: '언덕 연못', emoji: '⛰️', water: 0.26, hills: 2,
-    desc: '구릉 위 작은 연못. 전망 좋은 3단 언덕.'
+    desc: '구릉 위 큰 연못. 전망 좋은 3단 언덕.'
   },
   twins: {
     name: '쌍둥이 섬', emoji: '🏝️', water: 0.5, hills: 0,
@@ -35,7 +42,7 @@ export const PRESETS = {
 };
 export const PRESET_ORDER = ['river', 'pond', 'twins', 'terrace', 'forest'];
 
-/* 지형 공사 6종 중 MVP 4종 (프로토타입과 동일 비용) */
+/* 지형 공사 4종 (비용은 3×3 블록 단위) */
 export const OPS = {
   path: { name: '길', icon: '🛤️', coins: 60, mat: 'wood', matN: 15, tile: 'p', hint: '풀·모래 → 흙길' },
   flower: { name: '꽃밭', icon: '🌸', coins: 120, mat: 'seed', matN: 30, tile: 'f', hint: '풀밭 → 꽃밭' },
@@ -80,11 +87,12 @@ function fixWater(t, z, seed) {
   const max = Math.floor(WATER_MAX * MAP_TILES);
   const rnd = mulberry32((seed ^ 0x9e3779b9) >>> 0);
   let guard = 0;
-  while (countWater(t) < min && guard++ < 400) {
+  while (countWater(t) < min && guard++ < 2000) {
     const cand = [];
     for (let y = 0; y < MAP_N; y++) for (let x = 0; x < MAP_N; x++) {
       if (t[idxOf(x, y)] === 'w') continue;
       if (GH.some(([gx, gy]) => gx === x && gy === y)) continue;
+      if (PLAZA.some(([gx, gy]) => gx === x && gy === y)) continue;
       const near = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
         const nx = x + dx, ny = y + dy;
         return inMap(nx, ny) && t[idxOf(nx, ny)] === 'w';
@@ -96,7 +104,7 @@ function fixWater(t, z, seed) {
     t[idxOf(x, y)] = 'w'; z[idxOf(x, y)] = 0;
   }
   guard = 0;
-  while (countWater(t) > max && guard++ < 400) {
+  while (countWater(t) > max && guard++ < 2000) {
     const cand = [];
     for (let y = 0; y < MAP_N; y++) for (let x = 0; x < MAP_N; x++) {
       if (t[idxOf(x, y)] !== 'w') continue;
@@ -121,49 +129,50 @@ export function genMap(presetKey, seed) {
   const get = (x, y) => (inMap(x, y) ? t[idxOf(x, y)] : null);
 
   if (presetKey === 'river') {
-    const phase = rnd() * 6.283, amp = 1.0 + rnd() * 1.1, wid = 2.2 + rnd() * 0.9;
+    const phase = rnd() * 6.283, amp = 2.0 + rnd() * 1.8, wid = 4.6 + rnd() * 1.8;
     for (let y = 0; y < N; y++) {
-      const cx = 5.4 + Math.sin(y * 0.52 + phase) * amp;
+      const cx = 11.0 + Math.sin(y * 0.27 + phase) * amp;
       for (let x = 0; x < N; x++) if (Math.abs(x + 0.5 - cx) < wid / 2) set(x, y, 'w');
     }
   } else if (presetKey === 'pond') {
-    const cx = 4.4 + rnd() * 3.4, cy = 4.2 + rnd() * 3.4, r = 3.05 + rnd() * 0.55;
+    const cx = 8.5 + rnd() * 7.0, cy = 8.5 + rnd() * 7.0, r = 6.3 + rnd() * 1.3;
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       const d = Math.hypot(x - cx, y - cy);
       if (d < r) { set(x, y, 'w'); z[idxOf(x, y)] = 0; continue; }
-      z[idxOf(x, y)] = Math.max(0, Math.min(2, Math.floor((d - r) / 1.55)));
+      z[idxOf(x, y)] = Math.max(0, Math.min(2, Math.floor((d - r) / 3.1)));
     }
   } else if (presetKey === 'twins') {
     t.fill('w');
-    const c1 = [3.0 + rnd() * 1.4, 3.0 + rnd() * 1.4], r1 = 3.0 + rnd() * 0.6;
-    const c2 = [8.3 + rnd() * 1.0, 8.0 + rnd() * 1.0], r2 = 3.3 + rnd() * 0.7;
+    const c1 = [5.8 + rnd() * 2.4, 5.8 + rnd() * 2.4], r1 = 5.9 + rnd() * 1.2;
+    const c2 = [16.4 + rnd() * 2.2, 16.0 + rnd() * 2.2], r2 = 6.4 + rnd() * 1.4;
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       if (Math.hypot(x - c1[0], y - c1[1]) < r1) set(x, y, 'g');
       if (Math.hypot(x - c2[0], y - c2[1]) < r2) set(x, y, 'g');
     }
-    for (let x = 4; x <= 7; x++) if (get(x, 6) === 'w') set(x, 6, 's');
+    for (let x = 8; x <= 15; x++) if (get(x, 12) === 'w') set(x, 12, 's');
+    for (let x = 8; x <= 15; x++) if (get(x, 11) === 'w') set(x, 11, 's');
   } else if (presetKey === 'terrace') {
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      z[idxOf(x, y)] = Math.max(0, Math.min(2, Math.floor((x + y) / 7) - 1));
+      z[idxOf(x, y)] = Math.max(0, Math.min(2, Math.floor((x + y) / 12) - 1));
     }
     const phase = rnd() * 6.283;
     for (let y = 0; y < N; y++) {
-      const cx = 9.6 + Math.sin(y * 0.6 + phase) * 1.1;
-      for (let x = 0; x < N; x++) if (Math.abs(x + 0.5 - cx) < 1.35) set(x, y, 'w');
+      const cx = 19.0 + Math.sin(y * 0.32 + phase) * 2.2;
+      for (let x = 0; x < N; x++) if (Math.abs(x + 0.5 - cx) < 1.5) set(x, y, 'w');
     }
-    const pcx = 2.2 + rnd() * 1.2, pcy = 8.6 + rnd() * 1.2;
+    const pcx = 5.4 + rnd() * 2.4, pcy = 17.4 + rnd() * 2.4;
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      if (Math.hypot(x - pcx, y - pcy) < 2.2) set(x, y, 'w');
+      if (Math.hypot(x - pcx, y - pcy) < 4.3) set(x, y, 'w');
     }
   } else { // forest
     const phase = rnd() * 6.283;
     for (let y = 0; y < N; y++) {
-      const cx = 1.6 + y * 0.78 + Math.sin(y * 0.9 + phase) * 0.9;
-      for (let x = 0; x < N; x++) if (Math.abs(x + 0.5 - cx) < 1.15) set(x, y, 'w');
+      const cx = 3.0 + y * 0.76 + Math.sin(y * 0.42 + phase) * 1.9;
+      for (let x = 0; x < N; x++) if (Math.abs(x + 0.5 - cx) < 1.25) set(x, y, 'w');
     }
-    const pcx = 9.0 + rnd() * 1.2, pcy = 2.4 + rnd() * 1.2;
+    const pcx = 18.2 + rnd() * 2.2, pcy = 4.6 + rnd() * 2.2;
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      if (Math.hypot(x - pcx, y - pcy) < 2.0) set(x, y, 'w');
+      if (Math.hypot(x - pcx, y - pcy) < 4.2) set(x, y, 'w');
     }
   }
 
@@ -174,13 +183,13 @@ export function genMap(presetKey, seed) {
     if (nearW && hash2(x, y, seed) > 0.45) set(x, y, 's');
   }
 
-  // 랜드마크 고정
+  // 랜드마크 고정 (온실·광장은 항상 땅 위에)
   GH.forEach(([x, y]) => { set(x, y, 'g'); z[idxOf(x, y)] = 0; });
-  PLAZA.forEach(([x, y]) => { if (get(x, y) !== 'w' && get(x, y) !== null) set(x, y, 'p'); });
+  PLAZA.forEach(([x, y]) => { set(x, y, 'p'); z[idxOf(x, y)] = 0; });
 
   fixWater(t, z, seed);
 
-  PLAZA.map(p => p).concat(GH).forEach(([x, y]) => { z[idxOf(x, y)] = 0; });
+  PLAZA.concat(GH).forEach(([x, y]) => { z[idxOf(x, y)] = 0; });
 
   return { tiles: t, heights: z };
 }
@@ -196,18 +205,18 @@ export function genDecs(tiles, z, presetKey, seed) {
     const i = idxOf(x, y);
     if (tiles[i] !== 'g' || taken.has(i)) continue;
     const r = hash2(x, y, seed + 7);
-    if (r < (forest ? 0.28 : 0.12)) { decs.push({ x, y, type: 'tree' }); taken.add(i); }
-    else if (r < (forest ? 0.39 : 0.18)) { decs.push({ x, y, type: 'rock' }); taken.add(i); }
-    else if (r < (forest ? 0.45 : 0.24)) { decs.push({ x, y, type: 'bush' }); taken.add(i); }
-    else if (r < (forest ? 0.48 : 0.28)) { decs.push({ x, y, type: 'flowers' }); taken.add(i); }
+    if (r < (forest ? 0.26 : 0.11)) { decs.push({ x, y, type: 'tree' }); taken.add(i); }
+    else if (r < (forest ? 0.36 : 0.17)) { decs.push({ x, y, type: 'rock' }); taken.add(i); }
+    else if (r < (forest ? 0.42 : 0.23)) { decs.push({ x, y, type: 'bush' }); taken.add(i); }
+    else if (r < (forest ? 0.45 : 0.27)) { decs.push({ x, y, type: 'flowers' }); taken.add(i); }
   }
 
   const candHouses = [];
   for (let y = 0; y < MAP_N; y++) for (let x = 0; x < MAP_N; x++) {
     const i = idxOf(x, y);
     if (tiles[i] === 'w' || taken.has(i)) continue;
-    const d = Math.hypot(x - 5.5, y - 5.5);
-    if (d > 1.6 && d < 4.6) candHouses.push([x, y]);
+    const d = Math.hypot(x - GH_CENTER.x, y - GH_CENTER.y);
+    if (d > 3.2 && d < 9.5) candHouses.push([x, y]);
   }
   for (let k = 0; k < 2 && candHouses.length; k++) {
     const p = Math.floor(rnd() * candHouses.length);
@@ -230,7 +239,7 @@ export function genNodes(tiles, decs, seed) {
     cand.push([x, y]);
   }
   const mats = ['wood', 'seed', 'stone'];
-  for (let k = 0; k < 8 && cand.length; k++) {
+  for (let k = 0; k < 16 && cand.length; k++) {
     const p = Math.floor(rnd() * cand.length);
     const [x, y] = cand.splice(p, 1)[0];
     node[idxOf(x, y)] = mats[Math.floor(rnd() * 3)];
@@ -240,7 +249,7 @@ export function genNodes(tiles, decs, seed) {
 
 export function generateVillage(presetKey, seed) {
   const key = PRESETS[presetKey] ? presetKey : 'river';
-  const { tiles, heights } = genMap(seed);
+  const { tiles, heights } = genMap(key, seed);
   const decs = genDecs(tiles, heights, key, seed);
   const nodes = genNodes(tiles, decs, seed);
   return { tiles, heights, decs, nodes };
@@ -254,7 +263,7 @@ export const blockTiles = (bx, by) => {
   return out;
 };
 
-export const blockCount = MAP_N / BLOCK; // 4 × 4 = 16블록
+export const blockCount = MAP_N / BLOCK; // 24 ÷ 3 = 8 → 8 × 8 = 64블록
 
 export function isLandmarkTile(x, y) {
   return GH.concat(PLAZA).some(([gx, gy]) => gx === x && gy === y);

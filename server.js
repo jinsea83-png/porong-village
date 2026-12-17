@@ -7,11 +7,12 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  loadState, saveNow, getState, getRoom, joinRoom, findPlayer, snapshotFor, villageView,
+  loadState, saveNow, getState, getRoom, joinRoom, leaveRoom, findPlayer, snapshotFor, villageView,
   meView, say, gather, harvest, terraform, undo, shop, dispatch, greet, tick,
-  profile, curfewInfo, publicPlayers, CONFIG, PRESETS, PRESET_ORDER, OPS, MAT_INFO, ROLE_INFO
+  profile, publicPlayers, CONFIG, PRESETS, PRESET_ORDER, OPS, MAT_INFO,
+  STYLE_INFO, STYLE_ORDER, RELATIONSHIP_PRESETS, NICK_SUGGESTIONS
 } from './src/world.js';
-import { LANG_NAME } from './src/filter.js';
+import { START_POS, MAP_N, MAP_TILES, blockCount } from './src/terrain.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -39,7 +40,8 @@ app.get('/api/health', (req, res) => {
     time: new Date().toISOString(),
     uptimeSec: Math.round(process.uptime()),
     online: wss.clients.size,
-    rooms: state ? Object.keys(state.rooms).length : 0
+    rooms: state ? Object.keys(state.rooms).length : 0,
+    map: { n: MAP_N, tiles: MAP_TILES, blocks: blockCount }
   });
 });
 
@@ -47,9 +49,13 @@ app.get('/api/meta', (req, res) => {
   res.json({
     ok: true,
     defaultRoom: CONFIG.defaultRoom,
+    maxPlayers: CONFIG.maxPlayers,
+    map: { n: MAP_N, tiles: MAP_TILES, blocks: blockCount },
     presets: PRESET_ORDER.map(k => ({ key: k, ...PRESETS[k] })),
     ops: Object.fromEntries(Object.entries(OPS).map(([k, v]) => [k, { ...v, matName: MAT_INFO[v.mat].name }])),
-    roles: ROLE_INFO,
+    styles: STYLE_ORDER.map(k => ({ key: k, ...STYLE_INFO[k] })),
+    relationshipPresets: RELATIONSHIP_PRESETS,
+    nickSuggestions: NICK_SUGGESTIONS,
     config: {
       dispatchCost: CONFIG.dispatchCost,
       dispatchDurationMs: CONFIG.dispatchDurationMs,
@@ -66,14 +72,21 @@ app.get('/api/room/:code', (req, res) => {
     ok: true,
     code: r.code,
     name: r.name,
-    players: Object.values(r.players).map(p => ({ id: p.id, nick: p.nick, role: p.role, presetName: PRESETS[p.preset]?.name }))
+    maxPlayers: CONFIG.maxPlayers,
+    players: Object.values(r.players).map(p => ({
+      id: p.id, nick: p.nick, style: p.style, relationship: p.relationship || '',
+      presetName: PRESETS[p.preset]?.name
+    }))
   });
 });
 
 app.post('/api/join', (req, res) => {
-  const { room, role, nick, avatar, token } = req.body || {};
-  const out = joinRoom({ room: room || CONFIG.defaultRoom, role, nick, avatar, token });
-  if (!out.ok) return res.status(409).json(out);
+  const { room, nick, style, avatar, relationship, token } = req.body || {};
+  const out = joinRoom({ room: room || CONFIG.defaultRoom, nick, style, avatar, relationship, token });
+  if (!out.ok) {
+    const status = out.code === 'token-expired' ? 404 : out.code === 'room-full' ? 409 : 400;
+    return res.status(status).json(out);
+  }
   const r = out.room;
   // 접속자에게 접속 정보 전달
   res.json({
@@ -84,6 +97,31 @@ app.post('/api/join', (req, res) => {
     resumed: out.resumed,
     snapshot: snapshotFor(r, out.player, out.player.id)
   });
+});
+
+app.post('/api/leave', (req, res) => {
+  const { room, token } = req.body || {};
+  const code = String(room || CONFIG.defaultRoom).toUpperCase();
+  const out = leaveRoom(code, token);
+  if (!out.ok) return res.status(out.code === 'token-expired' ? 404 : 400).json(out);
+
+  // 접속 중인 소켓 정리 + 방에 알림
+  const prs = presence.get(out.playerId);
+  if (prs) {
+    for (const sock of prs.sockets) {
+      send(sock, { t: 'error', code: 'left', error: '마을에서 나왔어요.' });
+      try { sock.close(); } catch (e) { /* ignore */ }
+    }
+    presence.delete(out.playerId);
+    roomOf.delete(out.playerId);
+  }
+  const r = getRoom(code);
+  if (r) {
+    broadcastRoom(r.code, { t: 'presence', presence: roomPresences(r.code), players: publicPlayers(r) });
+    broadcastRoom(r.code, { t: 'toast', text: `${out.nick} 님이 마을을 나갔어요.` });
+  }
+  saveNow();
+  res.json({ ok: true, playerId: out.playerId });
 });
 
 /* 정적 파일 */
@@ -181,7 +219,7 @@ wss.on('connection', (ws, req) => {
 
   let pr = presence.get(player.id);
   if (!pr) {
-    pr = { place: player.id, x: 4.5, y: 7.5, dir: 'down', emote: null, moving: false, sockets: new Set() };
+    pr = { place: player.id, x: START_POS.x, y: START_POS.y, dir: 'down', emote: null, moving: false, sockets: new Set() };
     presence.set(player.id, pr);
   }
   pr.sockets.add(ws);
@@ -192,7 +230,6 @@ wss.on('connection', (ws, req) => {
     t: 'welcome',
     welcome: snapshotFor(room, player, pr.place),
     presence: roomPresences(room.code),
-    curfew: curfewInfo(player),
     serverTime: Date.now()
   });
 
@@ -238,7 +275,7 @@ wss.on('connection', (ws, req) => {
         case 'goto': {
           const target = r.players[String(msg.place || '')];
           const place = target ? target.id : p.id;
-          if (prs) { prs.place = place; prs.x = 4.5; prs.y = 7.5; prs.moving = false; }
+          if (prs) { prs.place = place; prs.x = START_POS.x; prs.y = START_POS.y; prs.moving = false; }
           send(ws, { t: 'place', place, village: villageView(r, place), presence: roomPresences(r.code) });
           return broadcastRoom(r.code, { t: 'presence', presence: roomPresences(r.code), players: publicPlayers(r) });
         }
@@ -301,8 +338,9 @@ wss.on('connection', (ws, req) => {
         }
 
         case 'profile': {
-          const me = profile(p, msg.patch || {});
-          send(ws, { t: 'you', me });
+          const out = profile(p, r, msg.patch || {});
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad' });
+          send(ws, { t: 'you', me: out.me });
           broadcastRoom(r.code, { t: 'presence', presence: roomPresences(r.code), players: publicPlayers(r) });
           return;
         }
@@ -313,7 +351,6 @@ wss.on('connection', (ws, req) => {
             t: 'welcome',
             welcome: snapshotFor(r, p, prs ? prs.place : p.id),
             presence: roomPresences(r.code),
-            curfew: curfewInfo(p),
             serverTime: Date.now()
           });
           return;
