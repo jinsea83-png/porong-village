@@ -22,8 +22,12 @@ os.makedirs(OUT, exist_ok=True)
 os.makedirs(EVID, exist_ok=True)
 
 results = []
+import time
+_T0 = time.time()
 def ok(name, cond, detail=""):
     results.append(("PASS" if cond else "FAIL", name, detail))
+    if os.environ.get("UI_PROGRESS") and len(results) % 20 == 0:
+        print(f"[{time.time()-_T0:6.1f}s] {len(results)} checks · {name}", file=sys.stderr, flush=True)
 
 def new_context(browser, w, h):
     ctx = browser.new_context(viewport={"width": w, "height": h}, device_scale_factor=2,
@@ -98,6 +102,51 @@ THEME_PROBE_JS = r"""(theme) => {
 }"""
 
 
+GH_PROBE_JS = r"""(theme) => {
+  const parse = (s) => { const m = (s || '').match(/rgba?\(([^)]+)\)/); return m ? m[1].split(',').slice(0, 3).map(Number) : null; };
+  const lum = (c) => { if (!c) return null; const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+  const bgOf = (el) => {
+    let cur = el;
+    while (cur) {
+      const cs = getComputedStyle(cur);
+      const c = parse(cs.backgroundColor);
+      if (c && !/rgba\([^)]*,\s*0(\.0+)?\)/.test(cs.backgroundColor)) return c;
+      const g = cs.backgroundImage;
+      if (g && g !== 'none') { const m = parse(g); if (m) return m; }
+      cur = cur.parentElement;
+    }
+    return [255, 255, 255];
+  };
+  const contrast = (el) => {
+    if (!el) return null;
+    const fg = parse(getComputedStyle(el).color);
+    const bg = bgOf(el);
+    const l1 = lum(fg), l2 = lum(bg);
+    if (l1 == null || l2 == null) return null;
+    const hi = Math.max(l1, l2), lo = Math.min(l1, l2);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  const card = document.querySelector('#mGreenhouse .modal-card');
+  const app = document.getElementById('app');
+  const cr = card.getBoundingClientRect(), ar = app.getBoundingClientRect();
+  const body = document.querySelector('#mGreenhouse .mbody');
+  const q = (sel) => document.querySelector(sel);
+  const curTab = q('#ghTabs .tab.on');
+  return {
+    theme: document.body.dataset.uiTheme,
+    fit: cr.left >= ar.left - 1 && cr.top >= ar.top - 1 && cr.right <= ar.right + 1 && cr.bottom <= ar.bottom + 1,
+    overflow: body.scrollHeight - body.clientHeight,
+    contrast: {
+      tab: curTab ? contrast(curTab) : null,
+      flow: contrast(q('#ghFlow .ghf-step:not(.on)')),
+      title: contrast(q('#ghPaneCraft .gh-col-title')),
+      gift: contrast(q('#ghPaneCraft .gh-gift-name')),
+      hint: contrast(q('#ghPaneCraft .gh-coll-hint'))
+    }
+  };
+}"""
+
+
 def start_from_splash(page):
     """스플래시/타이틀 화면이 보이면 '터치하여 시작'을 눌러 로비로 들어간다"""
     if page.locator("#splashStart").is_visible():
@@ -120,7 +169,19 @@ def join_as(page, nick, style, room="PORONG-HOME"):
     page.wait_for_selector("#game:not(.hidden)", timeout=8000)
     page.wait_for_timeout(800)
 
+def _print_summary():
+    print("\n=== 포롱 온실 마을 UI/터치/줌·팬/강제 가로모드 검수 ===")
+    fails = 0
+    for status, name, detail in results:
+        if status == "FAIL":
+            fails += 1
+        print(f"  {'✓' if status == 'PASS' else '✗'} {name}" + (f" — {detail}" if status == "FAIL" and detail else ""))
+    print(f"\n결과: {len(results)-fails} 통과 / {fails} 실패")
+    sys.exit(0 if fails == 0 else 1)
+
+
 def main():
+    PART = os.environ.get("UI_PART", "all")   # all | viewports | rest (긴 검수를 나눠 돌릴 때)
     with sync_playwright() as p:
         browser = p.chromium.launch()
         all_errors = {}
@@ -130,7 +191,7 @@ def main():
             (360, 800, "phone360"), (412, 915, "phone412"),
             (768, 1024, "tablet768"), (1024, 768, "tablet1024"),
             (915, 412, "land915"), (844, 390, "land844"),
-        ]
+        ] if PART in ("all", "viewports") else []
         for (w, h, name) in viewports:
             portrait = h > w
             ctx, page, errors = new_context(browser, w, h)
@@ -257,6 +318,7 @@ def main():
                     ("#mSettings", "document.getElementById('btnSettings').click()"),
                     ("#mGreenhouse", "window.__porong.openGreenhouse()"),
                     ("#mMailbox", "window.__porong.openMailbox()"),
+                    ("#mFarmPick", "window.__porong.openFarmPick(1213)"),
                 ]
                 for sel, opener in openers:
                     page.evaluate("document.querySelectorAll('.modal.open').forEach(m=>m.classList.remove('open'))")
@@ -298,6 +360,26 @@ def main():
                        (probe.get("headContrast") or 0) >= 4.5, str(round(probe.get("headContrast") or 0, 2)))
                     if name == "land915":
                         page.screenshot(path=os.path.join(EVID, f"porong-ui-theme-{th}.png"))
+                    if name == "land915":
+                        # 같은 색감에서 온실 3탭: 넘침 없음 · 무대 안 · 글자 대비 4.5:1 이상
+                        page.evaluate("document.querySelectorAll('.modal.open').forEach(m=>m.classList.remove('open'))")
+                        page.evaluate("window.__porong.openGreenhouse('craft')"); page.wait_for_timeout(260)
+                        gprobe = page.evaluate(GH_PROBE_JS, th)
+                        ok(f"{name}: UI 색감 {label} 온실 선물·도감 탭 넘침 없음·카드가 무대 안", gprobe.get("fit") is True and gprobe.get("overflow") <= 4,
+                           json.dumps({k: gprobe.get(k) for k in ("fit", "overflow")}))
+                        ok(f"{name}: UI 색감 {label} 온실 글자 대비 4.5:1 이상",
+                           all((gprobe.get("contrast") or {}).get(k, 0) >= 4.5 for k in ("tab", "flow", "title", "gift", "hint")),
+                           json.dumps({k: round((gprobe.get("contrast") or {}).get(k) or 0, 2) for k in ("tab", "flow", "title", "gift", "hint")}))
+                        page.evaluate("window.__porong.setGhTab('breed')"); page.wait_for_timeout(160)
+                        gprobe2 = page.evaluate(GH_PROBE_JS, th)
+                        ok(f"{name}: UI 색감 {label} 온실 교배소 탭 넘침 없음·카드가 무대 안", gprobe2.get("fit") is True and gprobe2.get("overflow") <= 4,
+                           json.dumps({k: gprobe2.get(k) for k in ("fit", "overflow")}))
+                        page.evaluate("window.__porong.setGhTab('beds')"); page.wait_for_timeout(160)
+                        gprobe3 = page.evaluate(GH_PROBE_JS, th)
+                        ok(f"{name}: UI 색감 {label} 온실 화단 탭 넘침 없음·카드가 무대 안", gprobe3.get("fit") is True and gprobe3.get("overflow") <= 4,
+                           json.dumps({k: gprobe3.get(k) for k in ("fit", "overflow")}))
+                        page.evaluate("document.querySelectorAll('.modal.open').forEach(m=>m.classList.remove('open'))")
+                        page.click("#btnSettings"); page.wait_for_timeout(200)
                 # 다시 열었을 때 저장된 색감이 그대로 (부팅 복원)
                 page.click("#mSettings .x"); page.wait_for_timeout(200)
                 ctx2 = browser.new_context(viewport={"width": w, "height": h}, device_scale_factor=1,
@@ -360,18 +442,75 @@ def main():
                 }""", pos0)
                 page.wait_for_timeout(250)
 
-            # 🌿 온실 안 (화분 6칸 · 씨앗 심기)
-            page.evaluate("window.__porong.openGreenhouse()"); page.wait_for_timeout(400)
-            ok(f"{name}: 온실 안 모달 · 화분 6칸", page.locator("#ghPlots .gh-plot").count() == 6,
+            # 🌿 온실 안 — ① 화단 · ② 교배소 · ③ 선물 제작 · 도감 (3탭)
+            page.evaluate("window.__porong.openGreenhouse('beds')"); page.wait_for_timeout(360)
+            ok(f"{name}: 온실 안 모달 · 3탭(화단·교배소·선물 제작·도감)",
+               page.locator("#ghTabs .tab").count() == 3 and page.evaluate("window.__porong.ghTab") == "beds",
+               str(page.locator("#ghTabs .tab").count()))
+            flow_txt = page.inner_text("#ghFlow").replace("\n", " ")
+            ok(f"{name}: 1줄 흐름 배너(① 화단 키우기 → ② 두 작물 교배 → ③ NPC 최애 선물 만들기)",
+               "① 화단 키우기" in flow_txt and "② 두 작물 교배" in flow_txt and "③ NPC 최애 선물 만들기" in flow_txt, flow_txt)
+            ok(f"{name}: 화단 6칸", page.locator("#ghPlots .gh-plot").count() == 6,
                str(page.locator("#ghPlots .gh-plot").count()))
-            page.click(".gh-plot.empty .gh-act"); page.wait_for_timeout(300)
-            ok(f"{name}: 심을 씨앗 4종 고르기", page.locator("#ghSeedBar .gh-seed").count() == 4,
-               str(page.locator("#ghSeedBar .gh-seed").count()))
+            # 빈 화분을 바로 탭 → 씨앗 고르기 화면이 바로 열린다
+            page.click("#ghPlots .gh-plot.empty"); page.wait_for_timeout(300)
+            ok(f"{name}: 빈 화분 탭 → 바로 씨앗 고르기 4종",
+               page.locator("#ghSeedPick:not(.hidden) .gsp-seed").count() == 4,
+               str(page.locator("#ghSeedPick .gsp-seed").count()))
             if name == "land915":
-                page.screenshot(path=os.path.join(OUT, "greenhouse-modal.png"))
-            page.locator("#ghSeedBar .gh-seed").first.click(); page.wait_for_timeout(900)
+                page.screenshot(path=os.path.join(EVID, "porong-gh-beds.png"))
+                page.screenshot(path=os.path.join(OUT, "gh-seedpick.png"))
+            page.locator("#ghSeedPick .gsp-seed").first.click(); page.wait_for_timeout(700)
             crop = page.evaluate("window.__porong.S.me.garden.plots[0].crop")
             ok(f"{name}: 화분에 바질 심기", crop == "basil", str(crop))
+            # ② 교배소: Slot A(바질) + Slot B(딸기) → 라이브 미리보기 → [✨ 교배 시작]
+            page.click('#ghTabs .tab[data-ghtab="breed"]'); page.wait_for_timeout(300)
+            ok(f"{name}: 교배소 탭 · Slot A/B + 라이브 미리보기",
+               page.is_visible("#ghSlotA .gh-slot") and page.is_visible("#ghSlotB .gh-slot") and page.is_visible("#ghPreview"))
+            ok(f"{name}: 교배 재료 칩(입문 작물 4종)", page.locator("#ghPickRow .gh-pick-chip").count() >= 4,
+               str(page.locator("#ghPickRow .gh-pick-chip").count()))
+            page.click('#ghPickRow .gh-pick-chip[data-pick="basil"]'); page.wait_for_timeout(200)
+            page.click('#ghPickRow .gh-pick-chip[data-pick="strawberry"]'); page.wait_for_timeout(250)
+            pv = page.inner_text("#ghPreview").replace("\n", " ")
+            ok(f"{name}: 미리보기 — 예상 결과(이슬딸기) · 성공 확률 100% · 미발견 도감",
+               "이슬딸기" in pv and "성공 확률" in pv and "100%" in pv and "미발견 도감" in pv and page.locator("#ghPreview .gp-sprite").count() == 1, pv)
+            ok(f"{name}: 큰 [✨ 교배 시작] 버튼 활성", page.is_enabled("#ghBreedBtn") and "교배 시작" in page.inner_text("#ghBreedBtn"))
+            if name == "land915":
+                page.screenshot(path=os.path.join(EVID, "porong-gh-breed.png"))
+                page.screenshot(path=os.path.join(OUT, "gh-breed.png"))
+            page.click("#ghBreedBtn"); page.wait_for_timeout(800)
+            disc = page.evaluate("window.__porong.S.me.garden.discovered")
+            ok(f"{name}: 교배 성공 → 이슬딸기 도감 등록(1/8)",
+               isinstance(disc, list) and "dewberry" in disc and page.evaluate("window.__porong.S.me.garden.progress.found") == 1, str(disc))
+            ok(f"{name}: 교배 결과 메시지 표시", "이슬딸기" in page.inner_text("#ghBreedMsg"), page.inner_text("#ghBreedMsg"))
+            ok(f"{name}: 교배 후 Slot 비움 · 보유 이슬딸기 1", page.evaluate("window.__porong.ghSlots.a") is None
+               and page.evaluate("window.__porong.S.me.garden.crops.dewberry") == 1,
+               str(page.evaluate("window.__porong.ghSlots")))
+            # ③ 선물 제작 · 도감
+            page.click('#ghTabs .tab[data-ghtab="craft"]'); page.wait_for_timeout(300)
+            ok(f"{name}: 선물 제작 4종 카드 + 좋아하는 주민 표시",
+               page.locator("#ghGiftList .gh-gift-row").count() == 4 and page.locator("#ghGiftList .gh-gift-lovers").count() == 4,
+               str(page.locator("#ghGiftList .gh-gift-row").count()))
+            ok(f"{name}: 희귀 작물 도감 8칸 · 1/8 발견 · 미발견 ??? 7칸 + 힌트",
+               page.locator("#ghCollGrid .gh-coll-cell").count() == 8
+               and "1 / 8" in page.inner_text("#ghPaneCraft .gh-progress")
+               and page.locator("#ghCollGrid .gh-coll-cell.unknown").count() == 7
+               and "힌트" in page.inner_text("#ghCollHint"), page.inner_text("#ghCollHint"))
+            if name == "land915":
+                page.screenshot(path=os.path.join(EVID, "porong-gh-craft.png"))
+                page.screenshot(path=os.path.join(OUT, "gh-craft.png"))
+            jam_btn = '#ghGiftList .gh-craft-btn[data-gift="dewberry_jam"]'
+            ok(f"{name}: 이슬딸기 잼 만들기 버튼 활성(이슬딸기+딸기)", page.is_enabled(jam_btn))
+            page.click(jam_btn); page.wait_for_timeout(750)
+            ok(f"{name}: NPC 최애 선물 제작 완성 → 보유 선물 +1",
+               page.evaluate("(window.__porong.S.me.gifts && window.__porong.S.me.gifts.dewberry_jam) || 0") == 1,
+               str(page.evaluate("window.__porong.S.me.gifts")))
+            ok(f"{name}: 제작 완료 메시지", "완성" in page.inner_text("#ghPaneCraft .gh-col-title"), page.inner_text("#ghPaneCraft .gh-col-title")[:80])
+            # 3탭 모두 넘침 없음
+            for tab in ("beds", "breed", "craft"):
+                page.evaluate(f"window.__porong.setGhTab('{tab}')"); page.wait_for_timeout(140)
+                ov = page.evaluate("(()=>{const b=document.querySelector('#mGreenhouse .mbody'); return [b.scrollHeight, b.clientHeight];})()")
+                ok(f"{name}: 온실 {tab} 탭 넘침(스크롤) 없음", ov[0] <= ov[1] + 4, json.dumps(ov))
             page.click("#mGreenhouse .x"); page.wait_for_timeout(200)
             # 모바일은 기본 1.7× 확대
             z = page.evaluate("window.__porong.S.zoom")
@@ -442,8 +581,78 @@ def main():
                     page.screenshot(path=os.path.join(OUT, f"{name}-theme-modal.png"))
                 page.click("#mSettings .x"); page.wait_for_timeout(200)
 
+            # 🌾 야외 밭: 밭 흙 16칸 · 다 자란 작물 12그루 · 탭 → 걸어가서 수확 · 빈 밭에 씨앗 심기
+            farm_info = page.evaluate("""() => {
+              const P = window.__porong; const f = P.farm || {}; const keys = Object.keys(f);
+              let d = 0; for (let i = 0; i < P.T.tiles.length; i++) if (P.T.tiles[i] === 'd') d++;
+              return { n: keys.length, ready: keys.filter(k => f[k].readyAt === 0).length, d };
+            }""")
+            ok(f"{name}: 야외 밭 흙 16칸 · 다 자란 밭 작물 12그루", farm_info["d"] == 16 and farm_info["n"] >= 12 and farm_info["ready"] >= 1, json.dumps(farm_info))
+            if name in ("land915", "land844"):
+                idx = page.evaluate("Number(Object.keys(window.__porong.farm).find(k => window.__porong.farm[k].readyAt === 0))")
+                crop_key = page.evaluate(f"window.__porong.farm['{idx}'].crop")
+                fx0, fy0 = idx % 48, idx // 48
+                page.evaluate(f"""() => {{ const P = window.__porong;
+                  const opts = [[{fx0}+1,{fy0}],[{fx0}-1,{fy0}],[{fx0},{fy0}+1],[{fx0},{fy0}-1],[{fx0},{fy0}]];
+                  for (const [x, y] of opts) {{ if (x < 0 || y < 0 || x >= 48 || y >= 48) continue; const t = P.T.tiles[y * 48 + x]; if (t === 'w' || t === 'g' || t === 's' || t === 'p' || t === 'd') {{ P.S.pos.x = x + 0.5; P.S.pos.y = y + 0.5; P.S.path = []; P.sendMove(true); break; }} }}
+                  const t = P.tileScreen({fx0}, {fy0}, P.T.heights[{fy0} * 48 + {fx0}] || 0); P.setCamera(t.sx, t.sy, 1.7);
+                }}""")
+                page.wait_for_timeout(350)
+                pt = page.evaluate(f"window.__porong.farmPoint({idx})")
+                before_crop = page.evaluate(f"(window.__porong.S.me.garden.crops || {{}}).{crop_key} || 0")
+                before_coin = page.evaluate("window.__porong.S.me.coins")
+                page.mouse.click(pt["x"], pt["y"])
+                harvested = False
+                for _ in range(18):
+                    page.wait_for_timeout(250)
+                    now_crop = page.evaluate(f"(window.__porong.S.me.garden.crops || {{}}).{crop_key} || 0")
+                    if now_crop > before_crop:
+                        harvested = True; break
+                ok(f"{name}: 밭 작물 탭 → 걸어가서 수확(작물 +1 · 코인 +15) + 다시 자람",
+                   harvested and page.evaluate("window.__porong.S.me.coins") == before_coin + 15
+                   and page.evaluate(f"window.__porong.farm['{idx}'].regrow") is True,
+                   f"{crop_key} {before_crop}→{page.evaluate(f'(window.__porong.S.me.garden.crops || {{}}).{crop_key}')} coin {before_coin}→{page.evaluate('window.__porong.S.me.coins')}")
+                if name == "land915":
+                    page.screenshot(path=os.path.join(EVID, "porong-farm-harvest.png"))
+                    page.screenshot(path=os.path.join(OUT, "farm-harvest.png"))
+                # 빈 밭 탭 → 씨앗 심기 모달 → 심기
+                empty_idx = page.evaluate("""() => {
+                  const P = window.__porong; const f = P.farm || {}; const empties = [];
+                  for (let i = 0; i < P.T.tiles.length; i++) if (P.T.tiles[i] === 'd' && !(i in f)) empties.push(i);
+                  if (!empties.length) return -1;
+                  // 앞쪽(화면 앞) 작물에 가려지지 않는 빈 밭을 고른다 — 이소메트릭 앞 타일 (x+1,y)·(x,y+1)·(x+1,y+1)
+                  const clear = empties.find(i => { const x = i % 48, y = Math.floor(i / 48); return !f[(y + 1) * 48 + x + 1] && !f[y * 48 + x + 1] && !f[(y + 1) * 48 + x]; });
+                  return clear !== undefined ? clear : empties[0];
+                }""")
+                ok(f"{name}: 빈 밭 타일 존재", empty_idx >= 0, str(empty_idx))
+                if empty_idx >= 0:
+                    ex, ey = empty_idx % 48, empty_idx // 48
+                    page.evaluate(f"""() => {{ const P = window.__porong;
+                      const opts = [[{ex}+1,{ey}],[{ex}-1,{ey}],[{ex},{ey}+1],[{ex},{ey}-1],[{ex},{ey}]];
+                      for (const [x, y] of opts) {{ if (x < 0 || y < 0 || x >= 48 || y >= 48) continue; const t = P.T.tiles[y * 48 + x]; if (t === 'w' || t === 'g' || t === 's' || t === 'p' || t === 'd') {{ P.S.pos.x = x + 0.5; P.S.pos.y = y + 0.5; P.S.path = []; P.sendMove(true); break; }} }}
+                      const t = P.tileScreen({ex}, {ey}, P.T.heights[{ey} * 48 + {ex}] || 0); P.setCamera(t.sx, t.sy, 1.7);
+                    }}""")
+                    page.wait_for_timeout(300)
+                    ec = page.evaluate(f"window.__porong.centerOf({ex}, {ey})")
+                    page.mouse.click(ec["x"], ec["y"])
+                    page.wait_for_timeout(1500)
+                    ok(f"{name}: 빈 밭 탭 → 걸어가서 씨앗 심기 모달(4종)",
+                       page.is_visible("#mFarmPick .modal-card") and page.locator("#farmPickGrid .farm-seed").count() == 4,
+                       str(page.evaluate("window.__porong.farmPickIdx")))
+                    if page.is_visible("#mFarmPick .modal-card"):
+                        page.click('#farmPickGrid .farm-seed[data-crop="basil"]'); page.wait_for_timeout(900)
+                        ok(f"{name}: 빈 밭에 바질 씨앗 심기",
+                           page.evaluate(f"(window.__porong.farm['{empty_idx}'] || {{}}).crop") == "basil"
+                           and page.evaluate(f"(window.__porong.farm['{empty_idx}'] || {{}}).planted") is True,
+                           str(page.evaluate(f"window.__porong.farm['{empty_idx}']")))
+                        page.evaluate("document.querySelectorAll('.modal.open').forEach(m=>m.classList.remove('open'))")
+
             all_errors[name] = errors
             ctx.close()
+
+        if PART == "viewports":
+            browser.close()
+            _print_summary()
 
         # ---------- 2) 줌·팬·핀치·탭 판정 (폰 가로 915×412) ----------
         ctx, page, errs = new_context(browser, 915, 412)
@@ -969,15 +1178,7 @@ def main():
             ok(f"{k} 콘솔 에러 없음", not v, "; ".join(v[:3]))
 
         browser.close()
-
-    print("\n=== 포롱 온실 마을 UI/터치/줌·팬/강제 가로모드 검수 ===")
-    fails = 0
-    for status, name, detail in results:
-        if status == "FAIL":
-            fails += 1
-        print(f"  {'✓' if status == 'PASS' else '✗'} {name}" + (f" — {detail}" if status == "FAIL" and detail else ""))
-    print(f"\n결과: {len(results)-fails} 통과 / {fails} 실패")
-    sys.exit(0 if fails == 0 else 1)
+    _print_summary()
 
 if __name__ == "__main__":
     main()

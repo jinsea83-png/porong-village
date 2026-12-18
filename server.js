@@ -13,7 +13,8 @@ import {
   profile, publicPlayers, CONFIG, PRESETS, PRESET_ORDER, OPS, MAT_INFO,
   STYLE_INFO, STYLE_ORDER, NICK_SUGGESTIONS, JOB_POOL,
   claimMission, checkIn, missionsView, gardenView, plantCrop, tendCrop, harvestCrop,
-  bumpMission, CROPS, ATTEND_DAYS, GARDEN_PLOTS,
+  breedCrops, craftGift, greenhouseMeta, farmPlant, farmHarvest,
+  bumpMission, CROPS, ATTEND_DAYS, GARDEN_PLOTS, RARE_BREEDS, CRAFT_RECIPES,
   talkNpc, chooseNpc, talkNpcAt, chooseNpcAt, giftNpc, claimGift, party, advanceNpcDay, npcMeta, townhallView,
   visitByCode, findPlayerByFriendCode, normalizeFriendCode, resolvePlace
 } from './src/world.js';
@@ -62,6 +63,7 @@ app.get('/api/meta', (req, res) => {
     jobs: JOB_POOL,
     crops: Object.values(CROPS),
     gardenPlots: GARDEN_PLOTS,
+    greenhouse: greenhouseMeta(),
     attendDays: ATTEND_DAYS,
     nickSuggestions: NICK_SUGGESTIONS,
     npcs: npcMeta(),
@@ -477,6 +479,30 @@ wss.on('connection', (ws, req) => {
 
         case 'garden': {
           return send(ws, { t: 'garden', garden: gardenView(p) });
+        }
+
+        case 'breed': {
+          const out = breedCrops(p, r, msg.a, msg.b, prs ? { x: prs.x, y: prs.y } : null);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'craft': {
+          const out = craftGift(p, r, msg.id, prs ? { x: prs.x, y: prs.y } : null);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'farm_plant': {
+          const out = farmPlant(p, r, Number(msg.idx), msg.crop, prs ? { x: prs.x, y: prs.y } : null);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'farm_harvest': {
+          const out = farmHarvest(p, r, Number(msg.idx), prs ? { x: prs.x, y: prs.y } : null);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
         }
 
         case 'npc_talk': {

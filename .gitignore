@@ -12,3 +12,7 @@ tmp-art/
 tools/raw_ui/
 tools/preview_ui/
 tools/__pycache__/
+
+tools/raw_gh/
+tools/preview_gh/
+test/__pycache__/

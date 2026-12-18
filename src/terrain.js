@@ -55,12 +55,28 @@ export const PLOTS = [
   { kind: 'house', x: 39, y: 29, lane: [[38, 30], [37, 30], [36, 30]] },  // door (39,30) → 순환로 (35,30)
   { kind: 'house', x: 34, y: 39, lane: [[33, 40], [32, 40], [32, 39], [32, 38], [32, 37], [32, 36]] } // door (34,40) → 순환로 (32,35)
 ];
+/* 야외 밭 — 중앙 광장 좌우 대로(서쪽 y=23..24 · 동쪽 y=23..24)에 바로 닿은 흙밭 구역.
+   타일 'd'(밭 흙) 위에 작물은 map.farm{idx:{crop,readyAt,growMs,planted,regrow}} 로 자란다. */
+export const FARM_PLOTS = [
+  { x0: 13, y0: 25, w: 4, h: 2 },    // 서쪽 밭 — 서쪽 대로·순환로(x=12) 바로 옆
+  { x0: 31, y0: 25, w: 4, h: 2 }     // 동쪽 밭 — 동쪽 대로 바로 옆
+];
+export function isFarmTile(x, y) {
+  return FARM_PLOTS.some(f => x >= f.x0 && x < f.x0 + f.w && y >= f.y0 && y < f.y0 + f.h);
+}
+/** 밭 둘레 1칸까지 포함한 정리 구역 (나무·바위·자재 노드를 두지 않는다) */
+export function isFarmArea(x, y) {
+  return FARM_PLOTS.some(f => x >= f.x0 - 1 && x <= f.x0 + f.w && y >= f.y0 - 1 && y <= f.y0 + f.h);
+}
+/** 야외 밭 기본 작물 패턴(이미 다 자란 상태로 배치) */
+export const FARM_BASE_CROPS = ['strawberry', 'basil', 'lavender', 'goldapple'];
+
 /* 마을 구역(평탄·깔끔하게 비워 두는 구역) — 이 안에는 랜덤 나무·바위를 뿌리지 않는다 */
 export const VILLAGE_ZONE = { x0: 10, y0: 10, x1: 37, y1: 37 };
 /* 집·상점·마을회관 둘레를 나무에서 비워 두는 반경 — 지붕과 문이 가려지지 않게 */
 export const HOUSE_CLEAR = 4;
 /* 지도 배치 판(집 위치·길)이 바뀌면 올린다 — 저장된 마을을 새 배치로 다시 만든다 */
-export const MAP_VERSION = 2;
+export const MAP_VERSION = 3;
 
 const inRect = (r, x, y) => x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1;
 
@@ -111,7 +127,7 @@ export function isRoadVerge(x, y) {
 /** 마을에서 장식·노드를 두지 않는 타일 (길·마을 구역·건물 터·광장) */
 export function isVillageGround(x, y) {
   return isVillageRoad(x, y) || isRoadVerge(x, y) || isYardTile(x, y) || isPlotTile(x, y)
-    || isVillageZone(x, y) || inRect(CENTER_CLEAR, x, y) || isLandmarkTile(x, y);
+    || isFarmArea(x, y) || isVillageZone(x, y) || inRect(CENTER_CLEAR, x, y) || isLandmarkTile(x, y);
 }
 
 export const PRESETS = {
@@ -143,7 +159,8 @@ export const OPS = {
   path: { name: '길', icon: '🛤️', coins: 60, mat: 'wood', matN: 15, tile: 'p', hint: '풀·모래 → 흙길 / 물 → 나무 다리' },
   flower: { name: '꽃밭', icon: '🌸', coins: 120, mat: 'seed', matN: 30, tile: 'f', hint: '풀밭 → 꽃밭' },
   water: { name: '연못', icon: '💧', coins: 150, mat: 'stone', matN: 40, tile: 'w', hint: '땅 → 물' },
-  land: { name: '매립', icon: '🪨', coins: 180, mat: 'stone', matN: 50, tile: 'g', hint: '물 → 땅' }
+  land: { name: '매립', icon: '🪨', coins: 180, mat: 'stone', matN: 50, tile: 'g', hint: '물 → 땅' },
+  farm: { name: '밭', icon: '🌾', coins: 80, mat: 'seed', matN: 20, tile: 'd', hint: '풀밭 → 밭 (씨앗을 심어요)' }
 };
 
 export const MAT_INFO = {
@@ -252,7 +269,7 @@ function fixWater(t, z, seed) {
   const min = Math.ceil(WATER_MIN * MAP_TILES);
   const max = Math.floor(WATER_MAX * MAP_TILES);
   const rnd = mulberry32((seed ^ 0x9e3779b9) >>> 0);
-  const blocked = (x, y) => isLandmark(x, y) || isCenterClear(x, y) || isVillageRoad(x, y) || isYardTile(x, y) || isPlotTile(x, y);
+  const blocked = (x, y) => isLandmark(x, y) || isCenterClear(x, y) || isVillageRoad(x, y) || isYardTile(x, y) || isPlotTile(x, y) || isFarmArea(x, y);
   let guard = 0;
   while (countWater(t) < min && guard++ < 12000) {
     const x = Math.floor(rnd() * MAP_N), y = Math.floor(rnd() * MAP_N);
@@ -394,6 +411,24 @@ function applyVillageLayout(t, z) {
     t[di] = t[di] === 'p' || t[di] === 'w' ? 'p' : 's'; z[di] = 0;
     // 집 앞마당에서 순환로까지 이어지는 동네 길
     for (const [lx, ly] of (p.lane || [])) if (inMap(lx, ly)) setRoad(lx, ly);
+  }
+  // 4-1) 야외 밭 터 — 둘레 물은 잔디로 펴고, 밭 타일은 흙밭('d')으로
+  for (const f of FARM_PLOTS) {
+    for (let y = f.y0 - 1; y <= f.y0 + f.h; y++) {
+      for (let x = f.x0 - 1; x <= f.x0 + f.w; x++) {
+        if (!inMap(x, y)) continue;
+        if (isVillageRoad(x, y)) continue;          // 길은 그대로 둔다 (밭 북쪽은 대로)
+        const i = idxOf(x, y);
+        if (t[i] === 'w') t[i] = 'g';
+        z[i] = 0;
+      }
+    }
+    for (let y = f.y0; y < f.y0 + f.h; y++) {
+      for (let x = f.x0; x < f.x0 + f.w; x++) {
+        t[idxOf(x, y)] = 'd';
+        z[idxOf(x, y)] = 0;
+      }
+    }
   }
   // 5) 온실 자리
   GH.forEach(([x, y]) => { t[idxOf(x, y)] = 'g'; z[idxOf(x, y)] = 0; });
@@ -575,6 +610,32 @@ export function genNodes(tiles, decs, seed, buildings = []) {
   return node;
 }
 
+/* 야외 밭에 이미 다 자란(바로 수확 가능한) 작물을 정갈하게 심어 둔다.
+   4×2 밭마다 6칸에 작물, 2칸은 빈 밭(플레이어가 씨앗을 심을 수 있음). */
+export function genFarm(tiles, seed) {
+  const farm = {};
+  const pattern = ['strawberry', 'basil', 'lavender', 'goldapple', 'strawberry', 'lavender', 'basil', 'goldapple'];
+  const empties = [
+    [[3, 1], [1, 1]],   // 서쪽 밭: 빈 칸 2개
+    [[0, 0], [3, 1]]    // 동쪽 밭: 빈 칸 2개
+  ];
+  FARM_PLOTS.forEach((f, fi) => {
+    let k = fi * 3;
+    for (let y = f.y0; y < f.y0 + f.h; y++) {
+      for (let x = f.x0; x < f.x0 + f.w; x++) {
+        const i = idxOf(x, y);
+        if (tiles[i] !== 'd') continue;
+        const lx = x - f.x0, ly = y - f.y0;
+        if ((empties[fi] || []).some(([ex, ey]) => ex === lx && ey === ly)) continue;
+        const crop = pattern[(k + lx + ly * 2 + (seed % 3)) % pattern.length];
+        k++;
+        farm[i] = { crop, at: 0, growMs: 0, readyAt: 0, planted: false, regrow: false };
+      }
+    }
+  });
+  return farm;
+}
+
 export function generateVillage(presetKey, seed) {
   const key = PRESETS[presetKey] ? presetKey : 'river';
   const { tiles, heights, quadrants } = genMap(key, seed);
@@ -582,7 +643,8 @@ export function generateVillage(presetKey, seed) {
   const decs = genDecs(tiles, heights, key, seed, buildings, quadrants);
   const nodes = genNodes(tiles, decs, seed, buildings);
   ensureStarterGatherables(tiles, decs, nodes, seed, buildings);
-  return { tiles, heights, decs, nodes, buildings, quadrants, v: MAP_VERSION };
+  const farm = genFarm(tiles, seed);
+  return { tiles, heights, decs, nodes, buildings, farm, quadrants, v: MAP_VERSION };
 }
 
 /** 시작 광장 근처(정원 코너)에 걸어갈 수 있는 나무 2그루·자재 노드 3개는 반드시 있도록 보장한다 */

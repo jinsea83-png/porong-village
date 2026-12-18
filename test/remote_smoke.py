@@ -110,10 +110,16 @@ async def main():
     check("랜덤 직업(칭호) 풀", isinstance(meta.get("jobs"), list) and len(meta["jobs"]) >= 8, str(meta.get("jobs")))
     check("온실 작물 4종 · 화분 6칸 · 출석 20일", len(meta.get("crops") or []) == 4 and meta.get("gardenPlots") == 6 and meta.get("attendDays") == 20,
           json.dumps({k: meta.get(k) for k in ("gardenPlots", "attendDays")}, ensure_ascii=False))
+    gh_meta = meta.get("greenhouse") or {}
+    check("온실 1번 메타: 희귀 품종 8종 · 최애 선물 레시피 4종 · 등급 3종",
+          len(gh_meta.get("breeds") or []) == 8 and len(gh_meta.get("craftRecipes") or []) == 4 and len(gh_meta.get("rarities") or []) == 3,
+          json.dumps({"breeds": len(gh_meta.get("breeds") or []), "craft": len(gh_meta.get("craftRecipes") or [])}))
+    check("공사 도구에 밭(farm) 추가 — 5종", "farm" in ops and (ops.get("farm") or {}).get("tile") == "d" and len(ops) == 5, str(list(ops)))
     npcs_meta = meta.get("npcs") or {}
     check("NPC 메타: 선물 6종 · 템플릿 14종 이상 · 파티 비용 · 호감도 범위", len(npcs_meta.get("giftItems") or []) == 6 and npcs_meta.get("templateCount", 0) >= 14
           and (npcs_meta.get("partyCost") or {}).get("coins") == 120 and npcs_meta.get("affinityMin") == -150 and npcs_meta.get("affinityMax") == 200,
           json.dumps({k: npcs_meta.get(k) for k in ("templateCount", "affinityMin", "affinityMax")}, ensure_ascii=False))
+    check("NPC 메타에 제작 선물 4종", len(npcs_meta.get("craftGiftItems") or []) == 4, str([g.get("id") for g in (npcs_meta.get("craftGiftItems") or [])]))
 
     # 강제 가로모드·스플래시·PWA manifest 서빙
     html = requests.get(BASE + "/", timeout=60).text
@@ -151,13 +157,17 @@ async def main():
                "/assets/char_slime.png", "/assets/char_mushroom.png", "/assets/char_fox.png",
                "/assets/npc_rabbit.png", "/assets/npc_cat.png", "/assets/npc_corgi.png", "/assets/npc_raccoon.png",
                "/assets/npc_deer.png", "/assets/npc_otter.png", "/assets/npc_swan.png", "/assets/npc_bear.png",
-               "/assets/npc_owl.png", "/assets/npc_frog.png", "/assets/npc_sheep.png", "/assets/npc_squirrel.png", "/assets/npc_hedgehog.png"]
+               "/assets/npc_owl.png", "/assets/npc_frog.png", "/assets/npc_sheep.png", "/assets/npc_squirrel.png", "/assets/npc_hedgehog.png",
+               "/assets/gh_dewberry.png", "/assets/gh_moonlav.png", "/assets/gh_sunsetbloom.png", "/assets/gh_starmint.png",
+               "/assets/gh_goldberry.png", "/assets/gh_glasslav.png", "/assets/gh_rubyberry.png", "/assets/gh_rainbowcrown.png",
+               "/assets/gh_gift_jam.png", "/assets/gh_gift_moontea.png", "/assets/gh_gift_tart.png", "/assets/gh_gift_wreath.png",
+               "/assets/crop_sprout.png", "/assets/crop_strawberry.png", "/assets/crop_basil.png", "/assets/crop_lavender.png", "/assets/crop_goldapple.png"]
     small = []
     for asset in sprites:
         rr = requests.get(BASE + asset, timeout=60)
         if rr.status_code != 200 or len(rr.content) < 8000:
             small.append((asset, rr.status_code, len(rr.content)))
-    check("3D 미니어처 스프라이트 33종 서빙(고해상도 PNG · 건물 10채·NPC 13종 포함)", not small, json.dumps(small))
+    check("3D 미니어처 스프라이트 50종 서빙(고해상도 PNG · 건물 10채·NPC 13종·희귀 8종·선물 4종·밭작물 5종)", not small, json.dumps(small))
 
     before = requests.get(f"{BASE}/api/room/{ROOM}", timeout=30).json()
     n_before = len(before.get("players", []))
@@ -343,6 +353,79 @@ async def main():
             await w1.send(json.dumps({"t": "tend", "plot": 0}))
             gt = await wait_for(w1, "garden", lambda m: (m.get("garden", {}).get("plots") or [{}])[0].get("waters") == 1, timeout=25)
             check("화분에 물 주기(원격)", gt["garden"]["plots"][0]["waters"] == 1)
+
+            # ---- 온실 1번: 희귀 교배(첫 교배 100%) → NPC 최애 선물 제작 (원격) ----
+            await w1.send(json.dumps({"t": "garden"}))
+            g0 = await wait_for(w1, "garden", lambda m: "breeds" in (m.get("garden") or {}), timeout=15)
+            check("입문 작물 지급 + 희귀 도감 8종 준비(원격)",
+                  g0["garden"]["crops"].get("basil", 0) >= 2 and g0["garden"]["crops"].get("strawberry", 0) >= 2
+                  and len(g0["garden"]["breeds"]) == 8 and len(g0["garden"]["recipes"]) == 4
+                  and g0["garden"].get("firstBreed") is True and g0["garden"]["progress"]["found"] == 0,
+                  json.dumps({"crops": {k: v for k, v in g0["garden"]["crops"].items() if v}, "breeds": len(g0["garden"]["breeds"])}, ensure_ascii=False))
+            await w1.send(json.dumps({"t": "breed", "a": "basil", "b": "strawberry"}))
+            # 서버 이벤트 순서: you → garden → breed-result → toast
+            byou = await wait_for(w1, "you", lambda m: (m.get("me", {}).get("garden", {}).get("crops") or {}).get("dewberry") == 1, timeout=20)
+            gb = await wait_for(w1, "garden", lambda m: "dewberry" in (m.get("garden", {}).get("discovered") or []), timeout=15)
+            br = await wait_for(w1, "breed-result", timeout=20)
+            check("첫 교배(바질+딸기 → 이슬딸기 100%) 성공 · 새 도감(원격)",
+                  br.get("success") is True and br.get("isNew") is True and br.get("chance") == 100 and (br.get("breed") or {}).get("key") == "dewberry",
+                  json.dumps({k: br.get(k) for k in ("success", "isNew", "chance")}, ensure_ascii=False))
+            check("교배 후 도감 1/8 · 보유 이슬딸기 1 · 첫 교배 보장 종료",
+                  gb["garden"]["progress"]["found"] == 1 and gb["garden"]["crops"].get("dewberry") == 1 and gb["garden"].get("firstBreed") is False,
+                  json.dumps(gb["garden"]["progress"]))
+            await w1.send(json.dumps({"t": "craft", "id": "dewberry_jam"}))
+            # 서버 이벤트 순서: you → garden → craft-result → toast
+            cy = await wait_for(w1, "you", lambda m: (m.get("me", {}).get("gifts") or {}).get("dewberry_jam") == 1, timeout=20)
+            cg = await wait_for(w1, "garden", lambda m: m.get("garden", {}).get("crops", {}).get("dewberry") == 0, timeout=15)
+            cr = await wait_for(w1, "craft-result", timeout=20)
+            check("희귀 작물로 NPC 최애 선물 제작(이슬딸기 잼) · 좋아하는 주민 안내(원격)",
+                  (cr.get("gift") or {}).get("id") == "dewberry_jam" and (cr.get("gift") or {}).get("name") == "이슬딸기 잼",
+                  json.dumps((cr.get("gift") or {}).get("lovers", []), ensure_ascii=False)[:160])
+            check("제작한 최애 선물이 보유 선물 목록에 추가(원격)", (cy["me"]["gifts"] or {}).get("dewberry_jam") == 1
+                  and cg["garden"]["recipes"] is not None,
+                  json.dumps(cy["me"]["gifts"], ensure_ascii=False)[:120])
+            await w1.send(json.dumps({"t": "craft", "id": "moontea"}))
+            cbad = await wait_for(w1, "toast", lambda m: m.get("kind") == "bad", timeout=10)
+            check("재료 없는 선물 제작은 거부(원격)", cbad.get("code") == "no-crop", json.dumps(cbad, ensure_ascii=False)[:120])
+
+            # ---- 야외 밭: 다 자란 작물 수확 → 다시 자람 · 빈 밭에 씨앗 심기 (원격) ----
+            await w1.send(json.dumps({"t": "sync"}))
+            vv = await wait_for(w1, "welcome", timeout=15)
+            farm_map = ((vv.get("welcome", {}).get("village", {}).get("map", {}) or {}).get("farm") or {})
+            tiles_r = (vv.get("welcome", {}).get("village", {}).get("map", {}) or {}).get("tiles")
+            ready_keys = [int(k) for k, v in farm_map.items() if v.get("readyAt", 0) == 0]
+            check("야외 밭 스냅샷: 밭 흙 16칸 · 다 자란 작물 12그루(원격)",
+                  len(farm_map) >= 12 and len(ready_keys) >= 1 and tiles_r is not None and sum(1 for t in tiles_r if t == "d") == 16,
+                  json.dumps({"farm": len(farm_map), "ready": len(ready_keys)}))
+            if ready_keys:
+                fi = ready_keys[0]; fx_, fy_ = fi % N, fi // N
+                f_crop = farm_map[str(fi)]["crop"]
+                crops_before = (cy["me"].get("garden", {}) or {}).get("crops", {}).get(f_crop, 0)
+                coins_before_f = cy["me"]["coins"]
+                await w1.send(json.dumps({"t": "move", "x": fx_ + 0.5, "y": fy_ + 0.5, "dir": "down", "moving": False}))
+                await asyncio.sleep(0.25)
+                await w1.send(json.dumps({"t": "farm_harvest", "idx": fi}))
+                ffx = await wait_for(w1, "fx", lambda m: m.get("kind") == "farm" and m.get("idx") == fi, timeout=15)
+                ffarm = await wait_for(w1, "farm", lambda m: (m.get("farm", {}).get(str(fi)) or {}).get("regrow") is True, timeout=15)
+                fyou = await wait_for(w1, "you", lambda m: m.get("me", {}).get("coins", 0) == coins_before_f + 15, timeout=15)
+                check("야외 밭 작물 수확(원격): 보유 작물 +1 · 코인 +15 · 꽃씨 +1 · 팝 fx",
+                      ffx.get("crop") == f_crop and fyou["me"]["garden"]["crops"].get(f_crop, 0) == crops_before + 1 and ffx.get("seed") == 1,
+                      json.dumps({"crop": f_crop, "coins": fyou["me"]["coins"]}, ensure_ascii=False))
+                check("수확한 밭은 다시 자라는 중(regrow · readyAt 미래 · 원격)",
+                      ffarm["farm"][str(fi)]["crop"] == f_crop and ffarm["farm"][str(fi)]["readyAt"] > 0,
+                      json.dumps(ffarm["farm"][str(fi)], ensure_ascii=False))
+            if tiles_r is not None:
+                empties = [i for i, t in enumerate(tiles_r) if t == "d" and str(i) not in farm_map]
+                check("빈 밭 타일 존재(원격)", len(empties) >= 1, str(empties[:4]))
+                if empties:
+                    ei = empties[0]; ex_, ey_ = ei % N, ei // N
+                    await w1.send(json.dumps({"t": "move", "x": ex_ + 0.5, "y": ey_ + 0.5, "dir": "down", "moving": False}))
+                    await asyncio.sleep(0.25)
+                    await w1.send(json.dumps({"t": "farm_plant", "idx": ei, "crop": "basil"}))
+                    fpm = await wait_for(w1, "farm", lambda m: (m.get("farm", {}).get(str(ei)) or {}).get("planted") is True, timeout=15)
+                    check("빈 밭에 씨앗 심기(원격 · planted · readyAt 미래)",
+                          fpm["farm"][str(ei)]["crop"] == "basil" and fpm["farm"][str(ei)]["readyAt"] > 0,
+                          json.dumps(fpm["farm"][str(ei)], ensure_ascii=False))
 
 
             # ---- 걸어가서만 수확: 시작 위치(22.5, 25.5)에서 먼 노드는 원격 거부 ----

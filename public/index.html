@@ -321,19 +321,48 @@
   </div>
 </div>
 
-<!-- ================= 모달: 온실 안 ================= -->
+<!-- ================= 모달: 온실 안 (화단 · 교배소 · 선물 제작 · 도감) ================= -->
 <div class="modal" id="mGreenhouse">
   <div class="modal-card wide gh-card">
-    <div class="mhead"><b><img class="ui-ic h" src="/assets/ui_greenhouse.png" alt=""> 온실 안</b><span class="sub">화단 6칸 · 씨앗을 심고 물을 주세요</span></div>
+    <div class="mhead"><b><img class="ui-ic h" src="/assets/ui_greenhouse.png" alt=""> 온실 안</b><span class="sub" id="ghSub">화단 키우기 · 희귀 교배 · 선물 제작 · 도감</span></div>
     <button class="x" data-close>✕</button>
     <div class="mbody">
-      <div id="ghPlots" class="gh-plots"></div>
-      <div id="ghSeedBar" class="gh-seedbar hidden"></div>
-      <div class="divider"></div>
-      <div class="muted" id="ghHint">빈 화분의 <b>🌱 심기</b>를 눌러 씨앗을 고르세요. 다 자라면 <b>🌾 수확</b>으로 코인·자재를 받아요.</div>
+      <div class="gh-flow" id="ghFlow" aria-label="온실 이용 순서">
+        <button type="button" class="ghf-step on" data-ghtab="beds">① 화단 키우기</button>
+        <span class="ghf-arrow" aria-hidden="true">→</span>
+        <button type="button" class="ghf-step" data-ghtab="breed">② 두 작물 교배</button>
+        <span class="ghf-arrow" aria-hidden="true">→</span>
+        <button type="button" class="ghf-step" data-ghtab="craft">③ NPC 최애 선물 만들기</button>
+      </div>
+      <div class="tabs gh-tabs" id="ghTabs" role="tablist">
+        <button type="button" class="tab on" data-ghtab="beds" role="tab">🌱 화단</button>
+        <button type="button" class="tab" data-ghtab="breed" role="tab">🧬 교배소</button>
+        <button type="button" class="tab" data-ghtab="craft" role="tab">🎁 선물 제작 · 도감</button>
+      </div>
+      <div class="gh-pane" id="ghPaneBeds">
+        <div id="ghPlots" class="gh-plots"></div>
+        <div id="ghSeedPick" class="gh-seedpick hidden"></div>
+      </div>
+      <div class="gh-pane hidden" id="ghPaneBreed"></div>
+      <div class="gh-pane hidden" id="ghPaneCraft"></div>
     </div>
     <div class="mfoot">
       <span class="muted left" id="ghFoot">💧 물 주기: 남은 성장 시간 25% 단축 (화분당 2회)</span>
+      <button class="btn ghost" data-close>닫기</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 모달: 밭에 씨앗 심기 (야외 밭) ================= -->
+<div class="modal" id="mFarmPick">
+  <div class="modal-card farm-pick-card">
+    <div class="mhead"><b>🌾 밭에 씨앗 심기</b><span class="sub" id="farmPickSub">심을 씨앗을 골라 주세요</span></div>
+    <button class="x" data-close>✕</button>
+    <div class="mbody">
+      <div id="farmPickGrid" class="farm-pick-grid"></div>
+    </div>
+    <div class="mfoot">
+      <span class="muted left">수확한 밭 작물은 🧬 온실 교배소에서 희귀 품종으로!</span>
       <button class="btn ghost" data-close>닫기</button>
     </div>
   </div>

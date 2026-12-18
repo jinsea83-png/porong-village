@@ -9,11 +9,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { WebSocket } from 'ws';
 import {
-  terraform, gather, harvestTree, harvest, BLOCKED_BY_WATER,
+  terraform, undo, gather, harvestTree, harvest, BLOCKED_BY_WATER,
   checkIn, missionsView, claimMission, attendReward, plantCrop, tendCrop, harvestCrop,
+  breedCrops, craftGift, farmPlant, farmHarvest, giftNpc,
   gardenView, kstDate, kstWeekKey, JOB_POOL, CROPS, GARDEN_PLOTS, ATTEND_DAYS
 } from '../src/world.js';
-import { generateVillage, blockProtected, BLOCK, MAP_N, blockCount, MAP_TILES, PLAZA, GH, isVillageRoad, isYardTile, PRESET_ORDER, countWater } from '../src/terrain.js';
+import { generateVillage, blockProtected, blockTiles, BLOCK, MAP_N, blockCount, MAP_TILES, PLAZA, GH, isVillageRoad, isYardTile, isFarmTile, FARM_PLOTS, PRESET_ORDER, countWater } from '../src/terrain.js';
+import { ensureNpcState } from '../src/npc.js';
 
 const PORT = 4311;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -163,6 +165,13 @@ const run = async () => {
     check('랜덤 직업(칭호) 풀 제공', Array.isArray(meta.jobs) && meta.jobs.length >= 8, JSON.stringify(meta.jobs));
     check('온실 작물 4종 정보 제공', Array.isArray(meta.crops) && meta.crops.length === 4 && meta.gardenPlots === 6,
       JSON.stringify(meta.crops?.map(c => c.name)));
+    check('온실 1번 메타: 희귀 품종 8종 · 최애 선물 레시피 4종 · 등급 3종',
+      meta.greenhouse?.breeds?.length === 8 && meta.greenhouse?.craftRecipes?.length === 4 && meta.greenhouse?.rarities?.length === 3
+      && meta.greenhouse.breeds.every(b => b.name && b.sprite?.startsWith('gh_') && b.recipe?.length === 2 && b.chance >= 50)
+      && meta.greenhouse.craftRecipes.every(c => c.name && c.sprite?.startsWith('gh_') && c.recipe?.length >= 1),
+      JSON.stringify({ b: meta.greenhouse?.breeds?.length, c: meta.greenhouse?.craftRecipes?.length }));
+    check('공사 도구에 "밭" 추가(5종)', !!meta.ops?.farm && meta.ops.farm.tile === 'd' && meta.ops.farm.coins === 80 && Object.keys(meta.ops).length === 5,
+      JSON.stringify(Object.keys(meta.ops || {})));
     check('NPC 메타: 선물 6종 · 템플릿 14종 이상 · 파티 비용', Array.isArray(meta.npcs?.giftItems) && meta.npcs.giftItems.length === 6 && meta.npcs.templateCount >= 14 && meta.npcs.partyCost?.coins === 120,
       JSON.stringify({ g: meta.npcs?.giftItems?.length, t: meta.npcs?.templateCount, c: meta.npcs?.partyCost }));
     check('NPC 호감도 범위 -150~+200 · 친구 +50 · 이사 -100', meta.npcs?.affinityMin === -150 && meta.npcs?.affinityMax === 200 && meta.npcs?.friendAt === 50 && meta.npcs?.moveOutAt === -100);
@@ -286,6 +295,30 @@ const run = async () => {
       check('길·앞마당에 장식(나무·바위)이 막고 있지 않음', (w0.village.map.decs || []).every(d => !isVillageRoad(d.x, d.y) && !isYardTile(d.x, d.y)),
         (w0.village.map.decs || []).filter(d => isVillageRoad(d.x, d.y) || isYardTile(d.x, d.y)).slice(0, 5).map(d => `${d.x},${d.y}`).join(' '));
 
+      // ---- 야외 밭: 밭 흙 타일 16칸 + 이미 다 자란 작물 12그루 + 도로·걸어서 100% 도달 ----
+      {
+        const dTiles = [];
+        for (let y = 0; y < MAP_N; y++) for (let x = 0; x < MAP_N; x++) if (tiles[y * MAP_N + x] === 'd') dTiles.push([x, y]);
+        const farmEntries = Object.entries(w0.village.map.farm || {});
+        check('야외 밭 흙 타일 16칸(4×2 × 2곳) · 밭 둘레에 나무·노드 없음',
+          dTiles.length === 16 && dTiles.every(([x, y]) => isFarmTile(x, y))
+          && !(w0.village.map.decs || []).some(d => isFarmTile(d.x, d.y) || FARM_PLOTS.some(f => d.x >= f.x0 - 1 && d.x <= f.x0 + f.w && d.y >= f.y0 - 1 && d.y <= f.y0 + f.h))
+          && !Object.keys(w0.village.map.nodes || {}).some(k => isFarmTile(Number(k) % MAP_N, Math.floor(Number(k) / MAP_N))),
+          JSON.stringify({ d: dTiles.length }));
+        check('야외 밭에 이미 다 자란 작물 12그루(4칸은 빈 밭)', farmEntries.length === 12 && farmEntries.every(([k, f]) => f.crop && f.readyAt === 0 && isFarmTile(Number(k) % MAP_N, Math.floor(Number(k) / MAP_N))),
+          JSON.stringify(farmEntries.map(([, f]) => f.crop)));
+        check('모든 밭 타일이 시작 광장에서 걸어서 닿고 밭마다 대로와 바로 맞닿음',
+          dTiles.every(([x, y]) => seen.has(y * MAP_N + x))
+          && FARM_PLOTS.every(f => {
+            let adj = 0;
+            for (let y = f.y0; y < f.y0 + f.h; y++) for (let x = f.x0; x < f.x0 + f.w; x++) {
+              if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => tiles[(y + dy) * MAP_N + (x + dx)] === 's' && isVillageRoad(x + dx, y + dy))) adj++;
+            }
+            return adj >= 3;   // 밭 한 곳(4칸 폭)이 대로에 통째로 맞닿는다
+          }),
+          dTiles.filter(([x, y]) => !seen.has(y * MAP_N + x)).slice(0, 5).join(' '));
+      }
+
       // 여러 프리셋 × 시드 스윕: 건물 문·길·노드 100% 도달 · 물 20~60%
       const sweepBad = [];
       for (const preset of PRESET_ORDER) for (const sd of [11, 222, 3333, 44444, 555555, 987654]) {
@@ -314,9 +347,11 @@ const run = async () => {
         const hs = v.buildings.filter(b => b.kind === 'house');
         let hsMin = 1e9;
         for (let i = 0; i < hs.length; i++) for (let j = i + 1; j < hs.length; j++) hsMin = Math.min(hsMin, Math.hypot(hs[i].x - hs[j].x, hs[i].y - hs[j].y));
-        if (!doorsOk || !nodesOk || !roadsOk || w < 0.2 || w > 0.6 || hs.length !== 8 || hsMin < 10) sweepBad.push(`${preset}/${sd}`);
+        const farmOk = Object.keys(v.farm).length === 12 && Object.keys(v.farm).every(k => reach.has(Number(k)) && v.farm[k].readyAt === 0)
+          && v.tiles.filter(t => t === 'd').length === 16;
+        if (!doorsOk || !nodesOk || !roadsOk || w < 0.2 || w > 0.6 || hs.length !== 8 || hsMin < 10 || !farmOk) sweepBad.push(`${preset}/${sd}`);
       }
-      check('프리셋 5종 × 시드 6종: 건물 문·길·노드 100% 도달 · 물 20~60%', sweepBad.length === 0, sweepBad.join(','));
+      check('프리셋 5종 × 시드 6종: 건물 문·길·노드 100% 도달 · 물 20~60% · 밭 작물 12그루', sweepBad.length === 0, sweepBad.join(','));
     }
 
     // ---- 주민 NPC 8명 (집 8채에 입주) ----
@@ -870,6 +905,10 @@ const run = async () => {
     a.send({ t: 'tend', plot: 0 });
     const tendG = await a.waitFor('garden', 4000, m => m.garden.plots[0].waters === 1, mTend).catch(() => null);
     check('화분에 물 주기(성장 시간 단축)', !!tendG, 'tend');
+    const mTend2 = a.mark();
+    a.send({ t: 'tend', plot: 0 });
+    const tendG2 = await a.waitFor('garden', 4000, m => m.garden.plots[0].waters === 2, mTend2).catch(() => null);
+    check('물 주기 2회 → 수확 2배 보너스 표시', !!tendG2 && tendG2.garden.plots[0].bonusYield === true, JSON.stringify(tendG2?.garden.plots[0]));
 
     const mDupPlant = a.mark();
     a.send({ t: 'plant', plot: 0, crop: 'lavender' });
@@ -882,15 +921,168 @@ const run = async () => {
     const mCrop = a.mark();
     a.send({ t: 'crop', plot: 0 });
     const cropToast = await a.waitFor('toast', 4000, m => /수확/.test(m.text || ''), mCrop).catch(() => null);
-    check('다 자란 바질 수확(코인·자재 보상)', !!cropToast && /바질/.test(cropToast.text || ''), cropToast?.text);
+    check('다 자란 바질 수확(코인·자재 보상 · 물 2회 → ×2)', !!cropToast && /바질/.test(cropToast.text || '') && /×2/.test(cropToast.text || ''), cropToast?.text);
     const mCropPlot = a.mark(); a.send({ t: 'garden' });
     const gardenAfterCrop = await a.waitFor('garden', 3000, m => m.garden.plots[0].crop === null, mCropPlot).catch(() => null);
     check('수확한 화분은 다시 비어 있음', !!gardenAfterCrop);
+    check('수확한 작물이 보유 작물에 쌓임 (입문 2 + 물 2회 보너스 2 = 4)', !!gardenAfterCrop && gardenAfterCrop.garden.crops.basil === 4, JSON.stringify(gardenAfterCrop?.garden.crops));
 
     const mEmptyCrop = a.mark();
     a.send({ t: 'crop', plot: 0 });
     const emptyCrop = await a.waitFor('toast', 3000, m => m.kind === 'bad', mEmptyCrop);
     check('빈 화분 수확 거부 안내', /작물이 없어요/.test(emptyCrop.text || ''), emptyCrop.text);
+
+    // ---- 희귀 교배 연구소 · NPC 최애 선물 제작 (WS) ----
+    {
+      const mG0 = a.mark(); a.send({ t: 'garden' });
+      const g0 = await a.waitFor('garden', 3000, null, mG0);
+      const crops0 = g0.garden.crops;
+      check('입문 작물 지급(바질 4·딸기 2·라벤더 1) + 희귀 8종·제작 4종 안내',
+        crops0.basil === 4 && crops0.strawberry === 2 && crops0.lavender === 1 && crops0.goldapple === 0
+        && g0.garden.breeds.length === 8 && g0.garden.recipes.length === 4 && g0.garden.progress.total === 8 && g0.garden.firstBreed === true,
+        JSON.stringify({ crops: crops0, breeds: g0.garden.breeds?.length, first: g0.garden.firstBreed }));
+      check('미발견 도감 0/8 · 모든 희귀 품종에 힌트·확률·스프라이트',
+        g0.garden.progress.found === 0 && g0.garden.breeds.every(b => !b.discovered && b.hint && b.chance >= 50 && b.sprite.startsWith('gh_') && b.recipe.length === 2),
+        JSON.stringify(g0.garden.breeds.map(b => [b.key, b.discovered, b.chance])));
+      const jam0 = g0.garden.recipes.find(r => r.id === 'dewberry_jam');
+      check('선물 레시피 카드: 재료 필요량·좋아하는 주민·무지개 화환은 모든 주민 최애',
+        g0.garden.recipes.every(r => r.ingredients.length >= 1 && r.name && r.sprite.startsWith('gh_'))
+        && g0.garden.recipes.find(r => r.id === 'rainbow_wreath').universal === true
+        && jam0.ingredients.map(i => i.key).join(',') === 'dewberry,strawberry' && jam0.canCraft === false,
+        JSON.stringify(g0.garden.recipes.map(r => [r.id, r.lovers.length, r.universal, r.canCraft])));
+
+      const mBreed = a.mark();
+      a.send({ t: 'breed', a: 'basil', b: 'strawberry' });
+      const breedRes = await a.waitFor('breed-result', 5000, null, mBreed).catch(() => null);
+      const breedGarden = await a.waitFor('garden', 4000, m => (m.garden.discovered || []).includes('dewberry'), mBreed).catch(() => null);
+      check('첫 교배(바질+딸기) → 이슬딸기 100% 성공 · 새 도감 등록',
+        !!breedRes && breedRes.success === true && breedRes.isNew === true && breedRes.chance === 100 && breedRes.breed.key === 'dewberry' && breedRes.breed.rarity === 'R' && !!breedRes.breed.sprite,
+        JSON.stringify(breedRes && { success: breedRes.success, isNew: breedRes.isNew, chance: breedRes.chance, key: breedRes.breed?.key }));
+      check('교배 재료 소모 + 보유 이슬딸기 +1 + 도감 1/8',
+        !!breedGarden && breedGarden.garden.crops.basil === crops0.basil - 1 && breedGarden.garden.crops.strawberry === crops0.strawberry - 1 && breedGarden.garden.crops.dewberry === 1 && breedGarden.garden.progress.found === 1,
+        JSON.stringify(breedGarden && { crops: breedGarden.garden.crops, prog: breedGarden.garden.progress }));
+      check('교배 후 첫 교배 보장 종료(firstBreed=false) · 도감 발견 표시',
+        !!breedGarden && breedGarden.garden.firstBreed === false && breedGarden.garden.breeds.find(b => b.key === 'dewberry').discovered === true);
+
+      const mNoRec = a.mark();
+      a.send({ t: 'breed', a: 'dewberry', b: 'lavender' });
+      const noRec = await a.waitFor('toast', 3000, m => m.kind === 'bad', mNoRec).catch(() => null);
+      check('레시피 없는 조합은 안내(toast)', !!noRec && noRec.code === 'no-recipe' && /새로운 품종이 나오지 않/.test(noRec.text || ''), JSON.stringify(noRec));
+
+      const mNoCrop = a.mark();
+      a.send({ t: 'breed', a: 'goldapple', b: 'basil' });
+      const noCrop = await a.waitFor('toast', 3000, m => m.kind === 'bad', mNoCrop).catch(() => null);
+      check('작물이 없으면 교배 거부(안내)', !!noCrop && noCrop.code === 'no-crop' && /부족해요/.test(noCrop.text || ''), JSON.stringify(noCrop));
+
+      const mCraft = a.mark();
+      a.send({ t: 'craft', id: 'dewberry_jam' });
+      const craftRes = await a.waitFor('craft-result', 5000, null, mCraft).catch(() => null);
+      const craftYou = await a.waitFor('you', 4000, m => (m.me.gifts?.dewberry_jam || 0) === 1, mCraft).catch(() => null);
+      const craftGarden = await a.waitFor('garden', 3000, m => m.garden.crops.dewberry === 0, mCraft).catch(() => null);
+      check('희귀 작물로 NPC 최애 선물 제작(이슬딸기 잼)',
+        !!craftRes && craftRes.gift.id === 'dewberry_jam' && craftRes.gift.name === '이슬딸기 잼' && !!craftYou && craftYou.me.gifts.dewberry_jam === 1,
+        JSON.stringify(craftRes && craftRes.gift));
+      check('제작 후 재료 소모 · 보유 선물 +1 · 다시 만들기 불가',
+        !!craftGarden && craftGarden.garden.crops.strawberry === crops0.strawberry - 2
+        && craftGarden.garden.recipes.find(r => r.id === 'dewberry_jam').owned === 1
+        && craftGarden.garden.recipes.find(r => r.id === 'dewberry_jam').canCraft === false,
+        JSON.stringify(craftGarden && craftGarden.garden.crops));
+      check('선물 카드에 좋아하는 주민 표시', !!craftRes && Array.isArray(craftRes.gift.lovers) && craftRes.gift.lovers.every(l => l.name && l.role),
+        JSON.stringify(craftRes && craftRes.gift.lovers));
+
+      const mCraftBad = a.mark();
+      a.send({ t: 'craft', id: 'moontea' });
+      const craftBad = await a.waitFor('toast', 3000, m => m.kind === 'bad', mCraftBad).catch(() => null);
+      check('재료가 없으면 선물 제작 거부', !!craftBad && craftBad.code === 'no-crop', JSON.stringify(craftBad));
+
+      const dewLovers = craftRes?.gift?.lovers || [];
+      if (dewLovers.length) {
+        const npcId = dewLovers[0].npcId;
+        const npc = w0.village.npcs.find(n => n.id === npcId);
+        a.send({ t: 'move', x: npc.x + 0.5, y: npc.y + 0.5, dir: 'down', moving: false });
+        await sleep(200);
+        const mGiftCraft = a.mark();
+        a.send({ t: 'npc_gift', npcId, item: 'dewberry_jam' });
+        const giftRes = await a.waitFor('npc-gift', 4000, null, mGiftCraft).catch(() => null);
+        check('제작한 최애 선물 선물 → 호감도 +18~25 (최애!)',
+          !!giftRes && giftRes.favorite === true && giftRes.delta >= 18 && giftRes.delta <= 25 && giftRes.item?.id === 'dewberry_jam',
+          JSON.stringify(giftRes && { fav: giftRes.favorite, delta: giftRes.delta, item: giftRes.item }));
+      } else {
+        check('제작한 최애 선물 선물 → 호감도 +18~25 (최애!)', true, '(이 마을에 이슬딸기 잼을 좋아하는 주민이 없음 — 단위 테스트로 검증)');
+      }
+      a.send({ t: 'move', x: 22.5, y: 25.5, dir: 'down', moving: false });
+      await sleep(200);
+    }
+
+    // ---- 야외 밭 수확 · 다시 자람 · 빈 밭 심기 (WS) ----
+    {
+      const mF0 = a.mark(); a.send({ t: 'sync' });
+      const wF0 = await a.waitFor('welcome', 4000, null, mF0);
+      const farm0 = wF0.welcome.village.map.farm || {};
+      const readyKey = Object.keys(farm0).find(k => farm0[k].readyAt === 0);
+      check('야외 밭 스냅샷: 다 자란 작물 존재', !!readyKey, JSON.stringify(Object.keys(farm0).slice(0, 4)));
+      if (readyKey) {
+        const idx = Number(readyKey), fx = idx % MAP_N, fy = Math.floor(idx / MAP_N);
+        const cropKey = farm0[readyKey].crop;
+        const before = wF0.welcome.me.garden.crops[cropKey] || 0;
+        const coinsBeforeFarm = wF0.welcome.me.coins, seedBeforeFarm = wF0.welcome.me.mats.seed;
+        a.send({ t: 'move', x: fx + 0.5, y: fy + 0.5, dir: 'down', moving: false });
+        await sleep(200);
+        const mFarm = a.mark();
+        a.send({ t: 'farm_harvest', idx });
+        const farmFx = await a.waitFor('fx', 4000, m => m.kind === 'farm' && m.idx === idx, mFarm).catch(() => null);
+        const farmMsg = await a.waitFor('farm', 4000, null, mFarm).catch(() => null);
+        const farmYou = await a.waitFor('you', 4000, null, mFarm).catch(() => null);
+        check('밭 작물 탭 → 걸어가서 수확(보유 작물 +1 · 코인 +15 · 꽃씨 +1) + 팝 fx',
+          !!farmFx && farmFx.crop === cropKey && !!farmYou && (farmYou.me.garden.crops[cropKey] || 0) === before + 1
+          && farmYou.me.coins === coinsBeforeFarm + 15 && farmYou.me.mats.seed === seedBeforeFarm + 1,
+          JSON.stringify(farmFx && { crop: farmFx.crop, coins: farmFx.coins, seed: farmFx.seed }));
+        check('수확한 밭은 다시 자라는 중(regrow · readyAt 미래)',
+          !!farmMsg && farmMsg.farm[idx].regrow === true && farmMsg.farm[idx].readyAt > Date.now() && farmMsg.farm[idx].crop === cropKey,
+          JSON.stringify(farmMsg && farmMsg.farm[idx]));
+        const mGrow = a.mark();
+        a.send({ t: 'farm_harvest', idx });
+        const growToast = await a.waitFor('toast', 3000, m => m.kind === 'bad', mGrow).catch(() => null);
+        check('자라는 중에는 밭 수확 거부(growing)', !!growToast && growToast.code === 'growing' && /자라는 중/.test(growToast.text || ''), JSON.stringify(growToast));
+        await sleep(1700); // CROP_GROW_SCALE=0.02 → 다시 자람 1.2초
+        const mFarm2 = a.mark();
+        a.send({ t: 'farm_harvest', idx });
+        const farmFx2 = await a.waitFor('fx', 4000, m => m.kind === 'farm' && m.idx === idx, mFarm2).catch(() => null);
+        check('다시 자란 밭 작물 재수확 성공', !!farmFx2 && farmFx2.crop === cropKey, JSON.stringify(farmFx2 && { crop: farmFx2.crop }));
+      }
+      // 빈 밭에 씨앗 심기
+      const tilesF = wF0.welcome.village.map.tiles;
+      let emptyIdx = -1;
+      for (let i = 0; i < tilesF.length && emptyIdx < 0; i++) if (tilesF[i] === 'd' && !(i in farm0)) emptyIdx = i;
+      check('빈 밭 타일(플레이어가 씨앗 심기 가능) 존재', emptyIdx >= 0, String(emptyIdx));
+      if (emptyIdx >= 0) {
+        const ex = emptyIdx % MAP_N, ey = Math.floor(emptyIdx / MAP_N);
+        a.send({ t: 'move', x: ex + 0.5, y: ey + 0.5, dir: 'down', moving: false });
+        await sleep(200);
+        const mFP = a.mark();
+        a.send({ t: 'farm_plant', idx: emptyIdx, crop: 'basil' });
+        const fpFarm = await a.waitFor('farm', 4000, m => m.farm[emptyIdx]?.planted === true, mFP).catch(() => null);
+        check('빈 밭에 씨앗 심기(바질 · planted)', !!fpFarm && fpFarm.farm[emptyIdx].crop === 'basil' && fpFarm.farm[emptyIdx].readyAt > Date.now(), JSON.stringify(fpFarm && fpFarm.farm[emptyIdx]));
+        const mFP2 = a.mark();
+        a.send({ t: 'farm_plant', idx: emptyIdx, crop: 'lavender' });
+        const fpDup = await a.waitFor('toast', 3000, m => m.kind === 'bad', mFP2).catch(() => null);
+        check('이미 작물이 있는 밭은 심기 거부', !!fpDup && /이미 작물/.test(fpDup.text || ''), JSON.stringify(fpDup));
+        await sleep(1600);
+        const mFP3 = a.mark();
+        a.send({ t: 'farm_harvest', idx: emptyIdx });
+        const fpHarvest = await a.waitFor('fx', 4000, m => m.kind === 'farm' && m.idx === emptyIdx, mFP3).catch(() => null);
+        check('밭에 심은 씨앗이 자라서 수확 가능', !!fpHarvest && fpHarvest.crop === 'basil', JSON.stringify(fpHarvest && { crop: fpHarvest.crop }));
+      }
+      // 밭에서 멀리서는 수확 불가
+      a.send({ t: 'move', x: 2.5, y: 2.5, dir: 'down', moving: false });
+      await sleep(200);
+      const mFar = a.mark();
+      a.send({ t: 'farm_harvest', idx: 13 + 25 * MAP_N });
+      const farFarm = await a.waitFor('toast', 3000, m => m.kind === 'bad', mFar).catch(() => null);
+      check('밭에서 멀리서는 수확 거부(too-far/blocked)', !!farFarm && ['too-far', 'blocked'].includes(farFarm.code), JSON.stringify(farFarm));
+      a.send({ t: 'move', x: 22.5, y: 25.5, dir: 'down', moving: false });
+      await sleep(200);
+    }
 
     // ---- 데일리/위클리 미션 진행·보상 ----
     const mSyncM = a.mark(); a.send({ t: 'sync' });
@@ -999,6 +1191,111 @@ const run = async () => {
       const tooFarPlant = plantCrop(p5, room5, 2, 'basil', { x: 2.5, y: 2.5 });
       check('온실에서 멀리서는 심기 불가', !tooFarPlant.ok, JSON.stringify(tooFarPlant.error || ''));
       check('화분 수는 6칸', gardenView(p5).plots.length === GARDEN_PLOTS && GARDEN_PLOTS === 6);
+
+      // 희귀 교배 단위 검증 (확률 주입: 0 = 항상 성공, 99 = 항상 실패)
+      const pB = mkP();
+      pB.map = generateVillage('river', 42); pB.seed = 42;
+      pB.garden = { plots: new Array(6).fill(null), crops: { basil: 3, strawberry: 3, lavender: 1, goldapple: 1 }, discovered: [], breedCount: 1 };
+      const roomB = { code: 'BREED', players: { [pB.id]: pB }, chats: [], respawns: [] };
+      const breedFail = breedCrops(pB, roomB, 'basil', 'strawberry', { x: 22.5, y: 25.5 }, () => 99);
+      check('교배 실패 시 재료 A 소모 · 재료 B 1개 반환 (보정)', breedFail.ok === true && breedFail.success === false && pB.garden.crops.basil === 2 && pB.garden.crops.strawberry === 3 && pB.garden.crops.dewberry === undefined,
+        JSON.stringify({ ok: breedFail.ok, crops: pB.garden.crops }));
+      const breedOk = breedCrops(pB, roomB, 'lavender', 'basil', { x: 22.5, y: 25.5 }, () => 0);
+      check('교배 성공 → 달빛 라벤더 획득 + 도감 등록 + isNew', breedOk.ok === true && breedOk.success === true && breedOk.isNew === true && pB.garden.crops.moonlav === 1 && pB.garden.discovered.includes('moonlav') && pB.garden.crops.lavender === 0 && pB.garden.crops.basil === 1,
+        JSON.stringify({ ok: breedOk.ok, crops: pB.garden.crops, disc: pB.garden.discovered }));
+      pB.garden.crops.lavender = 1;
+      const breedAgain = breedCrops(pB, roomB, 'basil', 'lavender', { x: 22.5, y: 25.5 }, () => 0);
+      check('이미 발견한 품종 재교배 → isNew=false · 보유만 증가',
+        breedAgain.ok === true && breedAgain.success === true && breedAgain.isNew === false && pB.garden.crops.moonlav === 2 && pB.garden.discovered.filter(k => k === 'moonlav').length === 1,
+        JSON.stringify(breedAgain.error || { isNew: breedAgain.isNew, crops: pB.garden.crops }));
+      const breedNoRecipe = breedCrops(pB, roomB, 'goldapple', 'moonlav', { x: 22.5, y: 25.5 }, () => 0);
+      check('레시피 없는 조합은 no-recipe', !breedNoRecipe.ok && breedNoRecipe.code === 'no-recipe', JSON.stringify(breedNoRecipe.error));
+      const breedFar = breedCrops(pB, roomB, 'basil', 'strawberry', { x: 2.5, y: 2.5 }, () => 0);
+      check('온실에서 멀리서는 교배 불가', !breedFar.ok && ['too-far', 'blocked'].includes(breedFar.code), JSON.stringify(breedFar.error));
+      const breedSame = breedCrops(pB, roomB, 'strawberry', 'strawberry', { x: 22.5, y: 25.5 }, () => 0);
+      check('같은 작물 2개(딸기×2) → 루비 베리 (재료 2개 소모)', breedSame.ok === true && breedSame.breed.key === 'rubyberry' && pB.garden.crops.strawberry === 1 && pB.garden.crops.rubyberry === 1, JSON.stringify(breedSame.error || pB.garden.crops));
+
+      // 선물 제작 · 최애 주민에게 선물 (+18~25) 단위 검증
+      pB.garden.crops.dewberry = 1; pB.garden.crops.strawberry = 1; pB.garden.crops.moonlav = 1; pB.garden.crops.starmint = 1;
+      ensureNpcState(pB);
+      pB.npcs[0].templateId = 'rabbit';
+      const craftBadUnit = craftGift(pB, roomB, 'goldberry_tart', { x: 22.5, y: 25.5 });
+      check('재료 부족 시 선물 제작 거부', !craftBadUnit.ok && craftBadUnit.code === 'no-crop', JSON.stringify(craftBadUnit.error));
+      const craftOk = craftGift(pB, roomB, 'dewberry_jam', { x: 22.5, y: 25.5 });
+      check('선물 제작 성공 → 보유 선물 +1 · 재료 소모 · 좋아하는 주민(토토 할머니) 표시',
+        craftOk.ok === true && pB.gifts.dewberry_jam === 1 && pB.garden.crops.dewberry === 0 && pB.garden.crops.strawberry === 0
+        && gardenView(pB).recipes.find(r => r.id === 'dewberry_jam').lovers.some(l => l.name === '토토 할머니'),
+        JSON.stringify({ ok: craftOk.ok, gifts: pB.gifts, lovers: gardenView(pB).recipes[0].lovers }));
+      const giftCrafted = giftNpc(pB, roomB, pB.npcs[0].id, 'dewberry_jam', { x: pB.npcs[0].x + 0.5, y: pB.npcs[0].y + 0.5 });
+      check('제작 선물을 최애 주민에게 → 호감도 +18~25 · 선물 소모',
+        giftCrafted.ok === true && giftCrafted.favorite === true && giftCrafted.delta >= 18 && giftCrafted.delta <= 25 && !pB.gifts.dewberry_jam,
+        JSON.stringify(giftCrafted.favorite !== undefined ? { fav: giftCrafted.favorite, delta: giftCrafted.delta } : giftCrafted.error));
+      const giftNormalUnit = (() => { pB.gifts.carrot_cake = 0; const r = giftNpc(pB, roomB, pB.npcs[0].id, 'moontea', { x: pB.npcs[0].x + 0.5, y: pB.npcs[0].y + 0.5 }); return r; })();
+      check('없는 제작 선물은 안내(온실 선물 제작 안내)', !giftNormalUnit.ok && giftNormalUnit.code === 'no-item' && /온실/.test(giftNormalUnit.error || ''), JSON.stringify(giftNormalUnit.error));
+
+      // 야외 밭 단위 검증
+      const pF = mkP();
+      pF.map = generateVillage('river', 42); pF.seed = 42;
+      pF.coins = 500; pF.mats = { wood: 50, seed: 50, stone: 50 };
+      pF.garden = undefined;
+      const roomF = { code: 'FARM', players: { [pF.id]: pF }, chats: [], respawns: [] };
+      const farmKeys = Object.keys(pF.map.farm);
+      check('야외 밭: 밭 흙 16칸 중 12칸에 이미 다 자란 작물 · 빈 밭 4칸',
+        farmKeys.length === 12 && farmKeys.every(k => pF.map.farm[k].readyAt === 0 && isFarmTile(Number(k) % MAP_N, Math.floor(Number(k) / MAP_N)))
+        && pF.map.tiles.filter(t => t === 'd').length === 16,
+        JSON.stringify({ n: farmKeys.length, d: pF.map.tiles.filter(t => t === 'd').length }));
+      const rIdx = Number(farmKeys[0]), rx = rIdx % MAP_N, ry = Math.floor(rIdx / MAP_N);
+      const rCrop = pF.map.farm[rIdx].crop;
+      const rBefore = gardenView(pF).crops[rCrop] || 0;
+      const fh1 = farmHarvest(pF, roomF, rIdx, { x: rx + 0.5, y: ry + 0.5 });
+      check('밭 작물 수확 → 보유 작물 +1 · 코인 +15 · 꽃씨 +1 · 다시 자람 예약',
+        fh1.ok === true && (gardenView(pF).crops[rCrop] || 0) === rBefore + 1 && pF.coins === 515 && pF.mats.seed === 51
+        && pF.map.farm[rIdx].regrow === true && pF.map.farm[rIdx].readyAt > Date.now(),
+        JSON.stringify(fh1.error || { crop: rCrop, before: rBefore, after: gardenView(pF).crops[rCrop], coins: pF.coins }));
+      check('밭 수확은 데일리 수확 미션에도 반영', missionsView(pF).daily.items.find(i => i.id === 'harvest').progress >= 1);
+      const fh2 = farmHarvest(pF, roomF, rIdx, { x: rx + 0.5, y: ry + 0.5 });
+      check('다 자라기 전 밭 수확 거부(growing)', !fh2.ok && fh2.code === 'growing', JSON.stringify(fh2.error));
+      const emptyIdxU = pF.map.tiles.findIndex((t, i) => t === 'd' && !(i in pF.map.farm));
+      const fpx = emptyIdxU % MAP_N, fpy = Math.floor(emptyIdxU / MAP_N);
+      const fp1 = farmPlant(pF, roomF, emptyIdxU, 'basil', { x: fpx + 0.5, y: fpy + 0.5 });
+      check('빈 밭에 씨앗 심기(꽃씨·코인 차감 · planted)', fp1.ok === true && pF.map.farm[emptyIdxU].crop === 'basil' && pF.map.farm[emptyIdxU].planted === true && pF.coins === 455 && pF.mats.seed === 49,
+        JSON.stringify(fp1.error || pF.map.farm[emptyIdxU]));
+      const fpDup = farmPlant(pF, roomF, emptyIdxU, 'lavender', { x: fpx + 0.5, y: fpy + 0.5 });
+      check('이미 작물이 있는 밭은 심기 거부', !fpDup.ok, JSON.stringify(fpDup.error));
+      const fpFar = farmPlant(pF, roomF, emptyIdxU, 'basil', { x: 2.5, y: 2.5 });
+      check('밭에서 멀리서는 심기 불가', !fpFar.ok && ['too-far', 'blocked'].includes(fpFar.code), JSON.stringify(fpFar.error));
+      const grassIdx = pF.map.tiles.findIndex(t => t === 'g');
+      const fpNotFarm = farmPlant(pF, roomF, grassIdx, 'basil', { x: (grassIdx % MAP_N) + 0.5, y: Math.floor(grassIdx / MAP_N) + 0.5 });
+      check('밭이 아닌 타일에는 심기 불가', !fpNotFarm.ok && /밭이 아니에요/.test(fpNotFarm.error || ''), JSON.stringify(fpNotFarm.error));
+
+      // 공사: 밭 op (풀밭 3×3 → 밭 흙 'd') + 되돌리기
+      let fb = null;
+      for (let by = 0; by < blockCount && !fb; by++) for (let bx = 0; bx < blockCount && !fb; bx++) {
+        if (blockProtected(bx, by)) continue;
+        const bt = blockTiles(bx, by);
+        if (!bt.every(([x, y]) => pF.map.tiles[y * MAP_N + x] === 'g')) continue;
+        if (pF.map.buildings.some(b => bt.some(([x, y]) => (b.x === x && b.y === y) || (b.door.x === x && b.door.y === y)))) continue;
+        if (pF.map.decs.some(d => bt.some(([x, y]) => x === d.x && y === d.y))) continue;
+        if (Object.keys(pF.map.nodes).some(k => bt.some(([x, y]) => y * MAP_N + x === Number(k)))) continue;
+        if (Object.keys(pF.map.farm).some(k => bt.some(([x, y]) => y * MAP_N + x === Number(k)))) continue;
+        fb = { bx, by };
+      }
+      const coinsBeforeFarmT = pF.coins, seedBeforeFarmT = pF.mats.seed;
+      const farmT = fb ? terraform(pF, roomF, 'farm', fb.bx, fb.by) : null;
+      check('공사 "밭" → 풀밭 3×3이 밭 흙(d)으로 · 비용 🪙80 🌸20',
+        !!farmT && farmT.ok === true && blockTiles(fb.bx, fb.by).every(([x, y]) => pF.map.tiles[y * MAP_N + x] === 'd')
+        && pF.coins === coinsBeforeFarmT - 80 && pF.mats.seed === seedBeforeFarmT - 20,
+        JSON.stringify(farmT && (farmT.error || { coins: pF.coins })));
+      const undoT = undo(pF, roomF);
+      check('밭 공사 되돌리기 → 풀밭 복원(재화 50% 환급)',
+        undoT.ok === true && blockTiles(fb.bx, fb.by).every(([x, y]) => pF.map.tiles[y * MAP_N + x] === 'g') && pF.coins === coinsBeforeFarmT - 40,
+        JSON.stringify({ ok: undoT.ok, coins: pF.coins }));
+      // 기존 밭 흙('d')은 물·꽃밭·길 공사로 덮이지 않는다
+      const fbx = Math.floor((rIdx % MAP_N) / 3), fby = Math.floor(Math.floor(rIdx / MAP_N) / 3);
+      pF.coins = 2000; pF.mats = { wood: 200, seed: 200, stone: 200 };
+      terraform(pF, roomF, 'water', fbx, fby);
+      check('기존 밭 흙(d)은 다른 공사로 덮이지 않음', pF.map.tiles[rIdx] === 'd' && pF.map.farm[rIdx] && pF.map.farm[rIdx].crop === rCrop,
+        JSON.stringify({ tile: pF.map.tiles[rIdx], farm: pF.map.farm[rIdx] }));
     }
 
     // ---- 저장 확인 ----

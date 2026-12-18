@@ -105,6 +105,10 @@ const PALETTES = {
         top: '#a27242', top2: '#b8844e', bot: '#8a5a36', furrow: '#66422a', leaf: '#6fae3f',
         flower: '#ff6f9c', flower2: '#ffd166', flower3: '#fff7e0', dark: '#7e5a36', deep: '#5a361e'
       }, SOIL_WARM, { lip: '#93a34c', lip2: '#b6c25c', soil1: '#966642', soil2: '#754c2c', soil3: '#54351d', soilEdge: '#36200f' }),
+      d: Object.assign({
+        top: '#8f6238', top2: '#a8763f', bot: '#7a5230', furrow: '#5c3c20', leaf: '#6fae3f',
+        flower: '#ffd166', flower2: '#ff9f43', flower3: '#fff7e0', dark: '#6e4a29', deep: '#57381d'
+      }, SOIL_WARM, { lip: '#93a34c', lip2: '#b6c25c', soil1: '#8f6238', soil2: '#754c2c', soil3: '#54351d', soilEdge: '#36200f' }),
       w: Object.assign({
         top: '#5aa8b4', top2: '#79c2cd', bot: '#4e94a6', dark: '#428394', deep: '#356f83', foam: '#e9f8fb'
       }, SOIL_WARM, { lip: '#8ecfd8', lip2: '#c4ecf2', soil1: '#8a6240', soil2: '#6e4a2e', soil3: '#51341f', soilEdge: '#33200f', pebble: '#b49763' })
@@ -129,6 +133,10 @@ const PALETTES = {
         top: '#b98a5a', top2: '#c99a6a', bot: '#a3764a', furrow: '#7d5330', leaf: '#6fc3d4',
         flower: '#ffd35c', flower2: '#ff9f43', flower3: '#fff8e6', dark: '#96683f', deep: '#7a5230'
       }, SOIL_WARM, { lip: '#9fb7bd', lip2: '#d3e6ea', soil1: '#bd9d76', soil2: '#a0805c', soil3: '#826745', soilEdge: '#5f4a30' }),
+      d: Object.assign({
+        top: '#8f6238', top2: '#a8763f', bot: '#7a5230', furrow: '#5c3c20', leaf: '#6fae3f',
+        flower: '#ffd166', flower2: '#ff9f43', flower3: '#fff7e0', dark: '#6e4a29', deep: '#57381d'
+      }, SOIL_WARM, { lip: '#93a34c', lip2: '#b6c25c', soil1: '#8f6238', soil2: '#754c2c', soil3: '#54351d', soilEdge: '#36200f' }),
       w: Object.assign({
         top: '#4a97cc', top2: '#79badf', bot: '#3a82b6', dark: '#28699a', deep: '#1a527d', foam: '#dff1ff'
       }, SOIL_WARM, { lip: '#64a8d6', lip2: '#b6dcf3', soil1: '#6f6a5d', soil2: '#585448', soil3: '#454236', soilEdge: '#33302a', pebble: '#9a978a' })
@@ -153,6 +161,10 @@ const PALETTES = {
         top: '#b4805a', top2: '#c49068', bot: '#9d6b47', furrow: '#734829', leaf: '#2f9e94',
         flower: '#ffb03a', flower2: '#ff7a59', flower3: '#fff3d8', dark: '#8f6040', deep: '#714a30'
       }, SOIL_WARM, { lip: '#2f9587', lip2: '#57c4b6', soil1: '#b58358', soil2: '#98693f', soil3: '#7b512f', soilEdge: '#553821' }),
+      d: Object.assign({
+        top: '#8f6238', top2: '#a8763f', bot: '#7a5230', furrow: '#5c3c20', leaf: '#6fae3f',
+        flower: '#ffd166', flower2: '#ff9f43', flower3: '#fff7e0', dark: '#6e4a29', deep: '#57381d'
+      }, SOIL_WARM, { lip: '#93a34c', lip2: '#b6c25c', soil1: '#8f6238', soil2: '#754c2c', soil3: '#54351d', soilEdge: '#36200f' }),
       w: Object.assign({
         top: '#ff8a66', top2: '#ffb094', bot: '#ef7551', dark: '#d05a38', deep: '#ad4527', foam: '#fff1e9'
       }, SOIL_WARM, { lip: '#ffad8f', lip2: '#ffe0d2', soil1: '#7a5a48', soil2: '#614537', soil3: '#4c352a', soilEdge: '#38241c', pebble: '#a48573' })
@@ -311,7 +323,7 @@ function buildWaterProps() {
 function buildTiles() {
   buildWaterProps();
   TOP = {};
-  ['g', 's', 'p', 'f', 'w'].forEach(kind => {
+  ['g', 's', 'p', 'f', 'w', 'd'].forEach(kind => {
     const p = PAL.kinds[kind];
     for (let v = 0; v < TILE_VARIANTS; v++) {
       TOP[kind + v] = mk(TW * TS, TH * TS, x => paintTop(x, kind, p, v));
@@ -406,6 +418,36 @@ function paintTop(g, kind, p, v) {
     }
     g.restore();
     softBlob(g, W * 0.34, H * 0.3, W * 0.34, H * 0.3, '#fff6dd', 0.18);
+  } else if (kind === 'd') {
+    /* ---- 밭 흙 (정갈한 두둑 골) ---- */
+    const base = g.createLinearGradient(0, 0, W * 0.3, H);
+    base.addColorStop(0, p.top2);
+    base.addColorStop(0.5, p.top);
+    base.addColorStop(1, p.bot);
+    g.fillStyle = base;
+    g.fillRect(0, 0, W, H);
+    g.lineCap = 'round';
+    for (let i = 0; i < 4; i++) {
+      const y = H * (0.24 + i * 0.17);
+      g.strokeStyle = 'rgba(52,32,16,.30)';
+      g.lineWidth = 5;
+      g.beginPath();
+      g.moveTo(W * 0.08, y + H * 0.05);
+      g.quadraticCurveTo(W * 0.5, y - H * 0.09, W * 0.92, y + H * 0.05);
+      g.stroke();
+      g.strokeStyle = 'rgba(255,224,170,.24)';
+      g.lineWidth = 2.6;
+      g.beginPath();
+      g.moveTo(W * 0.1, y + H * 0.05 - 4.5);
+      g.quadraticCurveTo(W * 0.5, y - H * 0.09 - 4.5, W * 0.9, y + H * 0.05 - 4.5);
+      g.stroke();
+    }
+    for (let i = 0; i < 6; i++) {
+      const x = W * (0.12 + rnd() * 0.76), y = H * (0.2 + rnd() * 0.6);
+      g.fillStyle = 'rgba(60,38,20,.35)';
+      g.beginPath(); g.ellipse(x, y, 2.2 + rnd() * 1.6, 1.2 + rnd() * 0.8, 0, 0, Math.PI * 2); g.fill();
+    }
+    softBlob(g, W * 0.4, H * 0.4, W * 0.36, H * 0.42, '#ffe2b0', 0.08);
   } else if (kind === 'f') {
     /* ---- 꽃밭 (흙 두둑) ---- */
     const base = g.createLinearGradient(0, 0, W * 0.3, H);
@@ -522,7 +564,12 @@ const ART_DEF = {
   npc_frog: 'npc_frog.png',
   npc_sheep: 'npc_sheep.png',
   npc_squirrel: 'npc_squirrel.png',
-  npc_hedgehog: 'npc_hedgehog.png'
+  npc_hedgehog: 'npc_hedgehog.png',
+  crop_sprout: 'crop_sprout.png',
+  crop_strawberry: 'crop_strawberry.png',
+  crop_basil: 'crop_basil.png',
+  crop_lavender: 'crop_lavender.png',
+  crop_goldapple: 'crop_goldapple.png'
 };
 /* 월드(타일 32×16) 기준 표시 크기 — 높이는 원본 비율로 계산한다 */
 const ART_SIZE = {
@@ -554,7 +601,12 @@ const ART_SIZE = {
   npc_frog: { w: 31 },
   npc_sheep: { w: 36 },
   npc_squirrel: { w: 35 },
-  npc_hedgehog: { w: 36 }
+  npc_hedgehog: { w: 36 },
+  crop_sprout: { w: 22 },
+  crop_strawberry: { w: 31 },
+  crop_basil: { w: 30 },
+  crop_lavender: { w: 30 },
+  crop_goldapple: { w: 32 }
 };
 function loadArt() {
   for (const [key, file] of Object.entries(ART_DEF)) {
@@ -822,7 +874,7 @@ function drawCharInto(canvasEl, style, cfg) {
 }
 
 /* ---------- 지도 ---------- */
-let T = { tiles: new Array(MAP_TILES).fill('g'), heights: new Array(MAP_TILES).fill(0), decs: [], nodes: {}, buildings: [] };
+let T = { tiles: new Array(MAP_TILES).fill('g'), heights: new Array(MAP_TILES).fill(0), decs: [], nodes: {}, buildings: [], farm: {} };
 function applyVillage(v) {
   if (!v) return;
   S.village = v;
@@ -831,7 +883,8 @@ function applyVillage(v) {
     heights: (v.map.heights || []).slice(),
     decs: (v.map.decs || []).map(d => Array.isArray(d) ? { x: d[0], y: d[1], type: d[2] } : d),
     nodes: Object.assign({}, v.map.nodes || {}),
-    buildings: (v.buildings || v.map.buildings || []).map(b => Object.assign({}, b, { door: b.door || { x: b.x, y: b.y + 1 } }))
+    buildings: (v.buildings || v.map.buildings || []).map(b => Object.assign({}, b, { door: b.door || { x: b.x, y: b.y + 1 } })),
+    farm: Object.assign({}, v.map.farm || {})
   };
   S.npcs = v.npcs || [];
   S.townhall = v.townhall || S.townhall;
@@ -1369,6 +1422,15 @@ function drawScene(ts) {
     const x = idx % MAP_N, y = Math.floor(idx / MAP_N);
     objs.push({ kind: 'node', mat: T.nodes[k], idx, sx, sy, d: x + y, z: T.heights[idx] || 0 });
   }
+  for (const k of Object.keys(T.farm || {})) {
+    const idx = Number(k), f = T.farm[k];
+    if (!f || !f.crop) continue;
+    const x = idx % MAP_N, y = Math.floor(idx / MAP_N);
+    const z = T.heights[idx] || 0;
+    const { sx, sy } = tileScreen(x, y, z);
+    if (!inView(sx, sy)) continue;
+    objs.push({ kind: 'farm', idx, x, y, sx, sy, crop: f.crop, farm: f, d: x + y, z });
+  }
   for (const b of T.buildings) {
     const z = T.heights[idxOf(b.x, b.y)] || 0;
     const { sx, sy } = tileScreen(b.x, b.y, z);
@@ -1458,6 +1520,52 @@ function drawScene(ts) {
         ctx.beginPath(); ctx.arc(gx, gy2, 1.1, 0, Math.PI * 2); ctx.fill();
         ctx.fillRect(gx - 2.5, gy2 - 0.5, 5, 1);
         ctx.fillRect(gx - 0.5, gy2 - 2.5, 1, 5);
+      }
+    } else if (o.kind === 'farm') {
+      const f = o.farm;
+      const gy = o.sy + 10;
+      const leftMs = (f.readyAt || 0) - serverNow();
+      const ripe = leftMs <= 0;
+      const total = Math.max(1, f.growMs || 1);
+      const prog = ripe ? 1 : Math.max(0.05, Math.min(0.95, 1 - leftMs / total));
+      const key = (!ripe && prog < 0.5) ? 'crop_sprout' : ('crop_' + o.crop);
+      const sc = ripe ? 1 : 0.74;
+      const bob = ripe ? Math.sin(ts / 430 + o.idx) * 1.3 : 0;
+      const popped = S.farmPop && S.farmPop.idx === o.idx && (ts - S.farmPop.at) < 400;
+      groundShadow(o.sx, gy, 12 * sc, 4.6 * sc, 0.24);
+      ctx.save();
+      if (popped) { const k2 = 1 - (ts - S.farmPop.at) / 400; ctx.translate(o.sx, gy); ctx.scale(1 + k2 * 0.18, 1 + k2 * 0.18); ctx.translate(-o.sx, -gy); }
+      drawArt(key, o.sx, gy, bob, sc);
+      ctx.restore();
+      if (ripe) {
+        const ph = ((ts / 1050) + o.idx * 0.53) % 1;
+        const a = Math.sin(ph * Math.PI);
+        if (a > 0.08) {
+          ctx.fillStyle = `rgba(255,250,220,${0.92 * a})`;
+          const gx = o.sx + 8, gy2 = gy - 26 - ph * 6;
+          ctx.beginPath(); ctx.arc(gx, gy2, 1.2, 0, Math.PI * 2); ctx.fill();
+          ctx.fillRect(gx - 2.8, gy2 - 0.5, 5.6, 1);
+          ctx.fillRect(gx - 0.5, gy2 - 2.8, 1, 5.6);
+        }
+      } else {
+        const bw2 = 22, bx = Math.round(o.sx - bw2 / 2), by = Math.round(gy - 24);
+        ctx.save();
+        ctx.fillStyle = 'rgba(43,29,20,.55)';
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(bx - 1, by - 1, bw2 + 2, 5, 2.5); else ctx.rect(bx - 1, by - 1, bw2 + 2, 5);
+        ctx.fill();
+        ctx.fillStyle = '#9fe07c';
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(bx, by, Math.max(2, bw2 * prog), 3, 1.5); else ctx.rect(bx, by, Math.max(2, bw2 * prog), 3);
+        ctx.fill();
+        const sec = Math.max(1, Math.ceil(leftMs / 1000));
+        ctx.font = '900 8px system-ui, sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.lineWidth = 2.4; ctx.strokeStyle = 'rgba(43,29,20,.85)';
+        ctx.strokeText(`${sec}s`, o.sx, by - 7);
+        ctx.fillStyle = '#ffe9a8';
+        ctx.fillText(`${sec}s`, o.sx, by - 7);
+        ctx.restore();
       }
     } else if (o.kind === 'bldg') {
       const b = o.b;
@@ -2121,6 +2229,7 @@ function handle(m) {
       if (m.ownerId !== S.place) break;
       if (m.nodes) T.nodes = Object.assign({}, m.nodes);
       if (m.decs) T.decs = m.decs.map(d => Array.isArray(d) ? { x: d[0], y: d[1], type: d[2] } : d);
+      if (m.farm) T.farm = Object.assign({}, m.farm);
       S.terrainDirty = true;
       break;
     case 'nodes':
@@ -2161,6 +2270,20 @@ function handle(m) {
         if (S.me) { S.treeCd = S.treeCd || {}; S.treeCd[m.idx] = m.until; }
         break;
       }
+      if (m.kind === 'farm' || m.kind === 'farmplant') {
+        const z = T.heights[idxOf(m.x, m.y)] || 0;
+        const { sx, sy } = tileScreen(m.x, m.y, z);
+        const it = ghItemInfo(m.crop);
+        if (m.kind === 'farm') {
+          addFloat(sx, sy - 16, `${it.emoji}+${m.count} 🪙+${m.coins} 🌸+${m.seed}`, '#fff7d6');
+          spawnDust(m.x + 0.5, m.y + 0.5, 0, -1, 1.0);
+          S.farmPop = { idx: m.idx, at: performance.now() };
+        } else {
+          addFloat(sx, sy - 12, `🌱 ${it.name} 심기`, '#fff7d6');
+          spawnDust(m.x + 0.5, m.y + 0.5, 0, -1, 0.5);
+        }
+        break;
+      }
       break;
     case 'scout-sent':
       updateScoutPanel();
@@ -2184,6 +2307,26 @@ function handle(m) {
       if (S.me && m.garden) { S.me.garden = m.garden; }
       updateHarvest();
       if ($('#mGreenhouse')?.classList.contains('open')) renderGreenhouse();
+      break;
+    case 'breed-result': {
+      const rInfo = m.refunded ? (CROP_LIST.find(c => c.key === m.refunded) || (S.me?.garden?.breeds || []).find(b => b.key === m.refunded)) : null;
+      ghBreedResult = {
+        success: !!m.success, isNew: !!m.isNew, chance: m.chance,
+        name: m.breed?.name || '', emoji: m.breed?.emoji || '',
+        refundedName: rInfo ? rInfo.name : null
+      };
+      ghSlots = { a: null, b: null };
+      ghActiveSlot = 'a';
+      if ($('#mGreenhouse')?.classList.contains('open')) renderGreenhouse();
+      break;
+    }
+    case 'craft-result':
+      ghCraftMsg = m.gift ? { id: m.gift.id, name: m.gift.name, emoji: m.gift.emoji, sprite: m.gift.sprite } : null;
+      if ($('#mGreenhouse')?.classList.contains('open')) renderGreenhouse();
+      break;
+    case 'farm':
+      if (m.ownerId !== S.place) break;
+      T.farm = Object.assign({}, m.farm || {});
       break;
     case 'npc-dialogue':
       onNpcDialogue(m);
@@ -2920,20 +3063,111 @@ function tapObjectAt(x, y) {
   // 3) 나무 vs 건물: 깊이(x+y)가 큰(화면 앞쪽) 쪽. 건물은 알파 판정으로 투명한 모서리를 통과시킨다
   const tree = treeHitAt(x, y);
   const bh = buildingHitAt(x, y);
+  const fh = farmHitAt(x, y);
   const list = [];
   if (tree) list.push({ k: 'tree', d: tree.depth, pri: 4, idx: tree.idx });
+  if (fh) list.push({ k: 'farm', d: fh.depth, pri: 5, idx: fh.idx });
   if (bh) list.push({ k: 'bldg', d: bh.depth, pri: 1, b: bh.b });
   if (list.length) {
     list.sort((a, b) => (b.d - a.d) || (b.pri - a.pri));
     const c = list[0];
-    if (c.k === 'tree') tapTree(c.idx); else tapBuilding(c.b);
+    if (c.k === 'tree') tapTree(c.idx);
+    else if (c.k === 'farm') tapFarm(c.idx);
+    else tapBuilding(c.b);
     return true;
   }
   // 4) 자재 노드 (넓은 원 — 손가락 터치 여유)
   const looseNode = nodeHitAt(x, y, 30);
   if (looseNode) { tapNode(looseNode.idx); return true; }
+  // 5) 빈 밭 타일을 직접 탭한 경우 → 밭 씨앗 심기
+  const tt = pickTile(x, y);
+  if (tt && T.tiles[idxOf(tt.x, tt.y)] === 'd' && !(T.farm || {})[idxOf(tt.x, tt.y)]) { tapFarm(idxOf(tt.x, tt.y)); return true; }
   return false;
 }
+/** 야외 밭 작물 판정 — 다 자란 작물은 스프라이트의 실제 픽셀(알파) 안쪽 + 가까운 순,
+ *  자라는 중인 작물은 그려지는 크기(새싹/0.74배)에 맞춘 작은 영역만 집는다.
+ *  이소메트릭 밭은 이웃 타일과 17px 간격이라 넓게 잡으면 옆 칸(빈 밭·다른 작물)을 잘못 집는다. */
+function farmHitAt(px, py) {
+  let best = null;
+  for (const k of Object.keys(T.farm || {})) {
+    const idx = Number(k), f = T.farm[k];
+    if (!f || !f.crop) continue;
+    const x = idx % MAP_N, y = Math.floor(idx / MAP_N);
+    const z = T.heights[idx] || 0;
+    const { sx, sy } = tileScreen(x, y, z);
+    const gy = sy + 10;
+    const leftMs = (f.readyAt || 0) - serverNow();
+    const ripe = leftMs <= 0;
+    let dist;
+    if (ripe) {
+      if (px < sx - 20 || px > sx + 20 || py < gy - 40 || py > gy + 8) continue;
+      const key = 'crop_' + f.crop;
+      if (artReady(key) && !artContains(key, sx, gy, px, py)) continue;
+      dist = Math.hypot(px - sx, py - (gy - 14));
+    } else {
+      const total = Math.max(1, f.growMs || 1);
+      const prog = Math.max(0.05, Math.min(0.95, 1 - leftMs / total));
+      const key = prog < 0.5 ? 'crop_sprout' : ('crop_' + f.crop);
+      if (Math.abs(px - sx) > 11 || py < gy - 22 || py > gy + 5) continue;
+      if (artReady(key) && prog >= 0.5 && !artContains(key, sx, gy, px, py)) continue;
+      dist = Math.hypot(px - sx, py - (gy - 8));
+    }
+    const depth = x + y;
+    if (!best || dist < best.dist - 1.5 || (Math.abs(dist - best.dist) <= 1.5 && depth > best.depth)) best = { idx, depth, dist };
+  }
+  return best;
+}
+
+function tapFarm(idx) {
+  if (!S.me) return;
+  if (S.place !== S.me.id) { toast('남의 마을 밭은 수확할 수 없어요. 내 마을 밭에서 해 보세요.', 'bad'); return; }
+  const x = idx % MAP_N, y = Math.floor(idx / MAP_N);
+  const f = (T.farm || {})[idx];
+  if (!f || !f.crop) {
+    walkToTarget([[x, y]], standTilesAround(x, y), () => openFarmPick(idx));
+    return;
+  }
+  const left = (f.readyAt || 0) - serverNow();
+  if (left > 0) {
+    const sec = Math.ceil(left / 1000);
+    toast(`아직 자라는 중이에요 · ${sec}초 뒤 수확할 수 있어요`, 'bad');
+    const z = T.heights[idx] || 0;
+    const { sx, sy } = tileScreen(x, y, z);
+    addFloat(sx, sy - 24, `⏳ ${sec}초`, '#ffe9a8');
+    return;
+  }
+  walkToTarget([[x, y]], standTilesAround(x, y), () => send({ t: 'farm_harvest', idx }));
+}
+
+/* 빈 밭에 씨앗 심기 모달 */
+function renderFarmPick() {
+  const grid = $('#farmPickGrid');
+  if (!grid) return;
+  const me = S.me;
+  grid.innerHTML = '';
+  for (const c of CROP_LIST) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'farm-seed';
+    const lackSeed = (me?.mats?.seed || 0) < c.seed;
+    const lackCoin = (me?.coins || 0) < c.coins;
+    b.disabled = lackSeed || lackCoin;
+    b.dataset.crop = c.key;
+    b.innerHTML = `<span class="fs-em">${c.emoji}</span><b>${c.name}</b><small>🌸${c.seed} · 🪙${c.coins}</small><small>⏱ ${c.grow}</small>`;
+    b.onclick = () => {
+      if (farmPickIdx < 0) return;
+      send({ t: 'farm_plant', idx: farmPickIdx, crop: c.key });
+      closeModal('#mFarmPick');
+    };
+    grid.appendChild(b);
+  }
+}
+function openFarmPick(idx) {
+  farmPickIdx = idx;
+  renderFarmPick();
+  openModal('#mFarmPick');
+}
+
 function tapNpc(n) {
   if (!S.me) return;
   const rp = npcVisualPos(n);
@@ -3018,7 +3252,8 @@ const OPS_LOCAL = {
   path: { name: '길', icon: '🛤️', coins: 60, matName: '목재', matN: 15 },
   flower: { name: '꽃밭', icon: '🌸', coins: 120, matName: '꽃씨', matN: 30 },
   water: { name: '연못', icon: '💧', coins: 150, matName: '돌', matN: 40 },
-  land: { name: '매립', icon: '🪨', coins: 180, matName: '돌', matN: 50 }
+  land: { name: '매립', icon: '🪨', coins: 180, matName: '돌', matN: 50 },
+  farm: { name: '밭', icon: '🌾', coins: 80, matName: '꽃씨', matN: 20 }
 };
 const opName = k => (OPS_LOCAL[k] || {}).name || k;
 
@@ -3110,7 +3345,20 @@ const CROP_LIST = [
 ];
 
 let missionTab = 'daily';
+let ghTab = 'beds';
 let ghSeedPick = -1;
+let ghSlots = { a: null, b: null };
+let ghActiveSlot = 'a';
+let ghBreedResult = null;
+let ghCraftMsg = null;
+let ghCollSel = null;
+let farmPickIdx = -1;
+const CRAFT_GIFT_LIST = [
+  { id: 'dewberry_jam', name: '이슬딸기 잼', emoji: '🍓', sprite: 'gh_gift_jam' },
+  { id: 'moontea', name: '달빛 라벤더 차', emoji: '🍵', sprite: 'gh_gift_moontea' },
+  { id: 'goldberry_tart', name: '황금딸기 타르트', emoji: '🥧', sprite: 'gh_gift_tart' },
+  { id: 'rainbow_wreath', name: '무지개 왕관 화환', emoji: '🌈', sprite: 'gh_gift_wreath' }
+];
 
 function missionBadge() {
   const m = S.me?.missions;
@@ -3238,35 +3486,84 @@ function openMission(tab) {
   missionBadge();
 }
 
-/* ---------- 온실 안 (화단 6칸) ---------- */
-function renderSeedBar() {
-  const bar = $('#ghSeedBar');
-  if (!bar) return;
-  bar.innerHTML = '';
-  if (ghSeedPick < 0) { bar.classList.add('hidden'); return; }
-  bar.classList.remove('hidden');
-  const label = document.createElement('span');
-  label.className = 'gs-label';
-  label.textContent = `화분 ${ghSeedPick + 1}에 심을 씨앗`;
-  bar.appendChild(label);
-  for (const c of CROP_LIST) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'gh-seed';
-    b.innerHTML = `<span class="se">${c.emoji}</span><b>${c.name}</b><small>🌸${c.seed} · 🪙${c.coins} · ${c.grow}</small>`;
-    b.onclick = () => {
-      send({ t: 'plant', plot: ghSeedPick, crop: c.key });
-      ghSeedPick = -1;
-      renderSeedBar();
-    };
-    bar.appendChild(b);
-  }
+/* ---------- 온실 안 (① 화단 · ② 교배소 · ③ 선물 제작 · 도감) ---------- */
+function ghItemInfo(key) {
+  const g = S.me?.garden;
+  const b = (g?.breeds || []).find(x => x.key === key);
+  if (b) return { key, name: b.name, emoji: b.emoji, sprite: b.sprite, rarity: b.rarity };
+  const c = CROP_LIST.find(x => x.key === key);
+  if (c) return { key, name: c.name, emoji: c.emoji, sprite: null, rarity: null };
+  return { key, name: key, emoji: '🌱', sprite: null, rarity: null };
+}
+function ghIconHtml(key, cls = '') {
+  const it = ghItemInfo(key);
+  if (it.sprite) return `<img class="gh-ic ${cls}" src="/assets/${it.sprite}.png" alt="${escapeHtml(it.name)}">`;
+  return `<span class="gh-em ${cls}">${it.emoji}</span>`;
+}
+function ghBagText(g) {
+  const c = g.crops || {};
+  const base = CROP_LIST.map(x => `${x.emoji}${c[x.key] || 0}`).join(' ');
+  const rareFound = (g.discovered || []).length;
+  return base + (rareFound ? ` · 희귀 ${rareFound}종` : '');
+}
+function ghRecipeMatches(b, a, bb) {
+  if (!a || !bb) return false;
+  const r = b.recipe || [];
+  return (r[0] === a && r[1] === bb) || (r[0] === bb && r[1] === a);
+}
+
+function renderGhFoot(g) {
+  const el = $('#ghFoot');
+  if (!el) return;
+  if (ghTab === 'beds') el.innerHTML = `🧺 보유 작물 ${ghBagText(g)} · 💧 물 2회 주면 수확 2배`;
+  else if (ghTab === 'breed') el.textContent = (g.firstBreed ? '✨ 첫 교배는 100% 성공! ' : '') + '🍃 실패해도 재료 B 1개는 돌려받아요';
+  else el.textContent = "🎁 만든 선물은 주민 대화의 '🎁 선물 주기'에서 호감도 +18~25!";
+}
+
+function setGhTab(tab) {
+  ghTab = ['beds', 'breed', 'craft'].includes(tab) ? tab : 'beds';
+  ghSeedPick = -1;
+  renderGreenhouse();
+}
+
+function openGreenhouse(tab) {
+  if (!S.me) return;
+  if (S.place !== S.me.id) { toast('내 마을 온실에서만 가꿀 수 있어요.', 'bad'); return; }
+  ghTab = ['beds', 'breed', 'craft'].includes(tab) ? tab : 'beds';
+  ghSeedPick = -1;
+  ghSlots = { a: null, b: null };
+  ghActiveSlot = 'a';
+  ghBreedResult = null;
+  ghCraftMsg = null;
+  ghCollSel = null;
+  renderGreenhouse();
+  openModal('#mGreenhouse');
+  send({ t: 'garden' });
 }
 
 function renderGreenhouse() {
-  const wrap = $('#ghPlots');
-  if (!wrap) return;
-  const plots = S.me?.garden?.plots || [];
+  const g = S.me?.garden;
+  if (!g) return;
+  $$('#ghTabs .tab').forEach(t => t.classList.toggle('on', t.dataset.ghtab === ghTab));
+  $$('#ghFlow .ghf-step').forEach(t => t.classList.toggle('on', t.dataset.ghtab === ghTab));
+  $('#ghPaneBeds')?.classList.toggle('hidden', ghTab !== 'beds');
+  $('#ghPaneBreed')?.classList.toggle('hidden', ghTab !== 'breed');
+  $('#ghPaneCraft')?.classList.toggle('hidden', ghTab !== 'craft');
+  renderGhFoot(g);
+  if (ghTab === 'beds') renderGhBeds(g);
+  else if (ghTab === 'breed') renderGhBreed(g);
+  else renderGhCraft(g);
+}
+
+/* ① 화단 — 빈 화분을 누르면 바로 씨앗 고르기 화면이 열린다 */
+function renderGhBeds(g) {
+  const wrap = $('#ghPlots'), pick = $('#ghSeedPick');
+  if (!wrap || !pick) return;
+  const choosing = ghSeedPick >= 0;
+  wrap.classList.toggle('hidden', choosing);
+  pick.classList.toggle('hidden', !choosing);
+  if (choosing) { renderGhSeedPick(g); return; }
+  const plots = g.plots || [];
   wrap.innerHTML = '';
   for (let i = 0; i < 6; i++) {
     const pl = plots[i];
@@ -3275,27 +3572,19 @@ function renderGreenhouse() {
     card.className = 'gh-plot' + (!has ? ' empty' : pl.ready ? ' ready' : ' growing');
     card.dataset.plot = i;
     if (!has) {
-      card.innerHTML = `<div class="gh-emoji">🪴</div><b>빈 화분 ${i + 1}</b><small>씨앗을 심어 보세요</small>`;
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'btn small green gh-act';
-      b.textContent = ghSeedPick === i ? '🌱 심을 씨앗 고르기 ↓' : '🌱 심기';
-      b.onclick = (ev) => {
-        ev.stopPropagation();
-        ghSeedPick = ghSeedPick === i ? -1 : i;
-        renderGreenhouse();
-      };
-      card.appendChild(b);
-      if (ghSeedPick === i) card.classList.add('picking');
+      card.setAttribute('role', 'button');
+      card.tabIndex = 0;
+      card.innerHTML = `<div class="gh-emoji">🪴</div><b>빈 화분 ${i + 1}</b><small>탭해서 씨앗 심기</small><span class="btn small green gh-act">🌱 심기</span>`;
+      card.onclick = () => { ghSeedPick = i; renderGreenhouse(); };
     } else {
       const pct = Math.round((pl.progress || 0) * 100);
+      const bonus = (pl.waters || 0) >= (pl.maxWaters || 2);
       card.innerHTML = `<div class="gh-emoji">${pl.emoji}</div><b>${escapeHtml(pl.name)}</b>
-        <small>${pl.ready ? '다 자랐어요!' : `자라는 중 · ${Math.max(1, Math.ceil(pl.leftMs / 1000))}초`}</small>
         <span class="mini-bar"><i style="width:${pct}%"></i></span>
-        <small class="gh-water">💧 ${pl.waters}/${pl.maxWaters}</small>`;
+        <small class="gh-stat">${pl.ready ? '다 자랐어요!' : `${Math.max(1, Math.ceil(pl.leftMs / 1000))}초`} · <span class="gh-water">💧${pl.waters}/${pl.maxWaters}</span>${bonus ? ' · ×2' : ''}</small>`;
       if (pl.ready) {
         const b = document.createElement('button');
-        b.type = 'button'; b.className = 'btn small green gh-act'; b.textContent = '🌾 수확';
+        b.type = 'button'; b.className = 'btn small green gh-act'; b.textContent = `🌾 수확${bonus ? ' ×2' : ''}`;
         b.onclick = (ev) => { ev.stopPropagation(); send({ t: 'crop', plot: i }); };
         card.appendChild(b);
       } else {
@@ -3308,17 +3597,216 @@ function renderGreenhouse() {
     }
     wrap.appendChild(card);
   }
-  renderSeedBar();
 }
 
-function openGreenhouse() {
-  if (!S.me) return;
-  if (S.place !== S.me.id) { toast('내 마을 온실에서만 가꿀 수 있어요.', 'bad'); return; }
-  ghSeedPick = -1;
-  renderGreenhouse();
-  renderSeedBar();
-  openModal('#mGreenhouse');
-  send({ t: 'garden' });
+function renderGhSeedPick(g) {
+  const box = $('#ghSeedPick');
+  if (!box) return;
+  const me = S.me;
+  box.innerHTML = `<div class="gsp-head"><b>🪴 화분 ${ghSeedPick + 1}에 심을 씨앗</b><button type="button" class="btn small ghost" id="ghSeedCancel">← 화단으로</button></div><div class="gsp-grid" id="ghSeedGrid"></div>`;
+  const grid = $('#ghSeedGrid');
+  for (const c of CROP_LIST) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'gsp-seed';
+    const lackSeed = (me.mats?.seed || 0) < c.seed;
+    const lackCoin = me.coins < c.coins;
+    b.disabled = lackSeed || lackCoin;
+    b.dataset.crop = c.key;
+    b.innerHTML = `<span class="gsp-em">${c.emoji}</span><b>${c.name}</b><small>🌸${c.seed} · 🪙${c.coins}</small><small class="gsp-grow">⏱ ${c.grow}</small>${b.disabled ? `<i class="gsp-lack">${lackSeed ? '꽃씨 부족' : '코인 부족'}</i>` : ''}`;
+    b.onclick = () => { send({ t: 'plant', plot: ghSeedPick, crop: c.key }); ghSeedPick = -1; renderGreenhouse(); };
+    grid.appendChild(b);
+  }
+  const cancel = $('#ghSeedCancel');
+  if (cancel) cancel.onclick = () => { ghSeedPick = -1; renderGreenhouse(); };
+}
+
+/* ② 교배소 — Slot A + Slot B 사이 라이브 미리보기 · 큰 [✨ 교배 시작] */
+function renderGhBreed(g) {
+  const pane = $('#ghPaneBreed');
+  if (!pane) return;
+  const crops = g.crops || {};
+  const a = ghSlots.a, bb = ghSlots.b;
+  const breed = (g.breeds || []).find(x => ghRecipeMatches(x, a, bb)) || null;
+  const enough = !!breed && (crops[a] || 0) >= (a === bb ? 2 : 1) && (a === bb || (crops[bb] || 0) >= 1);
+  pane.innerHTML = `
+    <div class="gh-breed-top">
+      <div class="gh-slot-wrap" id="ghSlotA"></div>
+      <div class="gh-preview" id="ghPreview"></div>
+      <div class="gh-slot-wrap" id="ghSlotB"></div>
+    </div>
+    <div class="gh-pick">
+      <div class="gh-pick-lab">재료 고르기 <b>→ ${ghActiveSlot === 'a' ? '재료 A' : '재료 B'}에 넣기</b></div>
+      <div class="gh-pick-row" id="ghPickRow"></div>
+    </div>
+    <div class="gh-breed-foot">
+      <span class="gh-breed-msg" id="ghBreedMsg"></span>
+      <button type="button" class="btn green gh-breed-btn" id="ghBreedBtn" ${enough ? '' : 'disabled'}>✨ 교배 시작</button>
+    </div>`;
+  for (const slot of ['a', 'b']) {
+    const el = document.createElement('div');
+    const key = ghSlots[slot];
+    const info = key ? ghItemInfo(key) : null;
+    el.className = 'gh-slot' + (ghActiveSlot === slot ? ' active' : '') + (info ? ' filled' : ' empty');
+    el.dataset.slot = slot;
+    el.setAttribute('role', 'button');
+    el.tabIndex = 0;
+    el.innerHTML = `<span class="gs-lab">${slot === 'a' ? '재료 A' : '재료 B'}</span>
+      <span class="gs-body">${info ? ghIconHtml(key, 'big') : '<span class="gs-q">?</span>'}</span>
+      <b class="gs-name">${info ? escapeHtml(info.name) : '비어 있어요'}</b>
+      <small>${info ? `보유 ×${crops[key] || 0}` : '눌러서 고르기'}</small>`;
+    if (info) {
+      const cl = document.createElement('button');
+      cl.type = 'button'; cl.className = 'gs-clear'; cl.textContent = '✕'; cl.title = '비우기';
+      cl.onclick = (ev) => { ev.stopPropagation(); ghSlots[slot] = null; ghActiveSlot = slot; ghBreedResult = null; renderGhBreed(S.me.garden); };
+      el.appendChild(cl);
+    }
+    el.onclick = () => { ghActiveSlot = slot; renderGhBreed(g); };
+    $(slot === 'a' ? '#ghSlotA' : '#ghSlotB').appendChild(el);
+  }
+  const pv = $('#ghPreview');
+  if (!a || !bb) {
+    pv.className = 'gh-preview empty';
+    pv.innerHTML = `<span class="gp-lab">예상 결과</span><div class="gp-icon">❓</div><b class="gp-name">${a ? '재료 B를 골라 주세요' : bb ? '재료 A를 골라 주세요' : '두 작물을 조합해요'}</b><small class="gp-sub">A + B → 희귀 품종</small>`;
+  } else if (!breed) {
+    pv.className = 'gh-preview unknown';
+    pv.innerHTML = `<span class="gp-lab">예상 결과</span><div class="gp-icon">🤔</div><b class="gp-name">알 수 없는 조합</b><small class="gp-sub">다른 작물을 조합해 보세요</small>`;
+  } else {
+    const chance = g.firstBreed ? 100 : breed.chance;
+    pv.className = 'gh-preview known r-' + breed.rarity;
+    pv.innerHTML = `<span class="gp-lab">예상 결과</span>
+      <img class="gp-sprite" src="/assets/${breed.sprite}.png" alt="${escapeHtml(breed.name)}">
+      <b class="gp-name">${escapeHtml(breed.name)} <i class="gh-rar r-${breed.rarity}">${breed.rarity}</i></b>
+      <span class="gp-chance">성공 확률 <b>${chance}%</b>${g.firstBreed ? ' <i>첫 교배 보장!</i>' : ''}</span>
+      <span class="gp-new ${breed.discovered ? 'found' : 'new'}">${breed.discovered ? '📖 발견한 품종' : '🆕 미발견 도감!'}</span>`;
+  }
+  const row = $('#ghPickRow');
+  const keys = [...CROP_LIST.map(c => c.key), ...(g.breeds || []).map(b => b.key).filter(k => (crops[k] || 0) > 0)];
+  const otherKey = ghSlots[ghActiveSlot === 'a' ? 'b' : 'a'];
+  let anyPickable = false;
+  for (const k of keys) {
+    const n = crops[k] || 0;
+    const need = otherKey === k ? 2 : 1;
+    const cur = ghSlots[ghActiveSlot] === k;
+    const it = ghItemInfo(k);
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'gh-pick-chip' + (cur ? ' on' : '') + (n < need ? ' off' : '') + (it.rarity ? ' r-' + it.rarity : '');
+    b.dataset.pick = k;
+    b.disabled = n < need;
+    if (n >= need) anyPickable = true;
+    b.innerHTML = `${ghIconHtml(k, 'chip')}<span class="pc-n">${escapeHtml(it.name)}</span><span class="pc-c">×${n}</span>`;
+    b.onclick = () => {
+      ghSlots[ghActiveSlot] = k;
+      if (ghActiveSlot === 'a' && !ghSlots.b) ghActiveSlot = 'b';
+      ghBreedResult = null;
+      renderGhBreed(S.me.garden);
+    };
+    row.appendChild(b);
+  }
+  if (!anyPickable && !a && !bb) {
+    const tip = document.createElement('div');
+    tip.className = 'gh-pick-empty';
+    tip.innerHTML = `아직 넣을 수 있는 작물이 없어요. <button type="button" class="btn tiny green" id="ghGoBeds">🌱 화단에서 키우기</button>`;
+    row.appendChild(tip);
+    const gb = tip.querySelector('#ghGoBeds');
+    if (gb) gb.onclick = () => setGhTab('beds');
+  }
+  const msg = $('#ghBreedMsg');
+  if (ghBreedResult) {
+    msg.className = 'gh-breed-msg ' + (ghBreedResult.success ? 'good' : 'bad');
+    msg.innerHTML = ghBreedResult.success
+      ? `🎉 <b>${escapeHtml(ghBreedResult.name)}</b> 교배 성공!${ghBreedResult.isNew ? ' 🆕 도감 등록!' : ''}`
+      : `🍃 아쉽게 실패… <b>${escapeHtml(ghBreedResult.refundedName || '재료 B')}</b> 1개는 돌려받았어요`;
+  } else if (breed && enough) {
+    msg.className = 'gh-breed-msg hint';
+    msg.innerHTML = `재료를 넣고 <b>✨ 교배 시작</b>을 눌러요`;
+  } else if (breed && !enough) {
+    msg.className = 'gh-breed-msg bad';
+    msg.textContent = '작물이 부족해요 — 화단에서 더 키워 보세요';
+  } else {
+    msg.className = 'gh-breed-msg hint';
+    msg.textContent = '두 작물을 고르면 예상 결과와 확률이 보여요';
+  }
+  const btn = $('#ghBreedBtn');
+  btn.onclick = () => {
+    if (!enough) return;
+    send({ t: 'breed', a: ghSlots.a, b: ghSlots.b });
+    btn.disabled = true;
+    btn.textContent = '✨ 교배 중…';
+  };
+}
+
+/* ③ 선물 제작 & 희귀 작물 도감 */
+function renderGhCraft(g) {
+  const pane = $('#ghPaneCraft');
+  if (!pane) return;
+  const breeds = g.breeds || [];
+  const recipes = g.recipes || [];
+  const found = g.progress?.found ?? (g.discovered || []).length;
+  const total = g.progress?.total ?? breeds.length;
+  if (!ghCollSel || !breeds.some(b => b.key === ghCollSel)) {
+    ghCollSel = (breeds.find(b => !b.discovered) || breeds[0] || {}).key || null;
+  }
+  pane.innerHTML = `
+    <div class="gh-craft-wrap">
+      <section class="gh-craft-col">
+        <div class="gh-col-title">🎁 NPC 최애 선물 제작 ${ghCraftMsg
+          ? `<small class="gh-craft-done">🎉 ${ghCraftMsg.emoji || ''} ${escapeHtml(ghCraftMsg.name)} 완성!</small>`
+          : '<small>희귀 작물로 만들면 호감도 +18~25!</small>'}</div>
+        <div class="gh-gift-list" id="ghGiftList"></div>
+      </section>
+      <section class="gh-coll-col">
+        <div class="gh-col-title">📖 희귀 작물 도감 <b class="gh-progress">${found} / ${total} 발견</b></div>
+        <div class="gh-coll-grid" id="ghCollGrid"></div>
+        <div class="gh-coll-hint" id="ghCollHint"></div>
+      </section>
+    </div>`;
+  const list = $('#ghGiftList');
+  for (const r of recipes) {
+    const row = document.createElement('div');
+    row.className = 'gh-gift-row' + (r.canCraft ? ' ok' : '');
+    row.dataset.gift = r.id;
+    const ing = (r.ingredients || []).map(x => `<span class="gh-ing ${x.ok ? 'ok' : 'lack'}">${x.sprite ? `<img src="/assets/${x.sprite}.png" alt="">` : `<em>${x.emoji}</em>`}${escapeHtml(x.name)}×${x.need}<i>(${x.have})</i></span>`).join('');
+    let lovers;
+    if (r.universal) lovers = '모든 주민 최애!';
+    else if ((r.lovers || []).length) {
+      const names = r.lovers.slice(0, 3).map(l => l.name).join('·');
+      lovers = names + (r.lovers.length > 3 ? ` 외 ${r.lovers.length - 3}명` : '');
+    } else lovers = '이 마을엔 아직 없어요 (다른 주민이 좋아해요)';
+    row.innerHTML = `<img class="gh-gift-ic" src="/assets/${r.sprite}.png" alt="">
+      <div class="gh-gift-txt">
+        <b class="gh-gift-name">${r.emoji} ${escapeHtml(r.name)}${r.owned ? ` <i class="gh-owned">보유 ×${r.owned}</i>` : ''}</b>
+        <span class="gh-gift-recipe">${ing}</span>
+        <span class="gh-gift-lovers">💖 ${escapeHtml(lovers)}</span>
+      </div>`;
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'btn small green gh-craft-btn'; b.dataset.gift = r.id;
+    b.textContent = '만들기'; b.disabled = !r.canCraft;
+    b.onclick = () => send({ t: 'craft', id: r.id });
+    row.appendChild(b);
+    list.appendChild(row);
+  }
+  const grid = $('#ghCollGrid');
+  for (const b of breeds) {
+    const cell = document.createElement('button');
+    cell.type = 'button';
+    cell.className = `gh-coll-cell r-${b.rarity} ${b.discovered ? 'found' : 'unknown'}${ghCollSel === b.key ? ' sel' : ''}`;
+    cell.dataset.breed = b.key;
+    cell.title = b.discovered ? b.name : '미발견 — 힌트를 확인해 보세요';
+    cell.innerHTML = `${b.discovered ? `<img src="/assets/${b.sprite}.png" alt="${escapeHtml(b.name)}">` : '<span class="gh-unknown">?</span>'}
+      <b>${b.discovered ? escapeHtml(b.name) : '???'}</b>
+      <i class="gh-rar r-${b.rarity}">${b.rarity}</i>`;
+    cell.onclick = () => { ghCollSel = b.key; renderGhCraft(S.me.garden); };
+    grid.appendChild(cell);
+  }
+  const sel = breeds.find(b => b.key === ghCollSel);
+  const hint = $('#ghCollHint');
+  if (hint && sel) {
+    hint.innerHTML = sel.discovered
+      ? `✅ <b>${escapeHtml(sel.name)}</b> · ${escapeHtml(sel.desc || '')}`
+      : `💡 힌트: <b>${escapeHtml(sel.hint)}</b> · 성공 확률 ${sel.chance}%`;
+  }
 }
 
 /* ---------- 상점 ---------- */
@@ -3711,6 +4199,9 @@ function initGame() {
   $$('#missionTabs .tab').forEach(t => {
     t.onclick = () => { missionTab = t.dataset.mtab; renderMission(); };
   });
+  $$('#ghTabs .tab, #ghFlow .ghf-step').forEach(t => {
+    t.onclick = () => setGhTab(t.dataset.ghtab);
+  });
 
   $('#zoomIn').onclick = () => zoomCenter(1.25);
   $('#zoomOut').onclick = () => zoomCenter(0.8);
@@ -3810,7 +4301,7 @@ function openSettings() {
 /* ---------- 주민 NPC 대화 모달 ---------- */
 function affinityPct(a) { return clamp(((a - (-150)) / 350) * 100, 0, 100); }
 function affinityClass(a) { return a < 0 ? 'neg' : a < 50 ? 'mid' : 'pos'; }
-function giftEmoji(id) { const g = GIFT_LIST.find(x => x.id === id); return g ? g.emoji : ''; }
+function giftEmoji(id) { const g = GIFT_LIST.find(x => x.id === id) || CRAFT_GIFT_LIST.find(x => x.id === id); return g ? g.emoji : ''; }
 
 function renderNpcHeader(n) {
   if (!n) return;
@@ -3887,10 +4378,10 @@ function renderNpcGifts() {
   const wrap = $('#npcGifts');
   if (!wrap || !S.npcModal || !S.npcModal.npc) return;
   const n = S.npcModal.npc;
-  const owned = GIFT_LIST.filter(g => (S.gifts && S.gifts[g.id]) > 0);
+  const owned = [...GIFT_LIST, ...CRAFT_GIFT_LIST].filter(g => (S.gifts && S.gifts[g.id]) > 0);
   wrap.innerHTML = '';
   if (!owned.length) {
-    wrap.innerHTML = `<p class="muted">가진 선물이 없어요. 상점(🛒)의 🎁 선물 탭에서 살 수 있어요.</p>`;
+    wrap.innerHTML = `<p class="muted">가진 선물이 없어요. 상점(🛒)의 🎁 선물 탭이나 🌿 온실의 🎁 선물 제작에서 만들 수 있어요.</p>`;
     const b = document.createElement('button');
     b.className = 'btn small green';
     b.textContent = '🛒 상점 열기';
@@ -3902,7 +4393,7 @@ function renderNpcGifts() {
     const fav = (n.favoriteGifts || []).includes(g.id);
     const d = document.createElement('div');
     d.className = 'npc-gift-item' + (fav ? ' fav' : '');
-    d.innerHTML = `<span class="g-emoji">${g.emoji}</span><b>${escapeHtml(g.name)}</b><small>보유 ${S.gifts[g.id]}${fav ? ' · 최애!' : ''}</small>`;
+    d.innerHTML = `${g.sprite ? `<img class="g-gh-ic" src="/assets/${g.sprite}.png" alt="">` : `<span class="g-emoji">${g.emoji}</span>`}<b>${escapeHtml(g.name)}</b><small>보유 ${S.gifts[g.id]}${fav ? ' · 최애!' : ''}</small>`;
     const b = document.createElement('button');
     b.className = 'btn small green';
     b.textContent = '선물하기';
@@ -4193,6 +4684,21 @@ window.__porong = {
   fit() { fitAll(); },
   setCamera(x, y, z) { if (z) S.zoom = clampZoom(z); S.cam.x = x; S.cam.y = y; clampCamera(); updateZoomUi(); },
   openMission, openGreenhouse, clearBuildTool, renderMission, renderGreenhouse,
+  setGhTab, openFarmPick,
+  get ghTab() { return ghTab; },
+  get ghSlots() { return ghSlots; },
+  get farm() { return T.farm || {}; },
+  get farmPickIdx() { return farmPickIdx; },
+  get ghBreedResult() { return ghBreedResult; },
+  get ghCraftMsg() { return ghCraftMsg; },
+  farmPoint(idx) {
+    const x = idx % MAP_N, y = Math.floor(idx / MAP_N);
+    const z = T.heights[idx] || 0;
+    const { sx, sy } = tileScreen(x, y, z);
+    const p = worldToClient(sx, sy - 8);
+    const v = localToViewport(p.x, p.y);
+    return { x: v.x, y: v.y, lx: p.x, ly: p.y };
+  },
   setUiTheme, setTheme,
   get uiTheme() { return S.uiTheme; },
   openShopModal, openTownHall, openMailbox, renderShop, renderTownhall, renderMailbox,

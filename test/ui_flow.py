@@ -201,6 +201,102 @@ def main():
         pg.screenshot(path=os.path.join(OUT, "flow-chat.png"))
         pg.click("#btnChat"); pg.wait_for_timeout(300)
 
+        # 3-2) 🌿 온실 3단계: ① 화단(씨앗 심기) → ② 교배소(이슬딸기) → ③ 선물 제작(이슬딸기 잼) → 주민에게 선물
+        pg.evaluate("(() => { const P = window.__porong; P.S.pos.x = 22.5; P.S.pos.y = 25.5; P.S.path = []; P.S.pending = null; P.sendMove(true); })()")
+        pg.wait_for_timeout(250)
+        pg.evaluate("window.__porong.openGreenhouse('beds')"); pg.wait_for_timeout(400)
+        ok("온실 모달 3탭 · 흐름 배너", pg.locator("#ghTabs .tab").count() == 3 and "① 화단 키우기" in pg.inner_text("#ghFlow"))
+        pg.click("#ghPlots .gh-plot.empty"); pg.wait_for_timeout(250)
+        ok("빈 화분 탭 → 씨앗 고르기 4종", pg.locator("#ghSeedPick .gsp-seed").count() == 4)
+        pg.locator("#ghSeedPick .gsp-seed").first.click(); pg.wait_for_timeout(800)
+        ok("화분에 바질 심기", pg.evaluate("window.__porong.S.me.garden.plots[0].crop") == "basil")
+        pg.screenshot(path=os.path.join(OUT, "flow-gh-beds.png"))
+        pg.click('#ghTabs .tab[data-ghtab="breed"]'); pg.wait_for_timeout(300)
+        pg.click('#ghPickRow .gh-pick-chip[data-pick="basil"]'); pg.wait_for_timeout(180)
+        pg.click('#ghPickRow .gh-pick-chip[data-pick="strawberry"]'); pg.wait_for_timeout(220)
+        pv = pg.inner_text("#ghPreview").replace("\n", " ")
+        ok("교배 미리보기: 이슬딸기 · 100% · 미발견 도감", "이슬딸기" in pv and "100%" in pv and "미발견 도감" in pv, pv)
+        pg.screenshot(path=os.path.join(OUT, "flow-gh-breed.png"))
+        pg.click("#ghBreedBtn"); pg.wait_for_timeout(950)
+        ok("첫 교배 성공 → 이슬딸기 도감 등록", "dewberry" in (pg.evaluate("window.__porong.S.me.garden.discovered") or []))
+        pg.click('#ghTabs .tab[data-ghtab="craft"]'); pg.wait_for_timeout(300)
+        ok("선물 제작 4종 · 희귀 도감 8칸(1/8)", pg.locator("#ghGiftList .gh-gift-row").count() == 4
+           and "1 / 8" in pg.inner_text("#ghPaneCraft .gh-progress"))
+        pg.screenshot(path=os.path.join(OUT, "flow-gh-craft.png"))
+        pg.click('#ghGiftList .gh-craft-btn[data-gift="dewberry_jam"]'); pg.wait_for_timeout(900)
+        ok("이슬딸기 잼 제작 → 보유 선물 +1",
+           pg.evaluate("(window.__porong.S.me.gifts && window.__porong.S.me.gifts.dewberry_jam) || 0") == 1)
+        pg.click("#mGreenhouse .x"); pg.wait_for_timeout(200)
+        # 만든 선물을 좋아하는 주민에게 선물 → 호감도 상승
+        lover = pg.evaluate("(() => { const r = (window.__porong.S.me.garden.recipes || []).find(x => x.id === 'dewberry_jam'); return r && r.lovers && r.lovers[0] ? r.lovers[0].npcId : null; })()")
+        target_npc = lover or pg.evaluate("window.__porong.npcs[0].id")
+        aff_before = pg.evaluate(f"(() => {{ const n = window.__porong.npcs.find(x => x.id === '{target_npc}'); return n ? n.affinity : null; }})()")
+        pg.evaluate(f"""() => {{
+          const P = window.__porong; const n = P.npcs.find(x => x.id === '{target_npc}');
+          P.S.pos.x = n.x + 0.5; P.S.pos.y = n.y + 0.5; P.sendMove(true);
+          P.S.ws.send(JSON.stringify({{ t: 'npc_talk', npcId: n.id }}));
+        }}""")
+        pg.wait_for_selector("#mNpc.open", timeout=5000); pg.wait_for_timeout(350)
+        aff_txt_before = pg.inner_text("#npcAffNum").strip()
+        pg.click("#npcGiftToggle"); pg.wait_for_timeout(250)
+        ok("선물 주기 목록에 제작한 이슬딸기 잼 표시",
+           pg.locator("#npcGifts .npc-gift-item:has-text('이슬딸기 잼')").count() == 1)
+        pg.click("#npcGifts .npc-gift-item:has-text('이슬딸기 잼') .btn"); pg.wait_for_timeout(800)
+        aff_txt_after = pg.inner_text("#npcAffNum").strip()
+        try:
+            d_aff = int(aff_txt_after) - int(aff_txt_before)
+        except Exception:
+            d_aff = None
+        ok("제작 선물 선물 → 보유 선물 소모 · 호감도 상승(최애 +18~25)",
+           ((pg.evaluate("(window.__porong.S.me.gifts && window.__porong.S.me.gifts.dewberry_jam) || 0") == 0))
+           and (d_aff is not None and d_aff > 0) and (not lover or (18 <= d_aff <= 25)),
+           f"{aff_txt_before} → {aff_txt_after} (lover={bool(lover)})")
+        pg.screenshot(path=os.path.join(OUT, "flow-gh-gift.png"))
+        pg.click("#mNpc .x"); pg.wait_for_timeout(200)
+
+        # 3-3) 🌾 야외 밭: 다 자란 작물 탭 → 걸어가서 수확 · 빈 밭에 씨앗 심기
+        idx = pg.evaluate("Number(Object.keys(window.__porong.farm).find(k => window.__porong.farm[k].readyAt === 0))")
+        crop_key = pg.evaluate(f"window.__porong.farm['{idx}'].crop")
+        fx0, fy0 = idx % 48, idx // 48
+        pg.evaluate(f"""() => {{ const P = window.__porong;
+          const opts = [[{fx0}+1,{fy0}],[{fx0}-1,{fy0}],[{fx0},{fy0}+1],[{fx0},{fy0}-1],[{fx0},{fy0}]];
+          for (const [x, y] of opts) {{ if (x < 0 || y < 0 || x >= 48 || y >= 48) continue; const t = P.T.tiles[y * 48 + x]; if (t === 'w' || t === 'g' || t === 's' || t === 'p' || t === 'd') {{ P.S.pos.x = x + 0.5; P.S.pos.y = y + 0.5; P.S.path = []; P.sendMove(true); break; }} }}
+          const t = P.tileScreen({fx0}, {fy0}, P.T.heights[{fy0} * 48 + {fx0}] || 0); P.setCamera(t.sx, t.sy, 1.7);
+        }}""")
+        pg.wait_for_timeout(400)
+        pt = pg.evaluate(f"window.__porong.farmPoint({idx})")
+        before_crop = pg.evaluate(f"(window.__porong.S.me.garden.crops || {{}}).{crop_key} || 0")
+        pg.mouse.click(pt["x"], pt["y"])
+        harvested = False
+        for _ in range(28):
+            pg.wait_for_timeout(300)
+            if (pg.evaluate(f"(window.__porong.S.me.garden.crops || {{}}).{crop_key} || 0")) > before_crop:
+                harvested = True; break
+        ok("야외 밭 작물 탭 → 걸어가서 수확(작물 +1 · 다시 자람)", harvested and pg.evaluate(f"window.__porong.farm['{idx}'].regrow") is True,
+           f"{crop_key} {before_crop}→{pg.evaluate(f'(window.__porong.S.me.garden.crops || {{}}).{crop_key}')}")
+        pg.screenshot(path=os.path.join(OUT, "flow-farm-harvest.png"))
+        empty_idx = pg.evaluate("""(() => { const P = window.__porong; const f = P.farm || {}; const empties = [];
+          for (let i = 0; i < P.T.tiles.length; i++) if (P.T.tiles[i] === 'd' && !(i in f)) empties.push(i);
+          if (!empties.length) return -1;
+          const clear = empties.find(i => { const x = i % 48, y = Math.floor(i / 48); return !f[(y + 1) * 48 + x + 1] && !f[y * 48 + x + 1] && !f[(y + 1) * 48 + x]; });
+          return clear !== undefined ? clear : empties[0]; })()""")
+        if empty_idx >= 0:
+            ex, ey = empty_idx % 48, empty_idx // 48
+            pg.evaluate(f"""() => {{ const P = window.__porong;
+              const opts = [[{ex}+1,{ey}],[{ex}-1,{ey}],[{ex},{ey}+1],[{ex},{ey}-1],[{ex},{ey}]];
+              for (const [x, y] of opts) {{ if (x < 0 || y < 0 || x >= 48 || y >= 48) continue; const t = P.T.tiles[y * 48 + x]; if (t === 'w' || t === 'g' || t === 's' || t === 'p' || t === 'd') {{ P.S.pos.x = x + 0.5; P.S.pos.y = y + 0.5; P.S.path = []; P.sendMove(true); break; }} }}
+              const t = P.tileScreen({ex}, {ey}, P.T.heights[{ey} * 48 + {ex}] || 0); P.setCamera(t.sx, t.sy, 1.7);
+            }}""")
+            pg.wait_for_timeout(350)
+            ec = pg.evaluate(f"window.__porong.centerOf({ex}, {ey})")
+            pg.mouse.click(ec["x"], ec["y"])
+            pg.wait_for_timeout(2400)
+            ok("빈 밭 탭 → 씨앗 심기 모달", pg.is_visible("#mFarmPick .modal-card") and pg.locator("#farmPickGrid .farm-seed").count() == 4)
+            if pg.is_visible("#mFarmPick .modal-card"):
+                pg.screenshot(path=os.path.join(OUT, "flow-farm-pick.png"))
+                pg.click('#farmPickGrid .farm-seed[data-crop="basil"]'); pg.wait_for_timeout(800)
+                ok("빈 밭에 바질 심기", pg.evaluate(f"(window.__porong.farm['{empty_idx}'] || {{}}).crop") == "basil")
+
         # 4) ⚙️ 설정 모달: 테마 저장 + 닉네임/관계 변경 (어린이/취침 설정 없음) + 친구 코드
         pg.click("#btnSettings"); pg.wait_for_timeout(300)
         settings_text = pg.inner_text("#mSettings")

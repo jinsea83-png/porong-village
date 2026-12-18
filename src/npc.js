@@ -35,13 +35,24 @@ export const GIFT_ITEMS = {
 };
 export const GIFT_ORDER = Object.keys(GIFT_ITEMS);
 
+/* ---------- 온실에서 희귀 작물로 만드는 NPC 최애 선물 4종 (상점에서 팔지 않는다) ---------- */
+export const CRAFT_GIFT_ITEMS = {
+  dewberry_jam: { id: 'dewberry_jam', name: '이슬딸기 잼', emoji: '🍓', desc: '이슬딸기로 만든 달콤한 수제 잼', crafted: true },
+  moontea: { id: 'moontea', name: '달빛 라벤더 차', emoji: '🍵', desc: '달빛 라벤더와 별빛 민트를 우린 차', crafted: true },
+  goldberry_tart: { id: 'goldberry_tart', name: '황금딸기 타르트', emoji: '🥧', desc: '황금딸기와 유리 라벤더를 올린 타르트', crafted: true },
+  rainbow_wreath: { id: 'rainbow_wreath', name: '무지개 왕관 화환', emoji: '🌈', desc: '무지개 왕관으로 엮은 전설의 화환 — 모든 주민이 좋아해요!', crafted: true }
+};
+export const CRAFT_GIFT_ORDER = Object.keys(CRAFT_GIFT_ITEMS);
+/* 상점 선물 + 제작 선물 전체 (주민에게 선물할 때 조회) */
+export const ALL_GIFT_ITEMS = { ...GIFT_ITEMS, ...CRAFT_GIFT_ITEMS };
+
 /* ---------- 주민 NPC 템플릿 16종 ---------- */
 export const NPC_TEMPLATES = [
   {
     id: 'rabbit', name: '토토 할머니', species: '토끼', gender: '여', role: '정원사', sprite: 'npc_rabbit',
     personality: '다정하고 잔소리 많은 할머니',
     speechStyle: '다정한 존댓말 · "~란다"',
-    favoriteGifts: ['carrot_cake', 'flower_bouquet'],
+    favoriteGifts: ['carrot_cake', 'flower_bouquet', 'dewberry_jam', 'rainbow_wreath'],
     dislikedTopics: ['시끄러운 음악', '서두르는 것'],
     firstMeet: '어머, 새로 온 이웃이구나! 나는 토토 할머니란다. 이 정원은 내가 오십 년째 돌보고 있지.',
     openings: {
@@ -90,7 +101,7 @@ export const NPC_TEMPLATES = [
     id: 'cat', name: '도토', species: '고양이', gender: '남', role: '목수', sprite: 'npc_cat',
     personality: '까칠하지만 속정 깊은 츤데레',
     speechStyle: '까칠한 반말 · "흥, 어쩔 수 없지"',
-    favoriteGifts: ['shiny_pebble', 'starry_tea'],
+    favoriteGifts: ['shiny_pebble', 'starry_tea', 'moontea', 'rainbow_wreath'],
     dislikedTopics: ['잘난 척', '시끄러운 인사'],
     firstMeet: '흥, 새로 온 녀석이냐? 나는 목수 고양이 도토다. …인사는 됐고, 발 밟지 마라.',
     openings: {
@@ -139,7 +150,7 @@ export const NPC_TEMPLATES = [
     id: 'corgi', name: '코코', species: '웰시코기', gender: '남', role: '제빵사', sprite: 'npc_corgi',
     personality: '수다스럽고 에너지 넘치는 제빵사',
     speechStyle: '신나는 반말 · "~했지롱!"',
-    favoriteGifts: ['honey_jar', 'berry_basket'],
+    favoriteGifts: ['honey_jar', 'berry_basket', 'dewberry_jam', 'rainbow_wreath'],
     dislikedTopics: ['조용한 침묵', '다이어트'],
     firstMeet: '안녕안녕! 나는 제빵사 코코라고 해! 냄새가 좋지롱? 방금 갓 구운 식빵이 나왔단 말이야!',
     openings: {
@@ -188,7 +199,7 @@ export const NPC_TEMPLATES = [
     id: 'raccoon', name: '밤손', species: '너구리', gender: '남', role: '천문학자', sprite: 'npc_raccoon',
     personality: '시적이고 감성적인 천문학자',
     speechStyle: '시적인 존댓말 · 별 이야기',
-    favoriteGifts: ['starry_tea', 'shiny_pebble'],
+    favoriteGifts: ['starry_tea', 'shiny_pebble', 'moontea', 'rainbow_wreath'],
     dislikedTopics: ['환한 낮', '조급함'],
     firstMeet: '고요한 밤의 산책자여, 안녕하세요. 저는 너구리 천문학자 밤손이라 합니다. 별빛이 머무는 곳을 지키고 있지요.',
     openings: {
@@ -237,7 +248,7 @@ export const NPC_TEMPLATES = [
     id: 'fox', name: '루미', species: '아기 여우', gender: '여', role: '상인', sprite: 'char_fox',
     personality: '장난꾸러기 말썽꾸러기 상인',
     speechStyle: '장난스러운 반말 · "~하실 분, 이리 오세용!"',
-    favoriteGifts: ['berry_basket', 'honey_jar'],
+    favoriteGifts: ['berry_basket', 'honey_jar', 'goldberry_tart', 'rainbow_wreath'],
     dislikedTopics: ['깎아 달라는 요구'],
     firstMeet: '야호! 손님이다 손님! 나는 꼬마 상인 루미! 안 팔 물건이 없는 가게라고~ 손님, 뭐 살래? ㅎㅎ',
     openings: {
@@ -286,7 +297,7 @@ export const NPC_TEMPLATES = [
     id: 'deer', name: '다래', species: '사슴', gender: '여', role: '약초사', sprite: 'npc_deer',
     personality: '차분하고 상냥한 약초사',
     speechStyle: '차분한 존댓말',
-    favoriteGifts: ['flower_bouquet', 'starry_tea'],
+    favoriteGifts: ['flower_bouquet', 'starry_tea', 'moontea', 'rainbow_wreath'],
     dislikedTopics: ['약 무시', '과한 소음'],
     firstMeet: '안녕하세요… 저는 약초사 다래라고 합니다. 이 숲의 풀과 꽃은 모두 약이 된답니다.',
     openings: {
@@ -335,7 +346,7 @@ export const NPC_TEMPLATES = [
     id: 'mushroom', name: '송이', species: '버섯 요정', gender: '중성', role: '숲지기', sprite: 'char_mushroom',
     personality: '엉뚱하고 사랑스러운 버섯 요정',
     speechStyle: '엉뚱한 존댓말 · "버섯버섯!"',
-    favoriteGifts: ['berry_basket', 'honey_jar'],
+    favoriteGifts: ['berry_basket', 'honey_jar', 'goldberry_tart', 'rainbow_wreath'],
     dislikedTopics: ['우산', '소금 뿌리기'],
     firstMeet: '버섯버섯! 안녕하세요, 송이입니다! 비 오는 날이 제일 기분 좋아요. 물이 스며드는 촉감이 버섯버섯하거든요!',
     openings: {
@@ -384,7 +395,7 @@ export const NPC_TEMPLATES = [
     id: 'painter', name: '피오나', species: '인간', gender: '여', role: '화가', sprite: 'char_florist',
     personality: '열정 넘치는 화가',
     speechStyle: '열정적인 반말 · "와, 이건 예술이야!"',
-    favoriteGifts: ['flower_bouquet', 'carrot_cake'],
+    favoriteGifts: ['flower_bouquet', 'carrot_cake', 'goldberry_tart', 'rainbow_wreath'],
     dislikedTopics: ['작품 무시', '회색빛 하루'],
     firstMeet: '와! 새 얼굴이다! 나는 화가 피오나! 지금 이 마을 색감에 완전 반했어. 너도 그림 좋아해?',
     openings: {
@@ -433,7 +444,7 @@ export const NPC_TEMPLATES = [
     id: 'otter', name: '몽글', species: '수달', gender: '남', role: '낚시꾼', sprite: 'npc_otter',
     personality: '수줍고 조용한 낚시꾼',
     speechStyle: '수줍은 더듬는 존댓말',
-    favoriteGifts: ['berry_basket', 'honey_jar'],
+    favoriteGifts: ['berry_basket', 'honey_jar', 'dewberry_jam', 'rainbow_wreath'],
     dislikedTopics: ['소란', '물 낭비'],
     firstMeet: '아… 안, 안녕하세요. 저는 낚시꾼 수달 몽글이라고 해요. 저, 저기… 반가워요.',
     openings: {
@@ -482,7 +493,7 @@ export const NPC_TEMPLATES = [
     id: 'swan', name: '세레나', species: '백조', gender: '여', role: '음악가', sprite: 'npc_swan',
     personality: '도도하고 우아한 음악가',
     speechStyle: '도도한 존댓말',
-    favoriteGifts: ['flower_bouquet', 'starry_tea'],
+    favoriteGifts: ['flower_bouquet', 'starry_tea', 'moontea', 'rainbow_wreath'],
     dislikedTopics: ['음치 소리', '흐트러진 깃'],
     firstMeet: '흐음, 당신이 새로 온 사람이군요. 저는 백조 음악가 세레나입니다. 발걸음 소리가 조금 시끄럽네요.',
     openings: {
@@ -531,7 +542,7 @@ export const NPC_TEMPLATES = [
     id: 'bear', name: '우람', species: '곰', gender: '남', role: '대장장이', sprite: 'npc_bear',
     personality: '씩씩하고 믿음직한 대장장이',
     speechStyle: '씩씩한 반말 · "하하! 맡겨 둬!"',
-    favoriteGifts: ['honey_jar', 'carrot_cake'],
+    favoriteGifts: ['honey_jar', 'carrot_cake', 'dewberry_jam', 'rainbow_wreath'],
     dislikedTopics: ['힘빼는 말'],
     firstMeet: '하하하! 새 친구구나! 나는 대장장이 곰 우람이라고 한다! 뭐든 고장 나면 나한테 가져와!',
     openings: {
@@ -580,7 +591,7 @@ export const NPC_TEMPLATES = [
     id: 'owl', name: '올리버', species: '부엉이', gender: '남', role: '사서', sprite: 'npc_owl',
     personality: '몽상가 같은 부엉이 사서',
     speechStyle: '몽상가 존댓말 · "후후, 책 속에서 읽은 것처럼…"',
-    favoriteGifts: ['starry_tea', 'shiny_pebble'],
+    favoriteGifts: ['starry_tea', 'shiny_pebble', 'moontea', 'rainbow_wreath'],
     dislikedTopics: ['책 접기', '울음소리 흉내'],
     firstMeet: '부엉, 안녕하세요. 저는 사서 부엉이 올리버입니다. 세상의 모든 이야기는 이 서재에 잠들어 있지요.',
     openings: {
@@ -629,7 +640,7 @@ export const NPC_TEMPLATES = [
     id: 'frog', name: '토실', species: '개구리', gender: '남', role: '탐험가', sprite: 'npc_frog',
     personality: '호기심 많은 탐험가',
     speechStyle: '호기심 많은 반말 · "개굴! 이건 뭐지?"',
-    favoriteGifts: ['berry_basket', 'shiny_pebble'],
+    favoriteGifts: ['berry_basket', 'shiny_pebble', 'goldberry_tart', 'rainbow_wreath'],
     dislikedTopics: ['집에만 있자'],
     firstMeet: '개굴! 안녕! 나는 탐험가 개구리 토실이야! 이 마을에도 신기한 게 엄청 많아 보여서 두근두근거려!',
     openings: {
@@ -678,7 +689,7 @@ export const NPC_TEMPLATES = [
     id: 'sheep', name: '몽실', species: '양', gender: '여', role: '직조공', sprite: 'npc_sheep',
     personality: '다정하고 포근한 직조공',
     speechStyle: '다정한 존댓말',
-    favoriteGifts: ['flower_bouquet', 'honey_jar'],
+    favoriteGifts: ['flower_bouquet', 'honey_jar', 'goldberry_tart', 'rainbow_wreath'],
     dislikedTopics: ['거친 말'],
     firstMeet: '안녕하세요… 저는 직조공 양 몽실이라고 합니다. 이 마을의 따뜻한 담요는 제가 짜는 거예요.',
     openings: {
@@ -727,7 +738,7 @@ export const NPC_TEMPLATES = [
     id: 'squirrel', name: '도담', species: '다람쥐', gender: '여', role: '우체부', sprite: 'npc_squirrel',
     personality: '명랑하고 성급한 우체부',
     speechStyle: '명랑하고 빠른 반말',
-    favoriteGifts: ['carrot_cake', 'berry_basket'],
+    favoriteGifts: ['carrot_cake', 'berry_basket', 'dewberry_jam', 'rainbow_wreath'],
     dislikedTopics: ['느림', '십 년 후 이야기'],
     firstMeet: '빠샤! 안녕! 나는 우체부 다람쥐 도담! 편지 배달은 내가 세상에서 제일 빨라! 빨리빨리!',
     openings: {
@@ -776,7 +787,7 @@ export const NPC_TEMPLATES = [
     id: 'hedgehog', name: '가시', species: '고슴도치', gender: '남', role: '조각가', sprite: 'npc_hedgehog',
     personality: '무뚝뚝하지만 속정 깊은 조각가',
     speechStyle: '무뚝뚝한 반말 · "…뭐."',
-    favoriteGifts: ['shiny_pebble', 'flower_bouquet'],
+    favoriteGifts: ['shiny_pebble', 'flower_bouquet', 'moontea', 'rainbow_wreath'],
     dislikedTopics: ['서두름', '만지려는 손'],
     firstMeet: '…나? 조각가 고슴도치 가시다. …가시 조심해라. 다치기 싫으면 뒤에서 보면 돼.',
     openings: {
@@ -1145,9 +1156,9 @@ export function giveNpcGift(p, r, npcId, itemId, pos, meView, cfg = {}, now = Da
   const npc = findNpc(p, npcId);
   if (!npc) return { ok: false, code: 'no-npc', error: '그 주민은 지금 마을에 없어요.' };
   if (!nearNpc(npc, pos)) return { ok: false, code: 'too-far', error: '주민에게 가까이 걸어가야 선물을 줄 수 있어요.' };
-  const item = GIFT_ITEMS[itemId];
+  const item = ALL_GIFT_ITEMS[itemId];
   if (!item) return { ok: false, error: '알 수 없는 선물이에요.' };
-  if (!p.gifts || !p.gifts[itemId]) return { ok: false, code: 'no-item', error: '그 선물이 없어요. 상점의 🎁 선물 탭에서 살 수 있어요.' };
+  if (!p.gifts || !p.gifts[itemId]) return { ok: false, code: 'no-item', error: item && item.crafted ? '그 선물이 없어요. 🌿 온실의 🎁 선물 제작에서 만들 수 있어요.' : '그 선물이 없어요. 상점의 🎁 선물 탭에서 살 수 있어요.' };
   const t = templateOf(npc);
   p.gifts[itemId] -= 1;
   if (p.gifts[itemId] <= 0) delete p.gifts[itemId];
