@@ -143,7 +143,12 @@ try {
   const meta = await (await fetch(`${BASE}/api/meta`)).json();
   check('P11 meta: /api/meta 에 cooking(레시피 34종)·flea(토·일 10:00~22:00)·post(타임캡슐 7일)·v3sites 포함',
     meta.cooking?.recipes?.length === 34 && meta.flea?.windowText?.includes('토·일 10:00~22:00') && meta.flea?.days?.join(',') === '6,0'
-    && meta.post?.limits?.capsuleDays === 7 && meta.v3sites?.teahouse?.x === 27 && meta.v3sites?.teahouse?.y === 22 && meta.v3sites?.post?.x === 16 && meta.v3sites?.post?.y === 22
+    && meta.post?.limits?.capsuleDays === 7 && meta.v3sites?.teahouse?.x === 31 && meta.v3sites?.teahouse?.y === 19 && meta.v3sites?.post?.x === 15 && meta.v3sites?.post?.y === 19
+    && meta.v3sites?.flea?.owner?.x === 32 && meta.v3sites?.flea?.owner?.y === 32 && meta.v3sites?.flea?.sign?.x === 34 && meta.v3sites?.flea?.sign?.y === 27
+    && Array.isArray(meta.v3sites?.flea?.guests) && meta.v3sites.flea.guests.length === 3
+    && Math.hypot(meta.v3sites.teahouse.x - meta.v3sites.post.x, meta.v3sites.teahouse.y - meta.v3sites.post.y) >= 12
+    && Math.hypot(meta.v3sites.teahouse.x - meta.v3sites.flea.owner.x, meta.v3sites.teahouse.y - meta.v3sites.flea.owner.y) >= 12
+    && Math.hypot(meta.v3sites.post.x - meta.v3sites.flea.owner.x, meta.v3sites.post.y - meta.v3sites.flea.owner.y) >= 12
     && meta.cooking?.recipes?.every(r => Array.isArray(r.needs) && r.needs.length > 0 && r.buff?.type && r.buff?.pct > 0),
     JSON.stringify({ rec: meta.cooking?.recipes?.length, days: meta.flea?.days, cap: meta.post?.limits?.capsuleDays, sites: meta.v3sites }));
 
@@ -156,7 +161,7 @@ try {
   check('P11 입장: me.cooking 기본값(34종·버프 0·도감 0) · me.post 요약 0 · village.flea(열림) · postCapsules [] ',
     snap.me.cooking?.totalRecipes === 34 && snap.me.cooking.activeBuffs.length === 0 && snap.me.cooking.discoveredCount === 0
     && snap.me.post?.unread === 0 && snap.me.post?.inboxCount === 0
-    && snap.village.flea?.open === true && snap.village.flea.reason === 'forced' && snap.village.flea.guestSlots.length === 3 && snap.village.flea.guestSlots[2].x === 20
+    && snap.village.flea?.open === true && snap.village.flea.reason === 'forced' && snap.village.flea.guestSlots.length === 3 && snap.village.flea.guestSlots[2].x === 29 && snap.village.flea.guestSlots[2].y === 32 && snap.village.flea.ownerSlot?.x === 32 && snap.village.flea.ownerSlot?.y === 32
     && Array.isArray(snap.village.postCapsules) && snap.village.postCapsules.length === 0,
     JSON.stringify({ ck: snap.me.cooking && { t: snap.me.cooking.totalRecipes, b: snap.me.cooking.activeBuffs }, flea: snap.village.flea && { open: snap.village.flea.open, r: snap.village.flea.reason }, caps: snap.village.postCapsules }));
 
@@ -280,11 +285,11 @@ try {
     bAfter - bBefore === 5 * perCrop + 1 && /풍년 버프 보너스 \+1/.test(harvestToasts[4] || '') && (meAfterCharge.cooking?.harvestCharge ?? -1) === 0 && harvestToasts.slice(0, 4).every(t => !/풍년 버프/.test(t)),
     JSON.stringify({ bBefore, bAfter, perCrop, lastToast: harvestToasts[4], charge: meAfterCharge.cooking?.harvestCharge }));
 
-  /* ---------- 찻집 자리 버프: 찻집(27,22) 근처에서 먹기 ---------- */
+  /* ---------- 찻집 자리 버프: 찻집(31,19) 근처에서 먹기 ---------- */
   mk = owner.mark();
   owner.send({ t: 'cook', id: 'strawberry_smoothie' });
   await owner.waitFor('cooking', 3000, m => (m.cooking.dishes.strawberry_smoothie || 0) === 1, mk);
-  owner.send({ t: 'move', x: 26.6, y: 22.6, dir: 'down', moving: false }); await sleep(120);
+  owner.send({ t: 'move', x: 30.6, y: 19.6, dir: 'down', moving: false }); await sleep(120);
   mk = owner.mark();
   owner.send({ t: 'eat_dish', id: 'strawberry_smoothie' });
   const eat4 = await owner.waitFor('cooking', 3000, m => m.cooking.activeBuffs.some(b => b.type === 'move' && b.boosted), mk);
@@ -345,8 +350,8 @@ try {
   /* ---------- 🛍️ 주간 플리마켓 ---------- */
   const fleaOwner = await owner.waitFor('flea', 4500, m => (m.flea?.guests?.length || 0) >= 1 && m.flea.guests[0].ownerNick === '손님');
   const fv = fleaOwner && fleaOwner.flea;
-  check('🛍️ 플리마켓 뷰(마을 주인): 열림(forced) · 손님 가판대 게스트 슬롯(26,27) 배정 · guestSlots 3개',
-    !!fv && fv.open === true && fv.guests.length === 1 && fv.guests[0].slot.x === 26 && fv.guests[0].slot.y === 27 && fv.guestSlots.length === 3,
+  check('🛍️ 플리마켓 뷰(마을 주인): 열림(forced) · 손님 가판대 게스트 슬롯(29,29) 배정 · guestSlots 3개',
+    !!fv && fv.open === true && fv.guests.length === 1 && fv.guests[0].slot.x === 29 && fv.guests[0].slot.y === 29 && fv.guestSlots.length === 3,
     JSON.stringify(fv && { open: fv.open, guests: fv.guests.map(g => ({ n: g.ownerNick, slot: g.slot })) }));
 
   /* 주인 물물교환 등록: 바질 1 ↔ 딸기 1 */

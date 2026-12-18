@@ -3,7 +3,7 @@
    - 레벨별 야외 가구 소품 12종 해금 → 🎀 꾸미기 드로어에서 풀밭('g') 타일 위 배치/이동/회수
    - 소품은 타일 보행 판정을 바꾸지 않는다(순수 장식 · drawScene 깊이 정렬에만 참여) */
 import crypto from 'node:crypto';
-import { MAP_N, MAP_TILES, idxOf, inMap, GH } from './terrain.js';
+import { MAP_N, MAP_TILES, idxOf, inMap, GH, isV3CourtTile } from './terrain.js';
 import { LANDMARK_SITE } from './landmark.js';
 import { MURAL_SITE } from './mural.js';
 import { repBuffMul } from './cooking.js';   // Phase 11: 🍳 요리 '명성 부스트' 버프 배율(활성 버프 없으면 1)
@@ -218,7 +218,7 @@ function tileFreeForDecor(map, decor, x, y, ignoreId = null) {
   if ((map.buildings || []).some(b => b.x === x && b.y === y)) return { ok: false, code: 'bad-tile', error: '건물 위에는 놓을 수 없어요.' };
   if (GH.some(([gx, gy]) => gx === x && gy === y)) return { ok: false, code: 'bad-tile', error: '온실 위에는 소품을 놓을 수 없어요.' };
   if ((x === LANDMARK_SITE.x && y === LANDMARK_SITE.y) || (x === MURAL_SITE.x && y === MURAL_SITE.y)) return { ok: false, code: 'bad-tile', error: '랜드마크·벽화가 서는 자리예요.' };
-  if ((x === 27 && y === 22) || (x === 16 && y === 22) || (x === 15 && y === 22)) return { ok: false, code: 'bad-tile', error: '찻집·우체국 자리예요.' };
+  if (isV3CourtTile(x, y)) return { ok: false, code: 'bad-tile', error: '찻집·우체국·플리마켓 시설 구역이에요.' };
   if ((decor || []).some(d => d.x === x && d.y === y && d.id !== ignoreId)) return { ok: false, code: 'occupied', error: '이미 다른 소품이 놓여 있어요.' };
   return { ok: true };
 }

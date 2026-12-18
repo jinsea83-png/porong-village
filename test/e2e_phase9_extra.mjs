@@ -49,7 +49,7 @@ function unitTests() {
   const prN = marketPrice(normal.kind, normal.key, t1);
   check('시세: 상승 품목 가격 ×배율 · 비상승 품목 기본가 · 없는 품목 null', pr.price === Math.round(pr.base * pr.mult) && pr.boosted === true && prN.mult === 1 && prN.price === prN.base && prN.boosted === false && marketPrice('crop', 'nope', t1) === null, JSON.stringify({ pr, prN }));
   const meta = marketMeta();
-  check('시세 메타: 카탈로그·한도·가판대 좌표', meta.site.x === 27 && meta.site.y === 27 && meta.catalog.length === 66 && meta.config.stallDailyBuyLimit === 10 && meta.config.boostMin === 1.5 && meta.config.boostMax === 2.0, JSON.stringify(meta.config));
+  check('시세 메타: 카탈로그·한도·가판대 좌표', meta.site.x === 32 && meta.site.y === 32 && meta.catalog.length === 66 && meta.config.stallDailyBuyLimit === 10 && meta.config.boostMin === 1.5 && meta.config.boostMax === 2.0, JSON.stringify(meta.config));
 
   /* 🎆 주말 축제 */
   check('축제: 금요일 21시 KST = 주말 저녁 진행', isWeekendEvening(TZ('2026-12-18T21:00:00+09:00')) === true && isWeekendDay(TZ('2026-12-18T21:00:00+09:00')) === true, '');
@@ -232,7 +232,7 @@ const runServerTests = async (server) => {
     const snap = jO.snapshot;
     check('입장 스냅샷: 오늘의 시세 2~3종 · 전체 50종 가격 · 가판대/축제 · 펫/일일한도',
       snap.market && snap.market.boosted.length >= 2 && snap.market.items.length === 66
-      && snap.village.stall && snap.village.stall.site.x === 27 && snap.village.stall.listings.length === 0
+      && snap.village.stall && snap.village.stall.site.x === 32 && snap.village.stall.site.y === 32 && snap.village.stall.listings.length === 0
       && snap.village.festival && snap.village.festival.loopSec === 28 && snap.village.festival.shots === 47
       && snap.me.pets.pets.length === 3 && snap.me.pets.owned.length === 0
       && snap.me.marketDaily.sellLimit === 4 && snap.me.marketDaily.listLimit === 6 && snap.me.marketDaily.buyLimit === 3,

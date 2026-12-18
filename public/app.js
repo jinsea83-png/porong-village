@@ -64,7 +64,7 @@ const RARE_STYLE_LABEL = { starlight_knight: '별빛 기사', moon_fairy: '달�
 const isRareStyle = s => RARE_STYLE_ORDER.includes(s);
 const NICK_SUGGESTIONS = ['포롱이', '민들레', '해바라기', '구름', '이슬', '단풍', '별빛', '바람'];
 /* ---------- Phase 9 추가: 🧺 가판대 · 🎆 축제 등불 좌표 ---------- */
-const STALL_SITE = { x: 27, y: 27 };
+const STALL_SITE = { x: 32, y: 32 };   // 🛍️ 플리마켓 광장(남동 구역) 주인 가판대 — 서버 terrain.js V3_LOTS.flea.owner 와 동일
 const FESTIVAL_LANTERNS = [[19, 23], [28, 24], [23, 19], [24, 28], [20, 21], [27, 26]];
 const FESTIVAL_CLIENT = { startMin: 18 * 60, endMin: 24 * 60, weekendDays: [5, 6, 0], loopSec: 28, shots: 47, windowText: '금·토·일 18:00~24:00 (KST)' };
 
@@ -1930,27 +1930,15 @@ const CROP_VIS = {
   lavender: { c: '#a48be0', name: '라벤더', emoji: '💜' },
   goldapple: { c: '#f2c14e', name: '황금사과', emoji: '🍏' }
 };
-/* ---------- 🌿 온실 단계별 장식(2~5단계) — 낮에는 꽃 상자·덩굴·아치·황금 별빛 캐노피 ----------
-   lv2: 꽃 상자 2개 + 햇살 돔
-   lv3: 꽃 상자 4개 + 처마 전구 줄 + 덩굴 1개 + 작은 별 장식
-   lv4: + 초록 아치 · 달빛 등불 2개 · 덩굴 2개 · 꽃 상자 6개
-   lv5: + 황금빛 덩굴 3개 · 오로라 리본 · 황금 왕관 · 반짝이는 별빛 캐노피 */
-function ghVine(g, x0, y0, cx, cy, x1, y1, n, seed, golden) {
-  g.save();
-  g.strokeStyle = golden ? '#c9952e' : '#4c8d3c';
-  g.lineWidth = 1.6;
-  g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo(cx, cy, x1, y1); g.stroke();
-  for (let i = 1; i <= n; i++) {
-    const u = i / (n + 1);
-    const x = (1 - u) * (1 - u) * x0 + 2 * (1 - u) * u * cx + u * u * x1;
-    const y = (1 - u) * (1 - u) * y0 + 2 * (1 - u) * u * cy + u * u * y1;
-    const side = (i + seed) % 2 ? 1 : -1;
-    g.fillStyle = golden ? (i % 3 === 0 ? '#ffe08a' : '#7fbf3f') : (i % 3 === 0 ? '#7fd25a' : '#5fa548');
-    g.beginPath(); g.ellipse(x + side * 3.2, y - 1.2, 3.4, 1.8, side * 0.55, 0, Math.PI * 2); g.fill();
-    if ((i + seed) % 4 === 0) ghFlower(g, x - side * 2.4, y + 1, 2.4, golden ? '#ffd166' : (i % 8 === 0 ? '#f48fb1' : '#ffe28a'));
-  }
-  g.restore();
-}
+/* ---------- 🌿 온실 단계별 장식(1~5단계) — 아이소메트릭 다이오라마 스타일 주변 오브제 ----------
+   기존의 정면 2D 꽃상자·전구줄·덩굴을 없애고, 온실 기단(2:1 마름모, 중심 gy-36.6)의 두 앞변
+   (SW면 v=+2.2 · SE면 u=+2.2)을 따라 돌 정돈 · 꽃화단 · 등각 화분 상자 · 풍성한 꽃포기 ·
+   등각 등불 기둥과 전구 가랜드 · 꽃 아치 · 별빛 캐노피로 다시 그렸다. (3D 디오라마 · 카툰 공용)
+   lv1: 앞변 디딤돌 + 꽃포기 정돈 (기본 온실도 허전하지 않게)
+   lv2: + 등각 화분 상자 2개 · 모양 화분 2개
+   lv3: + 등각 등불 기둥 2개 · 전구 가랜드 · 장미 덩굴 2개
+   lv4: + 꽃 아치 · 초승달 · 덩굴 3개 · 작은 별
+   lv5: + 황금 화분 · 오로라 리본 · 황금 왕관 · 별빛 캐노피 · 반딧불 */
 function ghFlower(g, x, y, r, col) {
   g.save();
   g.fillStyle = col;
@@ -1958,168 +1946,282 @@ function ghFlower(g, x, y, r, col) {
   g.fillStyle = '#fff3b0'; g.beginPath(); g.arc(x, y, r * 0.5, 0, Math.PI * 2); g.fill();
   g.restore();
 }
-function ghFlowerBox(g, x, y, w, cart, cols) {
-  g.save();
-  g.fillStyle = 'rgba(46,32,18,.2)';
-  g.beginPath(); g.ellipse(x, y + 1.5, w * 0.56, 2.4, 0, 0, Math.PI * 2); g.fill();
-  g.fillStyle = cart ? '#a66b3d' : '#9c6a44';
-  g.beginPath(); if (g.roundRect) g.roundRect(x - w / 2, y - 5.5, w, 6.5, 1.8); else g.rect(x - w / 2, y - 5.5, w, 6.5); g.fill();
-  if (cart) { g.strokeStyle = '#1d160f'; g.lineWidth = 1.2; g.stroke(); }
-  g.fillStyle = cart ? '#7fd25a' : '#6aa84e';
-  const n = Math.max(3, Math.round(w / 4.2));
-  for (let i = 0; i < n; i++) {
-    const fx = x - w / 2 + 2.6 + i * ((w - 5.2) / Math.max(1, n - 1));
-    g.beginPath(); g.ellipse(fx, y - 6.5, 2.6, 2.0, 0, 0, Math.PI * 2); g.fill();
-    ghFlower(g, fx, y - 8.2 - ((i % 2) * 1.2), 2.1, cols[i % cols.length]);
-  }
-  g.restore();
+/** 온실 기단 중심을 원점으로 한 등각 좌표 (half-width 70.4px ↔ a=2.2) */
+function ghIso(sx, gy) {
+  const cy = gy - 36.6;
+  const pt = (u, v, z) => [sx + (u - v) * 16, cy + (u + v) * 8 - (z || 0)];
+  return pt;
 }
 function drawGreenhouseEvolution(g, sx, sy, lv, ts) {
-  if (lv < 2) return;
+  if (lv < 1) return;
   const t = ts / 1000;
   const cart = isCartoon();
-  const gy = sy + 17;                       // 온실 그림 바닥(y)
-  const imgTop = gy - 116.6;                // 온실 그림 꼭대기
-  const eaveY = imgTop + 52;                // 처마선 높이
-  const ex0 = sx - 50, ex1 = sx + 51;       // 처마 좌우 끝
-  const cols = ['#f48fb1', '#ffe28a', '#c2a6f0', '#ffb7a8'];
-  g.save();
-  g.lineJoin = 'round'; g.lineCap = 'round';
+  const gy = sy + 17;
+  const imgTop = gy - 116.6;
+  const pt = ghIso(sx, gy);
+  const ink = cart ? '#1d160f' : 'rgba(58,42,30,.45)';
+  const lw = cart ? 1.5 : 0.85;
+  const vgrad = (pts, c1, c2) => {
+    if (cart || !c2) return c1;
+    let y0 = Infinity, y1 = -Infinity;
+    for (const p of pts) { if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; }
+    if (y1 - y0 < 0.5) return c1;
+    const gr = g.createLinearGradient(0, y0, 0, y1); gr.addColorStop(0, c1); gr.addColorStop(1, c2); return gr;
+  };
+  const polyF = (pts, fill, lw2) => {
+    g.beginPath(); g.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
+    g.closePath(); g.fillStyle = fill; g.fill();
+    if (lw2 !== 0) { g.strokeStyle = ink; g.lineWidth = lw2 === undefined ? lw : lw2; g.lineJoin = 'round'; g.stroke(); }
+  };
+  const cols = cart ? ['#f48fb1', '#ffe28a', '#c2a6f0', '#ff9a85'] : ['#e896b0', '#eed28e', '#b9a3de', '#e89a8a'];
+  const leafCol = cart ? '#5db84e' : '#669f52', leafCol2 = cart ? '#7fd25a' : '#82b965';
+  const pebble = (x, y, rx, ry, seed) => {
+    const cc = cart ? ['#e8e2d4', '#cfc7b8'] : ['#e2dacb', '#c6beae'];
+    g.fillStyle = 'rgba(46,32,18,.22)'; g.beginPath(); g.ellipse(x, y + 1.3, rx, ry, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = cc[seed % 2]; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = ink; g.lineWidth = cart ? 1.1 : 0.7; g.stroke();
+    g.fillStyle = 'rgba(255,255,255,.4)'; g.beginPath(); g.ellipse(x - rx * 0.25, y - ry * 0.3, rx * 0.45, ry * 0.35, 0, 0, Math.PI * 2); g.fill();
+  };
+  const flowerTuft = (x, y, size, seed) => {
+    /* 잎 3장 + 꽃 2~3송이 (풍성하게) */
+    g.fillStyle = leafCol;
+    g.beginPath(); g.ellipse(x - 4.5 * size, y - 2.5 * size, 4.2 * size, 2.2 * size, -0.5, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.ellipse(x + 4.5 * size, y - 2.5 * size, 4.2 * size, 2.2 * size, 0.5, 0, Math.PI * 2); g.fill();
+    g.fillStyle = leafCol2; g.beginPath(); g.ellipse(x, y - 4.8 * size, 3.4 * size, 2.4 * size, 0, 0, Math.PI * 2); g.fill();
+    ghFlower(g, x - 2.2 * size, y - 6.5 * size, 2.5 * size, cols[seed % cols.length]);
+    ghFlower(g, x + 3.4 * size, y - 5.0 * size, 2.1 * size, cols[(seed + 1) % cols.length]);
+    if (seed % 3 === 0) ghFlower(g, x + 0.6 * size, y - 9.2 * size, 1.9 * size, cols[(seed + 2) % cols.length]);
+  };
+  const planter = (u0, u1, v0, v1, c1, c2, seed) => {
+    /* 등각 나무 화분 상자 + 흙 + 꽃 */
+    polyF([pt(u0, v1, 0), pt(u1, v1, 0), pt(u1, v1, 7.5), pt(u0, v1, 7.5)], vgrad([pt(u0, v1, 0), pt(u0, v1, 7.5)], c1, c2));
+    polyF([pt(u1, v1, 0), pt(u1, v0, 0), pt(u1, v0, 7.5), pt(u1, v1, 7.5)], c2, c2);
+    polyF([pt(u0, v0, 7.5), pt(u1, v0, 7.5), pt(u1, v1, 7.5), pt(u0, v1, 7.5)], cart ? '#6e4a2c' : '#6b4a30', 0);
+    for (let i = 0; i < 4; i++) {
+      const f = (i + 0.5) / 4;
+      const [fx, fy] = pt(u0 + (u1 - u0) * f, v0 + (v1 - v0) * f, 8.2);
+      g.fillStyle = leafCol2; g.beginPath(); g.ellipse(fx - 2, fy, 3.2, 1.8, -0.5, 0, Math.PI * 2); g.fill();
+      g.fillStyle = leafCol; g.beginPath(); g.ellipse(fx + 2, fy, 3.2, 1.8, 0.5, 0, Math.PI * 2); g.fill();
+      ghFlower(g, fx, fy - 3.4 - (i % 2) * 1.2, 2.5, cols[(seed + i) % cols.length]);
+    }
+  };
+  const topiary = (u, v, golden, seed) => {
+    const [px, py] = pt(u, v, 0);
+    /* 화분 */
+    const potC1 = golden ? (cart ? '#ffd166' : '#f0c86a') : (cart ? '#d47b52' : '#c27a55');
+    const potC2 = golden ? (cart ? '#e0a94a' : '#c99a48') : (cart ? '#b05f3c' : '#9c5f42');
+    g.fillStyle = 'rgba(46,32,18,.24)'; g.beginPath(); g.ellipse(px, py + 1, 9, 3.6, 0, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.moveTo(px - 7, py - 10); g.lineTo(px + 7, py - 10); g.lineTo(px + 5.4, py); g.lineTo(px - 5.4, py); g.closePath();
+    g.fillStyle = vgrad([[px, py - 10], [px, py]], potC1, potC2); g.fill(); g.strokeStyle = ink; g.lineWidth = lw; g.stroke();
+    g.beginPath(); g.ellipse(px, py - 10, 7.6, 2.8, 0, 0, Math.PI * 2); g.fillStyle = potC1; g.fill(); g.stroke();
+    /* 잎 공 3덩이 */
+    const ballC = golden ? (cart ? '#e2c24e' : '#d9bc62') : leafCol;
+    for (const [dx, dy, r] of [[0, -19, 8.6], [-5, -15, 6.2], [5, -15, 6.2]]) {
+      g.beginPath(); g.arc(px + dx, py + dy, r, 0, Math.PI * 2); g.fillStyle = ballC; g.fill();
+      if (cart) { g.strokeStyle = ink; g.lineWidth = 1.2; g.stroke(); }
+      g.fillStyle = 'rgba(255,255,255,.3)'; g.beginPath(); g.arc(px + dx - r * 0.3, py + dy - r * 0.35, r * 0.34, 0, Math.PI * 2); g.fill();
+    }
+    for (let i = 0; i < 4; i++) {
+      const a = i * 1.6 + seed;
+      ghFlower(g, px + Math.cos(a) * 5.2, py - 18 + Math.sin(a) * 3.8, 2.2 * 0.78 + 0.7, golden ? '#fff3b0' : cols[(seed + i) % cols.length]);
+    }
+    if (golden) {
+      const tw = 0.35 + 0.5 * Math.abs(Math.sin(t * 2.6 + seed));
+      g.globalAlpha = tw; g.fillStyle = '#fff3b0';
+      for (const [dx, dy] of [[-7, -27], [6, -24], [1, -31]]) { g.beginPath(); g.arc(px + dx, py + dy, 1.5, 0, Math.PI * 2); g.fill(); g.fillRect(px + dx - 3, py + dy - 0.5, 6, 1); g.fillRect(px + dx - 0.5, py + dy - 3, 1, 6); }
+      g.globalAlpha = 1;
+    }
+  };
+  const lanternPost = (u, v, seed) => {
+    const [bx, by] = pt(u, v, 0), [tx2, ty2] = pt(u, v, 48);
+    g.fillStyle = 'rgba(46,32,18,.24)'; g.beginPath(); g.ellipse(bx, by + 1, 8, 3.2, 0, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.ellipse(bx, by, 6.4, 2.6, 0, 0, Math.PI * 2); g.fillStyle = cart ? '#d9d2c4' : '#c7beb0'; g.fill(); g.strokeStyle = ink; g.lineWidth = lw; g.stroke();
+    g.strokeStyle = cart ? '#8f5c2e' : '#8a5e38'; g.lineWidth = cart ? 3.6 : 3.0; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(bx, by - 1); g.lineTo(tx2, ty2 + 4); g.stroke();
+    g.strokeStyle = cart ? '#d39a5c' : 'rgba(210,168,110,.55)'; g.lineWidth = 1.1;
+    g.beginPath(); g.moveTo(bx - 0.8, by - 2); g.lineTo(tx2 - 0.8, ty2 + 4); g.stroke();
+    /* 램프 꼭지 + 매다는 등불 */
+    g.beginPath(); g.arc(tx2, ty2 + 3, 3.4, 0, Math.PI * 2); g.fillStyle = cart ? '#f0c040' : '#e2c070'; g.fill(); g.strokeStyle = ink; g.lineWidth = cart ? 1.3 : 0.8; g.stroke();
+    const sw = Math.sin(t * 1.6 + seed * 1.7) * 1.8;
+    const lx = tx2 + 10 + sw, ly = ty2 + 8;
+    g.strokeStyle = ink; g.lineWidth = 1.0; g.beginPath(); g.moveTo(tx2, ty2 + 5); g.lineTo(lx, ly - 4); g.stroke();
+    const night = typeof ENV !== 'undefined' && ['sunset', 'night'].includes(ENV.phase);
+    const ga = night ? 0.42 + 0.08 * Math.sin(t * 2.4 + seed) : 0.26 + 0.06 * Math.sin(t * 2.2 + seed);
+    const gr = g.createRadialGradient(lx, ly + 2, 1, lx, ly + 2, 20);
+    gr.addColorStop(0, `rgba(255,220,130,${ga})`); gr.addColorStop(1, 'rgba(255,220,130,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(lx, ly + 2, 20, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.moveTo(lx - 6, ly - 2); g.lineTo(lx, ly - 7); g.lineTo(lx + 6, ly - 2); g.closePath(); g.fillStyle = cart ? '#8f5c2e' : '#8a5e38'; g.fill();
+    g.beginPath(); if (g.roundRect) g.roundRect(lx - 5, ly - 2.5, 10, 10, 2.6); else g.rect(lx - 5, ly - 2.5, 10, 10);
+    g.fillStyle = cart ? '#ffe28a' : '#ffe7a3'; g.fill(); g.strokeStyle = ink; g.lineWidth = cart ? 1.3 : 0.8; g.stroke();
+    g.beginPath(); g.moveTo(lx - 3.6, ly + 0.4); g.lineTo(lx - 3.6, ly + 5.2); g.moveTo(lx + 3.6, ly + 0.4); g.lineTo(lx + 3.6, ly + 5.2); g.stroke();
+    return [tx2, ty2 + 4];
+  };
+  const vineOn = (points, golden, seed) => {
+    /* 제어점 목록을 따라 장미 덩굴 (잎·꽃이 풍성하게) */
+    g.strokeStyle = golden ? (cart ? '#d9a93c' : '#c9a04a') : (cart ? '#3f8f3f' : '#4c8d3c');
+    g.lineWidth = cart ? 2.0 : 1.5; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(points[0][0], points[0][1]);
+    for (let i = 1; i < points.length - 1; i += 2) g.quadraticCurveTo(points[i][0], points[i][1], points[i + 1][0], points[i + 1][1]);
+    g.stroke();
+    for (let s = 0; s + 2 < points.length; s += 2) {
+      const [x0, y0] = points[s], [cx2, cy2] = points[s + 1], [x1, y1] = points[s + 2];
+      for (let k = 1; k <= 4; k++) {
+        const u = k / 5;
+        const x = (1 - u) * (1 - u) * x0 + 2 * (1 - u) * u * cx2 + u * u * x1;
+        const y = (1 - u) * (1 - u) * y0 + 2 * (1 - u) * u * cy2 + u * u * y1;
+        const side = (k + seed + s) % 2 ? 1 : -1;
+        g.fillStyle = golden ? (k % 2 ? (cart ? '#e8c25e' : '#d9bc62') : leafCol2) : (k % 2 ? leafCol : leafCol2);
+        g.beginPath(); g.ellipse(x + side * 4.2, y - 1.5, 4.0, 2.1, side * 0.55, 0, Math.PI * 2); g.fill();
+        if (cart) { g.strokeStyle = ink; g.lineWidth = 0.8; g.stroke(); }
+        if ((k + seed) % 2 === 0) {
+          ghFlower(g, x - side * 3.4, y + 1.4, 2.8, golden ? (cart ? '#ffe28a' : '#f3dd96') : (cart ? (k % 4 ? '#ff9fb8' : '#ffe28a') : (k % 4 ? '#e88fae' : '#eed28e')));
+        }
+      }
+    }
+  };
 
-  /* 1) 꽃 상자 — 단계마다 개수가 늘어난다 */
+  g.save(); g.lineJoin = 'round'; g.lineCap = 'round';
+
+  /* ---------- 0) 모든 단계: 앞변 디딤돌 + 꽃포기 정돈 (기본 온실도 허전하지 않게) ---------- */
+  for (let i = 0; i < 12; i++) {
+    const f = i / 11, uu = -2.05 + f * 4.1;
+    if (i % 2 === 0) { const [px, py] = pt(uu, 2.28, 0); pebble(px, py + 0.8, 5.0, 2.5, i); }
+    else { const [fx, fy] = pt(uu, 2.3, 0); flowerTuft(fx, fy, 0.95, i); }
+  }
+  for (let i = 0; i < 12; i++) {
+    const f = i / 11, vv = 2.05 - f * 4.1;
+    if (i % 2 === 0) { const [px, py] = pt(2.28, vv, 0); pebble(px, py + 0.8, 5.0, 2.5, i + 1); }
+    else { const [fx, fy] = pt(2.3, vv, 0); flowerTuft(fx, fy, 0.95, i + 2); }
+  }
+  /* 코너 풀숲 + 꽃 */
+  { const [lx, ly] = pt(-2.3, 2.3, 0); flowerTuft(lx - 1, ly + 1, 1.25, 1); }
+  { const [rx, ry] = pt(2.3, -2.3, 0); flowerTuft(rx + 1, ry + 1, 1.25, 3); }
+  /* 앞 모서리(맨 앞 꼭짓점) 꽃 포인트 */
+  { const [fx, fy] = pt(2.24, 2.24, 0); ghFlower(g, fx, fy - 4, 3.0, cols[lv % 4]); g.fillStyle = leafCol; g.beginPath(); g.ellipse(fx - 4, fy - 1.5, 4.2, 2.1, -0.5, 0, Math.PI * 2); g.fill(); g.beginPath(); g.ellipse(fx + 4, fy - 1.5, 4.2, 2.1, 0.5, 0, Math.PI * 2); g.fill(); }
+
+  /* ---------- 1) 2단계+: 등각 화분 상자 2개 + 모양 화분 2개 ---------- */
   if (lv >= 2) {
-    ghFlowerBox(g, sx - 55, gy - 2, 18, cart, cols);
-    ghFlowerBox(g, sx + 56, gy - 4, 18, cart, cols);
+    planter(-1.82, -0.62, 2.28, 2.6, cart ? '#d39a5c' : '#b98552', cart ? '#8f5c2e' : '#8a5a36', 0);
+    planter(2.28, 2.6, 0.72, 1.9, cart ? '#d39a5c' : '#b98552', cart ? '#8f5c2e' : '#8a5a36', 2);
+    topiary(-2.42, 2.42, false, 1);
+    topiary(2.42, -2.42, false, 3);
   }
+
+  /* ---------- 2) 3단계+: 등각 등불 기둥 2개 + 전구 가랜드 + 장미 덩굴 2개 ---------- */
   if (lv >= 3) {
-    ghFlowerBox(g, sx - 30, gy + 3, 16, cart, cols);
-    ghFlowerBox(g, sx + 30, gy + 2, 16, cart, cols);
+    const topL = lanternPost(-2.58, 2.58, 0);
+    const topR = lanternPost(2.58, -2.58, 1);
+    /* 전구 가랜드 — 두 등불 기둥 꼭지 사이로 처지는 곡선 */
+    const cxg = sx, cyg = gy - 16;
+    g.strokeStyle = cart ? '#2f2317' : 'rgba(70,52,32,.65)'; g.lineWidth = cart ? 1.4 : 1.1;
+    g.beginPath(); g.moveTo(topL[0], topL[1]); g.quadraticCurveTo(cxg, cyg, topR[0], topR[1]); g.stroke();
+    const nb = lv === 3 ? 9 : lv === 4 ? 12 : 15;
+    for (let i = 1; i < nb; i++) {
+      const u = i / nb, iu = 1 - u;
+      const bx = iu * iu * topL[0] + 2 * iu * u * cxg + u * u * topR[0];
+      const by = iu * iu * topL[1] + 2 * iu * u * cyg + u * u * topR[1];
+      const tw = 0.62 + 0.38 * Math.sin(t * 2.7 + i * 1.4);
+      const bc = lv >= 5 ? (i % 3 === 0 ? '#ffd166' : i % 3 === 1 ? '#ffb3d1' : '#9fe0ff') : (i % 3 === 1 ? '#ffd88a' : '#ffe9b0');
+      g.strokeStyle = ink; g.lineWidth = 0.8; g.beginPath(); g.moveTo(bx, by); g.lineTo(bx, by + 3.2); g.stroke();
+      g.globalAlpha = 0.3 * tw; g.fillStyle = bc; g.beginPath(); g.arc(bx, by + 5.6, 5.2, 0, Math.PI * 2); g.fill();
+      g.globalAlpha = 0.98; g.beginPath(); g.arc(bx, by + 5.6, lv >= 5 ? 2.0 : 1.8, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1;
+      if (cart) { g.strokeStyle = ink; g.lineWidth = 0.9; g.beginPath(); g.arc(bx, by + 5.6, 1.9, 0, Math.PI * 2); g.stroke(); }
+    }
+    vineOn([pt(-2.05, 2.12, 4), [sx - 66, gy - 28], [sx - 54, gy - 58], [sx - 58, gy - 76], [sx - 44, gy - 86]], lv >= 5, 1);
+    vineOn([pt(2.12, -2.05, 4), [sx + 66, gy - 28], [sx + 54, gy - 58], [sx + 58, gy - 76], [sx + 44, gy - 86]], lv >= 5, 2);
   }
+
+  /* ---------- 3) 4단계+: 등각 꽃 아치 + 초승달 + 덩굴 ---------- */
   if (lv >= 4) {
-    ghFlowerBox(g, sx - 8, gy + 9, 15, cart, cols);
-    ghFlowerBox(g, sx + 10, gy + 9, 15, cart, cols);
+    const vA = 2.34;
+    const arch = (f) => { const u = 0.5 + f * 1.05; const z = 25 + Math.sin(f * Math.PI) * 13; return pt(u, vA, z); };
+    /* 기둥 2개 */
+    for (const f of [0, 1]) {
+      const [ax, ay] = pt(0.5 + f * 1.05, vA, 0), [bx, by] = pt(0.5 + f * 1.05, vA, 25);
+      g.strokeStyle = cart ? '#fffaf0' : '#f4ead2'; g.lineWidth = 4.6; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke();
+      g.strokeStyle = ink; g.lineWidth = 1.0; g.beginPath(); g.moveTo(bx - 2.3, by); g.lineTo(ax - 2.3, ay); g.moveTo(bx + 2.3, by); g.lineTo(ax + 2.3, ay); g.stroke();
+    }
+    /* 아치 곡선 */
+    const pts = []; for (let i = 0; i <= 12; i++) pts.push(arch(i / 12));
+    g.strokeStyle = cart ? '#fffaf0' : '#f4ead2'; g.lineWidth = 5.2; g.lineCap = 'round'; g.lineJoin = 'round';
+    g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]); g.stroke();
+    g.strokeStyle = ink; g.lineWidth = 1.1;
+    g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]); g.stroke();
+    /* 아치에 핀 꽃·잎 */
+    for (let i = 1; i < 11; i++) {
+      const [fx, fy] = pts[i];
+      g.fillStyle = i % 2 ? leafCol : leafCol2; g.beginPath(); g.ellipse(fx - 1, fy + 2.4, 3.6, 2.0, 0.5, 0, Math.PI * 2); g.fill();
+      ghFlower(g, fx + (i % 2 ? 1.6 : -1.6), fy - 1.6 + (i % 3), 2.9, cols[i % cols.length]);
+    }
+    /* 아치 꼭대기 등불 */
+    { const [ax, ay] = arch(0.5); const sw = Math.sin(t * 1.8) * 1.6;
+      g.strokeStyle = ink; g.lineWidth = 1.0; g.beginPath(); g.moveTo(ax, ay - 3); g.lineTo(ax + sw, ay + 6); g.stroke();
+      const gr = g.createRadialGradient(ax + sw, ay + 10, 1, ax + sw, ay + 10, 18);
+      gr.addColorStop(0, 'rgba(255,220,130,.34)'); gr.addColorStop(1, 'rgba(255,220,130,0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(ax + sw, ay + 10, 18, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.arc(ax + sw, ay + 10, 3.6, 0, Math.PI * 2); g.fillStyle = cart ? '#ffe28a' : '#ffe7a3'; g.fill(); g.strokeStyle = ink; g.lineWidth = cart ? 1.2 : 0.8; g.stroke();
+    }
+    /* 초승달 장식 (왼쪽 등불 기둥 옆) + 덩굴 2개 */
+    { const [mx, my] = pt(-1.7, 2.2, 22);
+      g.save(); g.translate(mx - 8, my - 6); g.rotate(Math.sin(t * 1.2) * 0.1);
+      g.fillStyle = lv >= 5 ? '#ffe08a' : (cart ? '#dfe6ff' : '#dde4f5');
+      g.beginPath(); g.arc(0, 0, 5.2, 0.5, Math.PI * 2 - 0.5); g.fill();
+      if (cart) { g.strokeStyle = ink; g.lineWidth = 1.1; g.stroke(); }
+      g.globalAlpha = 0.5 + 0.4 * Math.abs(Math.sin(t * 2)); g.fillStyle = '#fff6c9'; g.beginPath(); g.arc(9, -9, 1.4, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1;
+      g.restore();
+    }
+    vineOn([pt(1.75, 2.15, 6), [sx + 4, gy - 28], [sx - 10, gy - 56], [sx - 2, gy - 74], [sx - 14, gy - 88]], lv >= 5, 3);
+    vineOn([pt(2.15, 1.2, 4), [sx + 50, gy - 26], [sx + 40, gy - 48], [sx + 46, gy - 62], [sx + 36, gy - 72]], lv >= 5, 4);
   }
+
+  /* ---------- 4) 5단계: 황금 화분 · 오로라 리본 · 황금 왕관 · 별빛 캐노피 · 반딧불 ---------- */
   if (lv >= 5) {
-    // 황금 화분 두 개 + 바닥 반짝임
-    ghFlowerBox(g, sx - 66, gy + 4, 12, cart, ['#ffd166', '#fff3b0']);
-    ghFlowerBox(g, sx + 66, gy + 3, 12, cart, ['#ffd166', '#fff3b0']);
-    for (let i = 0; i < 6; i++) {
-      const a = t * 1.6 + i * 1.05;
-      const px = sx + Math.cos(a) * (58 + (i % 2) * 12), py = gy + 4 + Math.sin(a * 1.3) * 5;
-      g.fillStyle = `rgba(255,224,138,${0.35 + 0.3 * Math.sin(t * 3 + i)})`;
-      g.beginPath(); g.arc(px, py, 1.3, 0, Math.PI * 2); g.fill();
-    }
-  }
-
-  /* 2) 덩굴 — 단계별로 기둥과 지붕을 타고 오른다 */
-  if (lv >= 3) {
-    ghVine(g, sx - 48, gy - 6, sx - 58, gy - 36, sx - 51, eaveY + 4, 7, 1, lv >= 5);
-  }
-  if (lv >= 4) {
-    ghVine(g, sx + 49, gy - 4, sx + 58, gy - 34, sx + 52, eaveY + 3, 7, 2, lv >= 5);
-    ghVine(g, sx - 18, gy - 12, sx - 34, eaveY + 18, sx - 9, eaveY + 2, 6, 3, lv >= 5);
-  }
-  if (lv >= 5) {
-    ghVine(g, sx + 20, gy - 8, sx + 36, eaveY + 22, sx + 24, eaveY + 2, 6, 4, true);
-    ghVine(g, sx + 2, imgTop + 26, sx - 22, imgTop + 10, sx + 14, imgTop + 6, 6, 5, true);
-  }
-
-  /* 3) 처마 전구 줄 — 3단계부터 처마를 따라 매달리고 단계마다 촘촘해진다 */
-  if (lv >= 3) {
-    const n = lv === 3 ? 9 : lv === 4 ? 13 : 18;
-    g.strokeStyle = cart ? '#3a2a1a' : 'rgba(58,42,30,.6)';
-    g.lineWidth = 0.9;
-    g.beginPath(); g.moveTo(ex0, eaveY); g.quadraticCurveTo(sx, eaveY + 20, ex1, eaveY); g.stroke();
-    for (let i = 1; i < n; i++) {
-      const u = i / n;
-      const x = (1 - u) * (1 - u) * ex0 + 2 * (1 - u) * u * sx + u * u * ex1;
-      const y = (1 - u) * (1 - u) * eaveY + 2 * (1 - u) * u * (eaveY + 20) + u * u * eaveY;
-      const tw = 0.65 + 0.35 * Math.sin(t * 2.6 + i * 1.3);
-      const c = lv >= 5 ? (i % 3 === 0 ? '#ffd166' : i % 3 === 1 ? '#ffb3d1' : '#9fe0ff') : '#ffe08a';
-      g.globalAlpha = 0.28 * tw;
-      g.fillStyle = c; g.beginPath(); g.arc(x, y + 2.4, 4.6, 0, Math.PI * 2); g.fill();
-      g.globalAlpha = 0.95;
-      g.beginPath(); g.arc(x, y + 2.4, lv >= 5 ? 1.7 : 1.5, 0, Math.PI * 2); g.fill();
-    }
-    g.globalAlpha = 1;
-  }
-
-  /* 4) 달빛 등불(4단계+) — 처마 양끝에 작은 등불이 흔들린다 */
-  if (lv >= 4) {
-    for (const [lx, ly, ph] of [[sx - 46, eaveY + 8, 0], [sx + 46, eaveY + 7, 1.6]]) {
-      const sw = Math.sin(t * 1.8 + ph) * 1.6;
-      g.strokeStyle = 'rgba(58,42,30,.7)'; g.lineWidth = 0.9;
-      g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + sw, ly + 5); g.stroke();
-      g.fillStyle = '#ffe28a'; g.beginPath(); g.arc(lx + sw, ly + 8, 2.6, 0, Math.PI * 2); g.fill();
-      g.fillStyle = 'rgba(255,210,110,.35)'; g.beginPath(); g.arc(lx + sw, ly + 8, 7, 0, Math.PI * 2); g.fill();
-    }
-    // 초승달 장식
+    topiary(-2.3, 2.72, true, 5);
+    topiary(2.72, -2.3, true, 7);
+    /* 오로라 리본 */
     g.save();
-    g.translate(sx + 30, imgTop + 20);
-    g.fillStyle = lv >= 5 ? '#ffe08a' : '#dfe6ff';
-    g.beginPath(); g.arc(0, 0, 4.6, 0.5, Math.PI * 2 - 0.5); g.fill();
-    g.restore();
-  }
-
-  /* 5) 초록 아치(4단계+) — 입구 앞 화사한 꽃 아치 */
-  if (lv >= 4) {
-    const ax = sx - 20, ay = gy + 6;
-    g.strokeStyle = cart ? '#fffaf0' : '#f4ead2'; g.lineWidth = 3.2;
-    g.beginPath(); g.moveTo(ax - 13, ay); g.lineTo(ax - 13, ay - 22); g.quadraticCurveTo(ax, ay - 38, ax + 13, ay - 22); g.lineTo(ax + 13, ay); g.stroke();
-    g.strokeStyle = cart ? '#1d160f' : 'rgba(90,60,30,.5)'; g.lineWidth = 0.9;
-    g.beginPath(); g.moveTo(ax - 14.6, ay); g.lineTo(ax - 14.6, ay - 22); g.quadraticCurveTo(ax, ay - 39.6, ax + 14.6, ay - 22); g.lineTo(ax + 14.6, ay); g.stroke();
-    const fl = [[-13, -10, '#f48fb1'], [-11, -20, '#ffe28a'], [-4, -30, '#c2a6f0'], [5, -31, '#f48fb1'], [11, -22, '#ffe28a'], [13, -11, '#c2a6f0']];
-    for (const [fx, fy, fc] of fl) {
-      g.fillStyle = '#6aa84e'; g.beginPath(); g.ellipse(ax + fx * 0.8, ay + fy + 2.5, 2.8, 1.6, 0.5, 0, Math.PI * 2); g.fill();
-      ghFlower(g, ax + fx, ay + fy, 2.6, fc);
-    }
-  }
-
-  /* 6) 황금 왕관 + 오로라 리본 + 황금 별빛 캐노피(5단계) */
-  if (lv >= 5) {
-    // 오로라 리본
-    g.save();
-    g.globalAlpha = 0.5 + 0.15 * Math.sin(t * 1.4);
+    g.globalAlpha = 0.45 + 0.14 * Math.sin(t * 1.4);
     for (let k = 0; k < 3; k++) {
       const yy = imgTop + 2 + k * 7;
-      const grad = g.createLinearGradient(sx - 60, 0, sx + 60, 0);
-      grad.addColorStop(0, 'rgba(120,231,255,0)');
-      grad.addColorStop(0.25, k === 0 ? 'rgba(120,231,255,.75)' : k === 1 ? 'rgba(183,156,255,.75)' : 'rgba(255,209,102,.75)');
-      grad.addColorStop(0.75, k === 0 ? 'rgba(183,156,255,.65)' : k === 1 ? 'rgba(255,180,220,.7)' : 'rgba(120,231,255,.65)');
-      grad.addColorStop(1, 'rgba(255,255,255,0)');
-      g.strokeStyle = grad; g.lineWidth = 4.2 - k * 0.7;
-      g.beginPath(); g.moveTo(sx - 56, yy + 10);
-      g.bezierCurveTo(sx - 28, yy - 12 + Math.sin(t + k) * 3, sx + 20, yy + 12 + Math.cos(t * 1.1 + k) * 3, sx + 58, yy - 2);
+      const gd = g.createLinearGradient(sx - 62, 0, sx + 62, 0);
+      gd.addColorStop(0, 'rgba(120,231,255,0)');
+      gd.addColorStop(0.25, k === 0 ? 'rgba(120,231,255,.7)' : k === 1 ? 'rgba(183,156,255,.7)' : 'rgba(255,209,102,.7)');
+      gd.addColorStop(0.75, k === 0 ? 'rgba(183,156,255,.6)' : k === 1 ? 'rgba(255,180,220,.66)' : 'rgba(120,231,255,.6)');
+      gd.addColorStop(1, 'rgba(255,255,255,0)');
+      g.strokeStyle = gd; g.lineWidth = 4.4 - k * 0.7; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(sx - 58, yy + 10);
+      g.bezierCurveTo(sx - 28, yy - 12 + Math.sin(t + k) * 3, sx + 20, yy + 12 + Math.cos(t * 1.1 + k) * 3, sx + 60, yy - 2);
       g.stroke();
     }
     g.restore();
-    // 황금 왕관(지붕 꼭대기)
-    const cx0 = sx - 2, cy0 = imgTop - 2 + Math.sin(t * 1.6) * 1.2;
-    g.save();
-    g.fillStyle = '#ffd166'; g.strokeStyle = cart ? '#1d160f' : '#a36a1f'; g.lineWidth = 1.1;
-    g.beginPath();
-    g.moveTo(cx0 - 9, cy0); g.lineTo(cx0 - 11, cy0 - 9); g.lineTo(cx0 - 4.5, cy0 - 4.5); g.lineTo(cx0, cy0 - 12); g.lineTo(cx0 + 4.5, cy0 - 4.5); g.lineTo(cx0 + 11, cy0 - 9); g.lineTo(cx0 + 9, cy0);
-    g.closePath(); g.fill(); g.stroke();
-    g.fillStyle = '#f48fb1'; g.beginPath(); g.arc(cx0, cy0 - 2, 1.6, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#9fe0ff'; g.beginPath(); g.arc(cx0 - 4.6, cy0 - 2, 1.2, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#c2a6f0'; g.beginPath(); g.arc(cx0 + 4.6, cy0 - 2, 1.2, 0, Math.PI * 2); g.fill();
-    g.restore();
-    // 황금 별빛 캐노피
+    /* 황금 왕관 (지붕 꼭대기) */
+    { const cx0 = sx, cy0 = imgTop - 4 + Math.sin(t * 1.6) * 1.2;
+      g.save();
+      g.fillStyle = '#ffd166'; g.strokeStyle = cart ? '#1d160f' : '#a36a1f'; g.lineWidth = cart ? 1.5 : 1.1; g.lineJoin = 'round';
+      g.beginPath();
+      g.moveTo(cx0 - 10, cy0); g.lineTo(cx0 - 12, cy0 - 10); g.lineTo(cx0 - 5, cy0 - 5); g.lineTo(cx0, cy0 - 13.5); g.lineTo(cx0 + 5, cy0 - 5); g.lineTo(cx0 + 12, cy0 - 10); g.lineTo(cx0 + 10, cy0);
+      g.closePath(); g.fill(); g.stroke();
+      g.beginPath(); if (g.roundRect) g.roundRect(cx0 - 10, cy0 - 1, 20, 4, 1.6); else g.rect(cx0 - 10, cy0 - 1, 20, 4); g.fillStyle = '#ffe28a'; g.fill(); g.stroke();
+      g.fillStyle = '#e46a80'; g.beginPath(); g.arc(cx0, cy0 - 2.5, 1.8, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#6fc4e8'; g.beginPath(); g.arc(cx0 - 5.2, cy0 - 2.5, 1.3, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#b08cdc'; g.beginPath(); g.arc(cx0 + 5.2, cy0 - 2.5, 1.3, 0, Math.PI * 2); g.fill();
+      g.restore();
+    }
+    /* 황금 별빛 캐노피 */
     g.save();
     g.globalCompositeOperation = 'lighter';
-    const cg = g.createRadialGradient(sx, sy - 58, 6, sx, sy - 58, 88);
-    const ca = 0.22 + 0.08 * Math.sin(t * 1.8);
+    const cg = g.createRadialGradient(sx, sy - 58, 6, sx, sy - 58, 90);
+    const ca = 0.2 + 0.07 * Math.sin(t * 1.8);
     cg.addColorStop(0, `rgba(255,214,120,${ca})`);
     cg.addColorStop(0.45, `rgba(140,230,255,${ca * 0.5})`);
     cg.addColorStop(0.75, `rgba(190,150,255,${ca * 0.3})`);
     cg.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = cg;
-    g.beginPath(); g.ellipse(sx, sy - 58, 86, 70, 0, 0, Math.PI * 2); g.fill();
-    // 반짝이는 별가루
+    g.fillStyle = cg; g.beginPath(); g.ellipse(sx, sy - 58, 88, 72, 0, 0, Math.PI * 2); g.fill();
     for (let i = 0; i < 12; i++) {
-      const ph = ((t * 0.35 + i / 12) % 1);
-      const a = i * 2.4;
-      const px = sx + Math.cos(a) * (26 + (i % 4) * 12) + Math.sin(t + i) * 3;
+      const ph = ((t * 0.35 + i / 12) % 1), a = i * 2.4;
+      const px = sx + Math.cos(a) * (28 + (i % 4) * 12) + Math.sin(t + i) * 3;
       const py = sy - 62 + Math.sin(a * 1.2) * (18 + (i % 3) * 8) - ph * 10;
       g.globalAlpha = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(t * 3.2 + i * 1.7), 2);
       g.fillStyle = i % 3 === 0 ? '#fff6c9' : i % 3 === 1 ? '#bde8ff' : '#ffd9f0';
@@ -2127,6 +2229,15 @@ function drawGreenhouseEvolution(g, sx, sy, lv, ts) {
       g.fillRect(px - 3.4, py - 0.5, 6.8, 1); g.fillRect(px - 0.5, py - 3.4, 1, 6.8);
     }
     g.restore();
+    /* 반딧불 — 기단 둘레를 천천히 돈다 */
+    for (let i = 0; i < 8; i++) {
+      const a = t * 0.7 + i * 0.8;
+      const px = sx + Math.cos(a) * (58 + (i % 3) * 9), py = gy - 10 + Math.sin(a * 1.3) * 9 - (i % 3) * 6;
+      const tw = 0.35 + 0.55 * Math.abs(Math.sin(t * 2.2 + i));
+      g.globalAlpha = tw; g.fillStyle = i % 2 ? '#fff6c9' : '#ffe08a';
+      g.beginPath(); g.arc(px, py, 1.7, 0, Math.PI * 2); g.fill();
+      g.globalAlpha = 1;
+    }
   }
   g.restore();
 }
@@ -2415,6 +2526,8 @@ function buildTerrainLayer() {
   drawTileSeams();
   // 낮은 울타리·담장 (집 앞마당 8곳 + 야외 밭) — 타일 위에 정적으로 한 번만
   drawVillageFences(g);
+  // Phase 11 시설 3곳(🍳 찻집 · ✉️ 우체국 · 🛍️ 플리마켓 광장)의 구역 바닥 — 지형 레이어에 한 번만
+  if (window.PorongV3UI && PorongV3UI.paintWorldGround) { try { PorongV3UI.paintWorldGround(g); } catch (e) { console.error('[v3] ground', e); } }
   // 작은 장식 (나무·건물·자재 노드는 깊이 정렬을 위해 매 프레임 그림)
   for (const d of T.decs) {
     if (d.type === 'tree') continue;
@@ -3470,7 +3583,7 @@ function npcVisualPos(n) {
 }
 
 const bubbleEls = new Map();
-const LABEL_GAP_PX = 5;   // 이름표 아랫변과 머리 꼭대기 사이 화면 여백(px) — 키가 큰 NPC도 절대 겹치지 않는다
+const LABEL_GAP_PX = 10;  // 이름표 아랫변과 머리 꼭대기 사이 화면 여백(px) — 키가 큰 NPC·카툰 벡터(윤곽선 패딩)에서도 겹치지 않는다
 function updateLabels(ts) {
   const rect = stageBox();
   if (!rect.width) return;
@@ -4008,7 +4121,8 @@ function updateMe(me) {
   if ($('#mShop')?.classList.contains('open') && shopTab === 'gift') renderShop('gift');
   if ($('#mShop')?.classList.contains('open') && shopTab === 'buyback') renderShop('buyback');
   if ($('#mShop')?.classList.contains('open') && shopTab === 'pet') renderShop('pet');
-  if ($('#mSettings')?.classList.contains('open')) renderPetWardrobe();
+  if ($('#mSettings')?.classList.contains('open')) renderMeCard();
+  if ($('#mMe')?.classList.contains('open')) renderMeCard();
   if ($('#mMarket')?.classList.contains('open')) renderMarket();
 }
 
@@ -4486,7 +4600,7 @@ function handle(m) {
     }
     case 'pets': {
       if (S.me && m.pets) S.me.pets = m.pets;
-      if ($('#mSettings')?.classList.contains('open')) renderPetWardrobe();
+      renderPetWardrobe();
       if ($('#mShop')?.classList.contains('open') && shopTab === 'pet') renderShop('pet');
       break;
     }
@@ -5274,6 +5388,11 @@ function handleTap(clientX, clientY) {
     harvestGreenhouse();
     return;
   }
+
+  // 3-5) 👤 내 캐릭터 탭 → 내 캐릭터 카드(프로필 · 🐾 펫 장착/해제).
+  //      다른 오브젝트(NPC·건물·나무·온실)를 먼저 판정한 뒤라 그들을 가로채지 않고, 타일 이동보다는 먼저다.
+  //      드래그 팬은 handleTap 이 호출되지 않으며, 가로 ±14px 로 좁혀 옆 타일 탭을 가로채지 않는다.
+  if (myCharHit(x, y)) { openMePopup(); return; }
 
   // 4) 타일로 걸어가기 — 물 타일을 탭했으면 낚시 시작(낚싯대 보유 시)
   const t = tapTile;
@@ -6590,7 +6709,7 @@ function renderShop(tab) {
     const ownedN = list.filter(p => p.owned).length;
     body.innerHTML = `<p class="muted">🐾 따라다니는 펫 3종 — 입양하면 마을을 걸어 다닐 때 뒤를 따라오고, 놀러 온 친구에게도 보여요! (보유 ${ownedN}/${list.length} · 보유 코인 🪙${me.coins})</p>
       <div class="pet-shop-grid" id="petShopGrid"></div>
-      <p class="muted pet-note">🛒 입양한 펫은 ⚙️ 설정 &gt; 🐾 따라다니는 펫 에서 언제든 바꿔 낄 수 있어요.</p>`;
+      <p class="muted pet-note">🛒 입양한 펫은 여기서 바로 데리고 다니거나 쉬게 할 수 있어요. 맵에서 내 캐릭터를 탭해도 같은 방법으로 바꿀 수 있어요.</p>`;
     const grid = $('#petShopGrid');
     for (const p of list) {
       const d = document.createElement('div');
@@ -6928,7 +7047,8 @@ function initJoinScreen() {
 /* ---------- 게임 초기화 ---------- */
 function initGame() {
   $('#gemChip').onclick = () => openShopModal('gem');
-  $('#btnShop').onclick = () => openShopModal('gem');
+  const shopBtn0 = $('#btnShop');
+  if (shopBtn0) shopBtn0.onclick = () => openShopModal('gem');   // 좌하단 도크(#v3Actions)에 생기기 전이면 v3_ui 가 바인딩한다
   const btnMail = $('#btnMail');
   if (btnMail) btnMail.onclick = () => { closeAllPanels(); openMailbox(); };
   const thBtn = $('#thPartyBtn');
@@ -9816,8 +9936,22 @@ function drawDecorItem(g, id, sx, gy, ts, d = null) {
   g.save();
   g.lineJoin = 'round'; g.lineCap = 'round';
   const dr = ((Number(d?.rot || 0) % 4) + 4) % 4;
-  if (dr === 1 || dr === 3) { g.translate(sx, 0); g.scale(-1, 1); g.translate(-sx, 0); }
-  else if (dr === 2) { g.translate(sx, gy); g.rotate(Math.PI); g.translate(-sx, -gy); }
+  /* 아이소메트릭 그리드 방향 정렬 — 정면 2D로 붕 뜨지 않고 2:1 마름모 타일 축(SE/SW)을 따라 기울어 선다.
+     회전 0/1 = 오른쪽·왼쪽 그리드 축, 2/3 = 180° 돌린 반대 방향(같은 축 + 살짝 그늘진 뒷면).
+     바닥에 눕는 매트·돌길·연못은 원래 마름모로 그려지므로 좌우만 바꾼다. */
+  const flatDecor = (id === 'stone_path' || id === 'picnic' || id === 'pond_mini');
+  if (!flatDecor) {
+    const dir = (dr % 2 === 0) ? 1 : -1;
+    g.translate(sx, gy); g.transform(dir, dir * 0.5, 0, 1, 0, 0); g.translate(-sx, -gy);
+    if (dr >= 2) { try { g.filter = 'brightness(0.9) saturate(0.94)'; } catch (e) { /* ignore */ } }
+  } else if (dr === 1 || dr === 3) { g.translate(sx, 0); g.scale(-1, 1); g.translate(-sx, 0); }
+  /* 바닥 타일 마름모에 맞춘 접지 그림자 (기울기 축과 같은 2:1) */
+  if (!flatDecor) {
+    g.save();
+    g.fillStyle = P.cart ? 'rgba(29,22,15,.16)' : 'rgba(40,30,20,.14)';
+    g.beginPath(); g.ellipse(sx, gy + 1.5, 15, 6.5, 0, 0, Math.PI * 2); g.fill();
+    g.restore();
+  }
   const off = d && d.active === false;
   switch (id) {
     case 'bench': {
@@ -10892,7 +11026,7 @@ function syncFestivalUi() {
   if (card) {
     card.classList.toggle('active', !!f.active);
     const sub = $('#thFestSub');
-    if (sub) sub.textContent = f.active ? `진행 중! ${f.windowText} · 28초 47발 불꽃놀이` : `${f.windowText} · 주말 저녁에 자동으로 열려요`;
+    if (sub) sub.textContent = f.active ? `진행 중! ${f.windowText} · 28초 47발 불꽃놀이` : `${f.windowText} · 주말 저녁 자동 · 28초 47발 불꽃놀이`;
     const badge = $('#thFestBadge');
     if (badge) badge.textContent = f.active ? '🎆 진행 중' : '준비 중';
     const startBtn = $('#thFestStartBtn');
@@ -11301,27 +11435,75 @@ function tapStall() {
   walkNear(STALL_SITE.x, STALL_SITE.y - 1, () => openMarketModal('stall'));
 }
 
-/* ---------- 🐾 펫 옷장(설정) ---------- */
-function renderPetWardrobe() {
-  const grid = $('#setPetGrid');
-  if (!grid || !S.me) return;
-  const list = S.me.pets?.pets || [];
-  if (!list.length) { grid.innerHTML = '<p class="muted">펫 정보를 불러오는 중이에요…</p>'; return; }
+/* ---------- 👤 내 캐릭터 카드 (맵에서 내 캐릭터를 탭하면 열림 · 🐾 따라다니는 펫 장착/해제) ---------- */
+function myCharHit(px, py) {
+  if (!S.me) return false;
+  const { sx, sy } = tileScreen(S.pos.x, S.pos.y, 0);
+  const H = CHAR_SIZE[S.me.style] || 40;
+  const base = sy + 14;
+  /* 가로 ±14px 이내 — 아이소 한 칸(→ 타일 중심 간격 가로 16px)보다 좁게 잡아
+     옆·앞뒤 타일을 탭할 때 캐릭터 탭으로 가로채지 않도록 한다. */
+  const halfW = Math.max(10, H * 0.3);
+  return Math.abs(px - sx) <= halfW && py >= base - H - 6 && py <= base + 6;
+}
+function openMePopup() {
+  if (!S.me) return;
+  renderMeCard();
+  openModal('#mMe');
+  sfxPlay('click');
+}
+function renderMeCard() {
+  if (!S.me) return;
+  const me = S.me;
+  const style = me.style || 'gardener';
+  const sName = STYLE_LABEL[style] || RARE_STYLE_LABEL[style] || style;
+  const glyph = (typeof STYLE_GLYPH !== 'undefined' && STYLE_GLYPH[style]) || '🌿';
+  if ($('#meNick')) $('#meNick').textContent = me.nick || '';
+  if ($('#meJob')) $('#meJob').innerHTML = `직업 · <b>${escapeHtml(me.job || JOBS[0])}</b>`;
+  if ($('#meStyle')) $('#meStyle').textContent = `${glyph} ${sName}`;
+  const rep = me.rep;
+  if ($('#meRep')) $('#meRep').textContent = rep ? `🏅 Lv.${rep.level} ${rep.title || ''}` : '🏅 Lv.1';
+  const cv = $('#mePreview');
+  if (cv) drawCharInto(cv, style, { ...(me.avatar || {}) });
+  const grid = $('#mePetGrid');
+  if (!grid) return;
+  const list = me.pets?.pets || [];
   grid.innerHTML = '';
+  const note = $('#mePetNote');
+  if (!list.length) { grid.innerHTML = '<p class="muted">펫 정보를 불러오는 중이에요…</p>'; return; }
   for (const p of list) {
     const d = document.createElement('div');
     d.className = 'pet-card' + (p.equipped ? ' on' : '') + (!p.owned ? ' locked' : '');
     d.dataset.pet = p.id;
-    d.innerHTML = `<img src="/assets/${escapeHtml(p.sprite)}.png" alt="${escapeHtml(p.name)}"><b>${p.emoji} ${escapeHtml(p.name)}</b><small>${p.equipped ? '함께 걷는 중' : p.owned ? '보유 중' : `🪙${p.price} · 상점에서 입양`}</small>`;
+    d.innerHTML = `<img src="/assets/${escapeHtml(p.sprite)}.png" alt="${escapeHtml(p.name)}"><b>${p.emoji} ${escapeHtml(p.name)}</b><small>${p.equipped ? '🐾 함께 걷는 중' : p.owned ? '쉬는 중 · 보유 중' : '🛒 상점 펫 탭에서 입양'}</small>`;
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'btn tiny ' + (p.equipped ? 'ghost' : p.owned ? 'green' : 'ghost');
-    if (!p.owned) { b.textContent = '🛒 상점'; b.onclick = () => { closeModal('#mSettings'); openShopModal('pet'); }; }
-    else if (p.equipped) { b.textContent = '🐾 쉬게 하기'; b.onclick = () => { send({ t: 'pet_equip', pet: null }); sfxPlay('click'); }; }
-    else { b.textContent = '🐾 함께 걷기'; b.onclick = () => { send({ t: 'pet_equip', pet: p.id }); sfxPlay('click'); }; }
+    b.dataset.mePetAct = p.owned ? (p.equipped ? 'unequip' : 'equip') : 'shop';
+    if (!p.owned) {
+      b.className = 'btn tiny ghost';
+      b.textContent = '🛒 상점';
+      b.onclick = () => { closeModal('#mMe'); openShopModal('pet'); };
+    } else if (p.equipped) {
+      b.className = 'btn tiny ghost';
+      b.textContent = '🐾 쉬게 하기';
+      b.onclick = () => { send({ t: 'pet_equip', pet: null }); sfxPlay('click'); };
+    } else {
+      b.className = 'btn tiny green';
+      b.textContent = '🐾 함께 걷기';
+      b.onclick = () => { send({ t: 'pet_equip', pet: p.id }); sfxPlay('click'); };
+    }
     d.appendChild(b);
     grid.appendChild(d);
   }
+  const owned = list.filter(p => p.owned).length;
+  if (note) note.textContent = owned
+    ? '🐾 함께 걷는 펫은 마을을 걸어 다닐 때 뒤를 따라와요. 아래에서 언제든 바꿔 끼우거나 쉬게 할 수 있어요!'
+    : '🐾 아직 입양한 펫이 없어요. 상점의 🐾 펫 탭에서 먼저 친구를 입양해 보세요!';
+}
+
+/* (구) 설정 펫 옷장 — 설정에서 펫 섹션을 빼고 내 캐릭터 카드로 옮겼다. 남은 호출은 내 캐릭터 카드로 연결(널 안전). */
+function renderPetWardrobe() {
+  renderMeCard();
 }
 
 function initPhase9ExtraUi() {
@@ -11655,7 +11837,7 @@ window.__porong = {
   STALL_SITE, FESTIVAL_LANTERNS,
   openFireworks, closeFireworks, seekFireworks, toggleFwSound, toggleFireworks, syncFireworksToggle, festivalNow, festivalIsActive, syncFestivalUi,
   openReputation, renderReputationModal, showLevelUpBanner,
-  openMarketModal, setMarketTab, renderMarket, renderMarketStall, tapStall, renderPetWardrobe, drawPetSprite, updatePetFollow,
+  openMarketModal, setMarketTab, renderMarket, renderMarketStall, tapStall, renderPetWardrobe, openMePopup, renderMeCard, myCharHit, drawPetSprite, updatePetFollow,
   get market() { return S.market; },
   get marketTab() { return S.marketTab; },
   get marketPick() { return S.marketPick; },
@@ -11685,6 +11867,14 @@ window.__porong = {
     if (!st) return null;
     const { sx, sy } = tileScreen(st.x, st.y, 0);
     const p = worldToClient(sx, sy + 4);
+    const v = localToViewport(p.x, p.y);
+    return { x: v.x, y: v.y };
+  },
+  myCharPoint() {
+    if (!S.me) return null;
+    const { sx, sy } = tileScreen(S.pos.x, S.pos.y, 0);
+    const H = CHAR_SIZE[S.me.style] || 40;
+    const p = worldToClient(sx, sy + 14 - H * 0.55);
     const v = localToViewport(p.x, p.y);
     return { x: v.x, y: v.y };
   },

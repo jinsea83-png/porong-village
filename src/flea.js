@@ -11,6 +11,7 @@ import { kstDate } from './dates.js';
 import { MARKET_ITEMS, MARKET_BY_ID, stallView } from './market.js';
 import { NPC_TEMPLATES } from './npc.js';
 import { invCount, invAdd, invTake, itemMetaOf } from './cooking.js';
+import { V3_LOTS } from './terrain.js';
 
 const numEnv = (key, def, min, max) => {
   const n = Number(process.env[key]);
@@ -27,12 +28,10 @@ export const FLEA = {
   windowText: '토·일 10:00~22:00 (KST)',
   manualMs: Math.round(numEnv('FLEA_MANUAL_MINUTES', 120, 1, 720) * 60000),
   forceOpen: process.env.FLEA_FORCE_OPEN === '1',
-  ownerSlot: { x: 27, y: 27 },  // 기존 친구 가판대 자리 (market.js MARKET.stallSite 와 동일)
-  guestSlots: [
-    { x: 26, y: 27 }, { x: 21, y: 27 }, { x: 20, y: 21 }
-  ],
+  ownerSlot: { ...V3_LOTS.flea.owner },  // 🛍️ 플리마켓 광장(남서)의 주인 가판대 자리 (market.js MARKET.stallSite 와 동일)
+  guestSlots: V3_LOTS.flea.guests.map(s => ({ ...s })),
   maxGuestStalls: 3,
-  site: { x: 29, y: 26 },       // 플리마켓 현수막/깃발 기준 좌표(연출용 · 가판대 오른쪽 광장 동쪽, 화면 중앙 탭과 겹치지 않게)
+  site: { ...V3_LOTS.flea.sign },       // 플리마켓 현수막/간판 기준 좌표(연출용)
   barterListDaily: Math.round(numEnv('FLEA_BARTER_LIST_DAILY', 5, 1, 99)),
   barterExchangeDaily: Math.round(numEnv('FLEA_BARTER_DAILY', 5, 1, 99)),
   barterMaxActive: Math.round(numEnv('FLEA_BARTER_MAX_ACTIVE', 6, 1, 20)),

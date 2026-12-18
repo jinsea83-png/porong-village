@@ -1072,9 +1072,10 @@ async def main():
                   and (m9meta.get("pets") or {}).get("order") == ["fairy", "duck", "shiba"],
                   json.dumps({"m": len((m9meta.get("market") or {}).get("catalog") or []), "f": m9meta.get("festival"), "p": (m9meta.get("pets") or {}).get("order")}, ensure_ascii=False)[:200])
             snC9 = (JC.get("snapshot") or {})
-            check("🆕 Phase9 입장 스냅샷: 오늘 오른 품목 2~3개 · 가판대(광장 27,27) · 축제 28초 47발 · 펫 3종 미보유 · 일일 한도",
+            check("🆕 Phase9 입장 스냅샷: 오늘 오른 품목 2~3개 · 가판대(플리마켓 광장 32,32) · 축제 28초 47발 · 펫 3종 미보유 · 일일 한도",
                   2 <= len((snC9.get("market") or {}).get("boosted") or []) <= 3 and len((snC9.get("market") or {}).get("items") or []) == 66
-                  and ((snC9.get("village") or {}).get("stall") or {}).get("site", {}).get("x") == 27
+                  and ((snC9.get("village") or {}).get("stall") or {}).get("site", {}).get("x") == 32
+                  and ((snC9.get("village") or {}).get("stall") or {}).get("site", {}).get("y") == 32
                   and ((snC9.get("village") or {}).get("festival") or {}).get("loopSec") == 28
                   and len(((snC9.get("me") or {}).get("pets") or {}).get("pets") or []) == 3
                   and ((snC9.get("me") or {}).get("marketDaily") or {}).get("sellLimit", 0) > 0,
@@ -1165,7 +1166,7 @@ async def main():
                 assets9 = ["pet_fairy.png", "pet_shiba.png", "pet_duck.png", "stall.png", "festival_lantern.png"]
                 ast_ok = all(requests.get(f"{BASE}/assets/{u}", timeout=30).status_code == 200 for u in assets9)
                 check("🆕 Phase9 클라이언트 배포 확인: 축제 pill·불꽃놀이 캔버스·시세/가판대 모달·펫 탭/옷장·fireworks.js(28초 47발)·에셋 5종",
-                      all(k in idx9 for k in ('id="festivalPill"', 'id="fireworksLayer"', 'id="fireworksCanvas"', 'id="mMarket"', 'id="setPetGrid"', 'data-mtab="stall"', 'data-tab="pet"', 'id="thFest"', 'id="thMarketBtn"', '/fireworks.js'))
+                      all(k in idx9 for k in ('id="festivalPill"', 'id="fireworksLayer"', 'id="fireworksCanvas"', 'id="mMarket"', 'id="mMe"', 'id="mePetGrid"', 'data-mtab="stall"', 'data-tab="pet"', 'id="thFest"', 'id="thMarketBtn"', '/fireworks.js'))
                       and all(k in app9 for k in ("function openFireworks(", "function renderMarket(", "function renderMarketStall(", "function renderPetWardrobe(", "function updatePetFollow(", "function syncFestivalUi("))
                       and fw9.status_code == 200 and "PorongFireworks" in fw9.text and "LOOP_SECONDS = 28" in fw9.text and ast_ok,
                       json.dumps({"idx": len(idx9), "fw": fw9.status_code, "assets": ast_ok}))

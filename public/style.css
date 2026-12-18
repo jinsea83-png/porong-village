@@ -3947,7 +3947,7 @@ body[data-art-style="cartoon"] .mt-card {
 .mission-row .mtitle b { flex: 1 1 140px; min-width: 0; font-size: 17px; line-height: 1.28; white-space: normal; overflow-wrap: anywhere; }
 .mission-row .mprog { flex: none; }
 
-@media (orientation: landscape) and (max-height: 600px), (orientation: portrait) and (max-width: 600px) {
+@media (orientation: landscape) and (max-height: 480px), (orientation: portrait) and (max-width: 600px) {
   .weather-prompt { max-width: calc(100% - 560px); min-width: 240px; bottom: 8px; padding: 6px 9px; gap: 6px; }
   .weather-prompt .wp-txt { min-width: 120px; }
   .weather-prompt .wp-txt b { font-size: 14.4px; line-height: 1.25; }
@@ -4229,3 +4229,68 @@ body, button, input, select, textarea, .btn, .tab, .lbl, .npc-bubble, .chat-bubb
 .round-btn .mute-ic { display: grid; place-items: center; width: 100%; height: 100%; }
 /* 온실 교배 칩 이모지 — 글자 폭에 맞춰 칩이 늘어나도록 */
 .gh-pick-chip .gh-em.chip { width: auto; min-width: 22px; padding: 0 2px; font-size: 18px; line-height: 1; }
+
+/* =====================================================================
+   🧹 상단 한 줄 HUD (#hudRow) · 🏪 상점 버튼 좌하단 도크 이동 · 👤 내 캐릭터 카드
+   — 날씨·시간대 문구 배지(#envBadge)는 상단에 표시하지 않는다(설정 모달에서만).
+   — #hud 와 #onlineBar(접속 N명 · 🏅 Lv)가 한 줄에 나란히 붙어 상단을 아끼고,
+     좁은 화면에서는 이름·칭호를 줄여 겹침 없이 유지한다. ===================================================================== */
+#topLeft { max-width: none; }
+#hudRow { display: flex; align-items: center; gap: 6px; min-width: 0; }
+#hudRow .hud-pill { position: relative; top: auto; left: auto; }
+#hudRow #onlineBar { position: relative; top: auto; left: auto; }
+#onlineBar #envBadge { display: none !important; }
+#v3Actions .v3-act.shop-act .ic { display: grid; place-items: center; }
+#v3Actions .v3-act.shop-act .ic img { width: 34px; height: 34px; object-fit: contain; display: block; }
+
+/* 👤 내 캐릭터 카드 (#mMe) */
+.me-card { width: min(520px, calc(var(--sw) * 0.94)); }
+.me-hero { display: flex; align-items: center; gap: 12px; }
+.me-avatar { flex: none; width: 92px; height: 100px; border-radius: 16px; border: 2px solid #8a5a2e; background: linear-gradient(#fffaf0, #f3e2c2); display: grid; place-items: center; overflow: hidden; }
+.me-avatar canvas { width: 84px; height: 92px; }
+.me-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.me-info #meNick { font-size: 20px; font-weight: 900; color: #4a2f17; }
+.me-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.me-style, .me-rep { font-size: 14.5px; font-weight: 800; color: #6b4423; white-space: nowrap; }
+.me-rep { align-self: flex-start; padding: 0 8px; border-radius: 999px; background: linear-gradient(#fff3cf, #ffe1a0); border: 1.5px solid #b9812d; color: #6b4310; }
+
+@media (max-width: 1100px), (orientation: landscape) and (max-height: 560px), (orientation: portrait) and (max-width: 600px) {
+  #topLeft { max-width: none; }
+  #hudRow { gap: 4px; }
+  #hudRow .hud-pill { padding: 3px 4px; gap: 3px; flex-wrap: nowrap; max-width: none; border-width: 2.5px; }
+  #hudRow .brand-mini { gap: 2px; }
+  #hudRow .brand-mini .logo { width: 26px; height: 26px; border-radius: 9px; }
+  #hudRow .chip { padding: 2px 5px 2px 3px; gap: 2px; font-size: 14.5px; }
+  #hudRow .chip img.ui-ic { width: 18px; height: 18px; }
+  #hudRow .chip b { font-size: 14.5px; }
+  #hudRow .chip.mat b { font-size: 14px; margin-right: 2px; }
+  #hudRow .chip .plus { font-size: 12.5px; line-height: 14px; padding: 0 3px; }
+  #hudRow #onlineBar { font-size: 13px; padding: 1px 5px; gap: 3px; border-width: 2px; }
+  #hudRow #onlineBar .rep-badge { padding: 0 6px; font-size: 13px; }
+  #hudRow #onlineBar .rep-badge b { font-size: 13.5px; }
+  #hudRow #onlineBar .rb-title { display: none; }
+  #hudRow #onlineBar.conn-off { padding: 1px 4px; }
+  #v3Actions .v3-act.shop-act .ic img { width: 24px; height: 24px; }
+  .me-card { width: min(500px, calc(var(--sw) * 0.96)); max-height: calc(var(--sh) * 0.97); }
+  .me-card .mhead { padding: 5px 10px; }
+  .me-card .mhead b { font-size: 17px; }
+  .me-card .mhead .sub { font-size: 12.5px; }
+  .me-card .mbody { padding: 6px 9px; }
+  .me-card .mfoot { padding: 4px 10px; }
+  .me-hero { gap: 8px; }
+  .me-avatar { width: 64px; height: 70px; border-radius: 12px; }
+  .me-avatar canvas { width: 58px; height: 64px; }
+  .me-info #meNick { font-size: 16.5px; }
+  .me-style, .me-rep { font-size: 12px; }
+  .me-card .divider { margin: 4px 0; }
+  .me-card .sec-title { font-size: 14.5px; margin: 2px 0; }
+  .me-card .pet-card { padding: 3px 4px; gap: 1px; border-radius: 10px; }
+  .me-card .pet-card img { width: 32px; height: 36px; }
+  .me-card .pet-card b { font-size: 12.8px; }
+  .me-card .pet-card small { font-size: 11.5px; }
+  .me-card .pet-card .btn { min-height: 24px; padding: 1px 5px; font-size: 12px; margin-top: 2px; }
+  .me-card .pet-note { font-size: 12px; margin-top: 3px; line-height: 1.25; }
+}
+@media (max-width: 880px), (orientation: portrait) and (max-width: 600px) {
+  #hudRow .brand-mini b { display: none; }
+}

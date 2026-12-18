@@ -298,9 +298,9 @@ def part_online(browser):
     ctx, page, errs = new_page(browser, 1280, 720)
     join(page, "접속표시", "GHV2-ON")
     info = page.evaluate("""() => ({ txt: document.getElementById('onlineText').innerText.trim(), bar: document.getElementById('onlineBar').innerText.replace(/\\s+/g, ' ').trim(), conn: document.getElementById('connDot').className,
-      rep: !!document.getElementById('repBadge'), env: !!document.getElementById('envBadge'), stored: localStorage.getItem('porong_conn_bar') })""")
+      rep: !!document.getElementById('repBadge'), env: !!document.getElementById('envBadge'), envVis: getComputedStyle(document.getElementById('envBadge')).display !== 'none' && document.getElementById('envBadge').getBoundingClientRect().width > 0, stored: localStorage.getItem('porong_conn_bar') })""")
     ok("상단 상태 바 #onlineText = '접속 N명'만 표시(방 코드·'참여자' 문구 제거)", re.match(r"^접속 \d+명$", info["txt"]) is not None and info["txt"] == "접속 1명" and "GHV2-ON" not in info["txt"] and "참여자" not in info["txt"], json.dumps(info, ensure_ascii=False))
-    ok("#onlineBar 안에 명성 배지(#repBadge) · 날씨 배지(#envBadge) 유지", info["rep"] and info["env"] and "Lv." in info["bar"])
+    ok("#onlineBar 안에 명성 배지(#repBadge) 표시 · 날씨 배지(#envBadge)는 숨김(요소는 유지 · 상단 미표시)", info["rep"] and info["env"] and (not info["envVis"]) and "Lv." in info["bar"])
     page.click("#btnSettings"); page.wait_for_timeout(420)
     st = page.evaluate("""() => { const cb = document.getElementById('setConnBar'); const b = document.querySelector('#mSettings .mbody'); const lab = cb ? cb.closest('label') : null;
       return { exists: !!cb, checked: !!(cb && cb.checked), vis: !!(cb && cb.getBoundingClientRect().width > 0), label: lab ? lab.innerText.trim() : '', sw: b.scrollWidth, cw: b.clientWidth, txt: (document.getElementById('mSettings').innerText || '').includes('상단 접속 인원 표시') }; }""")
@@ -312,8 +312,8 @@ def part_online(browser):
       const rep = document.getElementById('repBadge').getBoundingClientRect(); const env = document.getElementById('envBadge').getBoundingClientRect();
       return { cls: bar.classList.contains('conn-off'), td: getComputedStyle(t).display, dd: getComputedStyle(dot).display, repVis: rep.width > 0 && rep.height > 0, envVis: env.width > 0 && env.height > 0,
         barW: Math.round(bar.getBoundingClientRect().width), stored: localStorage.getItem('porong_conn_bar'), txt: t.innerText.trim() }; }""")
-    ok("토글 OFF → #onlineBar.conn-off · 접속 표시(점·문구) 숨김 · 명성·날씨 배지는 그대로 보임 · localStorage '0'",
-       off["cls"] and off["td"] == "none" and off["dd"] == "none" and off["repVis"] and off["envVis"] and off["stored"] == "0", json.dumps(off, ensure_ascii=False))
+    ok("토글 OFF → #onlineBar.conn-off · 접속 표시(점·문구) 숨김 · 명성 배지만 보임(날씨 배지는 숨김) · localStorage '0'",
+       off["cls"] and off["td"] == "none" and off["dd"] == "none" and off["repVis"] and (not off["envVis"]) and off["stored"] == "0", json.dumps(off, ensure_ascii=False))
     shot(page, "porong-v2-onlinebar-off.png")
     page.click("#mSettings .x"); page.wait_for_timeout(250)
     # 새로고침(토큰 자동 재입장) 후에도 유지

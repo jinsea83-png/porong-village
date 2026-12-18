@@ -115,7 +115,7 @@ const run = async () => {
       && Array.isArray(me.souvenirs) && me.title === '');
     check('③ 마이그레이션: 기존 재화·닉네임·친구코드 보존', me.coins === keep.coins && me.nick === keep.nick && me.friendCode === keep.friendCode && me.seed === keep.seed,
       JSON.stringify({ coins: me.coins, nick: me.nick }));
-    check('③ 마이그레이션: 지도가 MAP_VERSION 4 로 재생성(House farm 확장)', w.village.map.v === MAP_VERSION && MAP_VERSION === 4);
+    check('③ 마이그레이션: 지도가 MAP_VERSION 5 로 재생성(Phase 11 시설 독립 구역 · House farm 보존)', w.village.map.v === MAP_VERSION && MAP_VERSION === 5);
     const tiles = w.village.map.tiles;
     const hs = w.village.map.buildings.filter(b => b.kind === 'house');
     const yardCounts = hs.map(h => { let n = 0; for (let y = h.y - 3; y <= h.y + 1; y++) for (let x = h.x - 3; x <= h.x + 3; x++) if (tiles[y * MAP_N + x] === 'd') n++; return n; });
@@ -128,7 +128,7 @@ const run = async () => {
     check('③ 마이그레이션: Phase 9 추가 상태 기본값(pets·marketDaily·market·stall·festival)',
       me.pets?.pets?.length === 3 && me.pets.owned.length === 0 && me.pets.equipped === null && me.marketDaily?.sellLimit > 0 && me.marketDaily.listUsed === 0
       && w.market?.items?.length === 66 && w.market.boosted.length >= 2
-      && Array.isArray(w.village.stall?.listings) && w.village.stall.site.x === 27 && !!w.village.festival && w.village.festival.loopSec === 28);
+      && Array.isArray(w.village.stall?.listings) && w.village.stall.site.x === 32 && w.village.stall.site.y === 32 && !!w.village.festival && w.village.festival.loopSec === 28);
     check('③ 마이그레이션: Phase 11 추가 상태 기본값(cooking·post·flea·타임캡슐·주간 플리마켓)',
       !!me.cooking && me.cooking.totalRecipes === 34 && me.cooking.cookedTotal === 0 && Object.keys(me.cooking.dishes || {}).length === 0 && Array.isArray(me.cooking.activeBuffs)
       && !!me.post && me.post.unread === 0 && me.post.inboxCount === 0 && me.post.capsuleCount === 0

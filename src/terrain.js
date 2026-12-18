@@ -55,6 +55,52 @@ export const PLOTS = [
   { kind: 'house', x: 39, y: 29, lane: [[38, 30], [37, 30], [36, 30]] },  // door (39,30) → 순환로 (35,30)
   { kind: 'house', x: 34, y: 39, lane: [[33, 40], [32, 40], [32, 39], [32, 38], [32, 37], [32, 36]] } // door (34,40) → 순환로 (32,35)
 ];
+/* ---------- Phase 11 시설 3곳 — 서로 멀리 떨어진 독립 구역 ----------
+   🍳 찻집(북동) · ✉️ 우체국(북서) · 🛍️ 플리마켓 광장(남서).
+   광장·온실 다락다락 붙지 않도록 사분면 안쪽에 각자의 마당(yard)·바닥(court)을 갖고
+   순환로·대로에 바로 닿는 입구 길(lane)로 이어진다. court 타일은 공사로 덮지 않는다. */
+export const V3_LOTS = {
+  teahouse: {
+    x: 31, y: 19,
+    court: { x0: 29, y0: 17, x1: 33, y1: 21 },
+    yard: { x0: 28, y0: 17, x1: 34, y1: 22 },
+    lane: [[34, 19]]                       // → 순환로 (35,19)
+  },
+  post: {
+    x: 15, y: 19,
+    court: { x0: 13, y0: 17, x1: 17, y1: 21 },
+    yard: { x0: 12, y0: 17, x1: 18, y1: 22 },
+    lane: [[15, 22]]                       // → 서쪽 대로 (15,23)
+  },
+  flea: {
+    owner: { x: 32, y: 32 },               // 🧺 가판대(STALL_SITE) 자리 · 플리마켓 주인 가판대 (남동 구역 광장)
+    guests: [{ x: 29, y: 29 }, { x: 32, y: 29 }, { x: 29, y: 32 }],
+    sign: { x: 34, y: 27 },                // 플리마켓 현수막 간판 (광장 북동 모서리)
+    court: { x0: 29, y0: 28, x1: 34, y1: 33 },
+    yard: { x0: 28, y0: 27, x1: 35, y1: 33 },
+    lane: [[31, 34]]                       // → 남쪽 순환로(y=35) · 직진으로 동쪽 순환로(x=35)에 닿는다
+  }
+};
+/** 시설 구역(yard) 안인가 — 물을 잔디로 펴고 장식·노드를 두지 않는다 */
+export function isV3YardTile(x, y) {
+  return Object.values(V3_LOTS).some(l => inRect(l.yard, x, y));
+}
+/** 시설 바닥(court)·건물·간판·가판대 자리인가 — 공사 보호 + 장식 제외 */
+export function isV3CourtTile(x, y) {
+  for (const l of Object.values(V3_LOTS)) {
+    if (inRect(l.court, x, y)) return true;
+  }
+  const f = V3_LOTS.flea;
+  if (f.sign.x === x && f.sign.y === y) return true;
+  if (f.owner.x === x && f.owner.y === y) return true;
+  if (f.guests.some(g => g.x === x && g.y === y)) return true;
+  return false;
+}
+/** 시설 입구 길(lane) 타일인가 */
+export function isV3LaneTile(x, y) {
+  return Object.values(V3_LOTS).some(l => (l.lane || []).some(([lx, ly]) => lx === x && ly === y));
+}
+
 /* 야외 밭 — 중앙 광장 좌우 대로(서쪽 y=23..24 · 동쪽 y=23..24)에 바로 닿은 흙밭 구역.
    타일 'd'(밭 흙) 위에 작물은 map.farm{idx:{crop,readyAt,growMs,planted,regrow}} 로 자란다. */
 export const FARM_PLOTS = [
@@ -152,7 +198,7 @@ export const VILLAGE_ZONE = { x0: 10, y0: 10, x1: 37, y1: 37 };
 /* 집·상점·마을회관 둘레를 나무에서 비워 두는 반경 — 지붕과 문이 가려지지 않게 */
 export const HOUSE_CLEAR = 4;
 /* 지도 배치 판(집 위치·길)이 바뀌면 올린다 — 저장된 마을을 새 배치로 다시 만든다 */
-export const MAP_VERSION = 4;
+export const MAP_VERSION = 5;   // v5: Phase 11 시설(찻집·우체국·플리마켓) 독립 구역 배치
 
 const inRect = (r, x, y) => x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1;
 
@@ -176,7 +222,7 @@ export function isVillageRoad(x, y) {
   const rg = RING_RECT;
   if (inRect(rg, x, y) && (x === rg.x0 || x === rg.x1 || y === rg.y0 || y === rg.y1)) return true;
   for (const a of AVENUES) if (inRect(a, x, y)) return true;
-  if (isLaneTile(x, y) || isDoorTile(x, y)) return true;
+  if (isLaneTile(x, y) || isDoorTile(x, y) || isV3LaneTile(x, y)) return true;
   return false;
 }
 
@@ -203,7 +249,8 @@ export function isRoadVerge(x, y) {
 /** 마을에서 장식·노드를 두지 않는 타일 (길·마을 구역·건물 터·광장) */
 export function isVillageGround(x, y) {
   return isVillageRoad(x, y) || isRoadVerge(x, y) || isYardTile(x, y) || isPlotTile(x, y)
-    || isFarmArea(x, y) || isVillageZone(x, y) || inRect(CENTER_CLEAR, x, y) || isLandmarkTile(x, y);
+    || isFarmArea(x, y) || isVillageZone(x, y) || inRect(CENTER_CLEAR, x, y) || isLandmarkTile(x, y)
+    || isV3YardTile(x, y) || isV3CourtTile(x, y);
 }
 
 export const PRESETS = {
@@ -345,7 +392,7 @@ function fixWater(t, z, seed) {
   const min = Math.ceil(WATER_MIN * MAP_TILES);
   const max = Math.floor(WATER_MAX * MAP_TILES);
   const rnd = mulberry32((seed ^ 0x9e3779b9) >>> 0);
-  const blocked = (x, y) => isLandmark(x, y) || isCenterClear(x, y) || isVillageRoad(x, y) || isYardTile(x, y) || isPlotTile(x, y) || isFarmArea(x, y);
+  const blocked = (x, y) => isLandmark(x, y) || isCenterClear(x, y) || isVillageRoad(x, y) || isYardTile(x, y) || isPlotTile(x, y) || isFarmArea(x, y) || isV3YardTile(x, y);
   let guard = 0;
   while (countWater(t) < min && guard++ < 12000) {
     const x = Math.floor(rnd() * MAP_N), y = Math.floor(rnd() * MAP_N);
@@ -514,6 +561,31 @@ function applyVillageLayout(t, z, seed = 1) {
       if (isVillageRoad(x, y) || isDoorTile(x, y) || isLaneTile(x, y) || isPlotTile(x, y)) continue;
       t[idxOf(x, y)] = 'd';
       z[idxOf(x, y)] = 0;
+    }
+  }
+  // 4-3) Phase 11 시설 3곳(찻집·우체국·플리마켓) — 마당의 물을 잔디로 펴고 입구 길을 낸 뒤, 바닥(court)은 잔디로 비워 둔다
+  for (const lot of Object.values(V3_LOTS)) {
+    const yd = lot.yard;
+    for (let y = yd.y0; y <= yd.y1; y++) {
+      for (let x = yd.x0; x <= yd.x1; x++) {
+        if (!inMap(x, y)) continue;
+        if (isVillageRoad(x, y)) continue;            // 기존 길·순환로·대로는 그대로 둔다
+        const i = idxOf(x, y);
+        if (t[i] === 'w') t[i] = 'g';
+        z[i] = 0;
+      }
+    }
+    for (const [lx, ly] of (lot.lane || [])) if (inMap(lx, ly)) setRoad(lx, ly);
+  }
+  for (const lot of Object.values(V3_LOTS)) {
+    const c2 = lot.court;
+    for (let y = c2.y0; y <= c2.y1; y++) {
+      for (let x = c2.x0; x <= c2.x1; x++) {
+        if (!inMap(x, y) || isVillageRoad(x, y)) continue;
+        const i = idxOf(x, y);
+        if (t[i] === 'w') t[i] = 'g';
+        z[i] = 0;
+      }
     }
   }
   // 5) 온실 자리
@@ -760,6 +832,7 @@ function ensureStarterGatherables(tiles, decs, nodes, seed, buildings = []) {
     if (Math.max(Math.abs(x - stx), Math.abs(y - sty)) > 8) continue;
     if (decAt.has(i) || (i in nodes)) continue;
     if (tiles[i] !== 'g') continue;                       // 잔디 빈터에만 (길·꽃밭·물 제외)
+    if (isV3YardTile(x, y) || isV3CourtTile(x, y)) continue;   // Phase 11 시설 마당·바닥엔 나무·자재를 두지 않는다 (정원 코너 예외에서 제외)
     if (isVillageGround(x, y) && !isParkCorner(x, y)) continue;
     if (isRoadVerge(x, y)) continue;
     if (buildings.some(b => Math.abs(b.x - x) <= HOUSE_CLEAR && y >= b.y - HOUSE_CLEAR && y <= b.y + 2)) continue;

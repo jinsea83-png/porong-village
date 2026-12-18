@@ -118,20 +118,21 @@
   <div id="fishResultCard" class="fish-result-card hidden" role="status" aria-live="polite"></div>
   <div id="levelUpBanner" class="level-up-banner hidden" role="status" aria-live="polite"></div>
 
-  <!-- 상단 왼쪽: 마을 이름·재화 + 참여자·날씨 줄 — 하나의 세로 스택(#topLeft)으로 묶어 절대 겹치지 않게 한다 -->
+  <!-- 상단 왼쪽: 마을 이름·재화 + 접속·명성 배지(#hudRow 한 줄) — 아래에 협동 미션·축제·버프가 차례로 붙는다 -->
   <div id="topLeft">
-    <div id="hud" class="hud-pill">
-      <div class="brand-mini"><span class="logo"><img src="/assets/ui_greenhouse.png" alt=""></span><b>포롱 온실 마을</b><small id="villageMeta" hidden>—</small></div>
-      <div class="hud-cur" id="curBar">
-        <button class="chip gem" id="gemChip" title="별빛 보석 · 모의 충전">
-          <img class="ui-ic" src="/assets/ui_gem.png" alt="별빛 보석"><b id="curGem">30</b><span class="plus">+</span>
-        </button>
-        <div class="chip coin"><img class="ui-ic" src="/assets/ui_coin.png" alt="코인"><b id="curCoin">0</b></div>
-        <div class="chip mat" id="matChip"><img class="ui-ic" src="/assets/ui_wood.png" alt="목재"><b id="curWood">0</b><img class="ui-ic" src="/assets/ui_seed.png" alt="꽃씨"><b id="curSeed">0</b><img class="ui-ic" src="/assets/ui_stone.png" alt="돌"><b id="curStone">0</b></div>
+    <div id="hudRow">
+      <div id="hud" class="hud-pill">
+        <div class="brand-mini"><span class="logo"><img src="/assets/ui_greenhouse.png" alt=""></span><b>포롱 온실 마을</b><small id="villageMeta" hidden>—</small></div>
+        <div class="hud-cur" id="curBar">
+          <button class="chip gem" id="gemChip" title="별빛 보석 · 모의 충전">
+            <img class="ui-ic" src="/assets/ui_gem.png" alt="별빛 보석"><b id="curGem">30</b><span class="plus">+</span>
+          </button>
+          <div class="chip coin"><img class="ui-ic" src="/assets/ui_coin.png" alt="코인"><b id="curCoin">0</b></div>
+          <div class="chip mat" id="matChip"><img class="ui-ic" src="/assets/ui_wood.png" alt="목재"><b id="curWood">0</b><img class="ui-ic" src="/assets/ui_seed.png" alt="꽃씨"><b id="curSeed">0</b><img class="ui-ic" src="/assets/ui_stone.png" alt="돌"><b id="curStone">0</b></div>
+        </div>
       </div>
-      <button class="round-btn shop" id="btnShop" aria-label="상점" title="상점"><img src="/assets/ui_shop.png" alt=""></button>
+      <div id="onlineBar"><span id="connDot" class="dot"></span><span id="onlineText">연결 중…</span><button type="button" id="repBadge" class="rep-badge" title="마을 명성 현황" aria-label="마을 명성 현황 열기">🏅 <b>Lv.1</b><span class="rb-title">새싹 살림꾼</span></button><button type="button" id="envBadge" class="env-badge hidden-badge" aria-label="날씨와 시간대" title="날씨 · 시간대"><span id="wbIcon">☀️</span><span id="wbText">낮 · 맑음</span></button></div>
     </div>
-    <div id="onlineBar"><span id="connDot" class="dot"></span><span id="onlineText">연결 중…</span><button type="button" id="repBadge" class="rep-badge" title="마을 명성 현황" aria-label="마을 명성 현황 열기">🏅 <b>Lv.1</b><span class="rb-title">새싹 살림꾼</span></button><button type="button" id="envBadge" class="env-badge" aria-label="날씨와 시간대" title="날씨 · 시간대"><span id="wbIcon">☀️</span><span id="wbText">낮 · 맑음</span></button></div>
     <div id="coopMissionBar" class="coop-bar hidden" role="status" aria-label="반짝 협동 미션">
       <span class="cb-ic">🎯</span>
       <span class="cb-title" id="coopMissionTitle">반짝 협동 미션</span>
@@ -329,6 +330,29 @@
         <button class="btn small" id="chatSend">전송</button>
       </div>
     </div>
+  </div>
+</div>
+
+<!-- ================= 모달: 내 캐릭터 (맵에서 내 캐릭터를 탭하면 열림 · 🐾 펫 장착/해제) ================= -->
+<div class="modal" id="mMe">
+  <div class="modal-card me-card">
+    <div class="mhead"><b>👤 내 캐릭터</b><span class="sub">프로필 · 🐾 따라다니는 펫</span></div>
+    <button class="x" data-close>✕</button>
+    <div class="mbody">
+      <div class="me-hero">
+        <div class="me-avatar"><canvas id="mePreview" width="84" height="92"></canvas></div>
+        <div class="me-info">
+          <b id="meNick">—</b>
+          <span class="me-line"><span class="job-chip" id="meJob">직업 · <b>정원사</b></span><span class="me-style" id="meStyle">🌿 정원사</span></span>
+          <span class="me-rep" id="meRep">🏅 Lv.1 새싹 살림꾼</span>
+        </div>
+      </div>
+      <div class="divider"></div>
+      <div class="sec-title">🐾 따라다니는 펫</div>
+      <div class="pet-grid" id="mePetGrid"></div>
+      <p class="muted pet-note" id="mePetNote">함께 걷는 펫은 마을을 걸어 다닐 때 뒤를 따라와요. 아래에서 언제든 바꿔 끼우거나 쉬게 할 수 있어요!</p>
+    </div>
+    <div class="mfoot"><span class="muted left">다른 친구에게도 이 펫이 따라가는 모습이 보여요</span><button class="btn ghost" data-close type="button">닫기</button></div>
   </div>
 </div>
 
@@ -828,11 +852,6 @@
           </div>
         </div>
       </div>
-
-      <div class="divider"></div>
-      <div class="sec-title">🐾 따라다니는 펫</div>
-      <div class="pet-grid" id="setPetGrid"></div>
-      <p class="muted pet-note">상점 🐾 펫 탭에서 입양하고, 여기서 언제든 바꿔 끼워요. 펫은 마을을 걸어 다닐 때 뒤를 따라오며 놀러 온 친구에게도 보여요!</p>
 
       <div class="divider"></div>
       <div class="sec-title">화면 테마 / 색각 배려</div>

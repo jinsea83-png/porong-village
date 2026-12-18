@@ -8,6 +8,7 @@ import { kstDate } from './dates.js';
 import { FISH_SPECIES, FISH_BY_ID, ensureFishing } from './fishing.js';
 import { ITEM_ORDER, ITEM_INFO, greenhouseOf, addCrop } from './greenhouse.js';
 import { ALL_GIFT_ITEMS } from './npc.js';
+import { V3_LOTS } from './terrain.js';
 
 const numEnv = (key, def, min, max) => {
   const n = Number(process.env[key]);
@@ -26,7 +27,7 @@ export const MARKET = {
   stallMaxActive: Math.round(numEnv('STALL_MAX_ACTIVE', 5, 1, 20)),
   stallDailyBuyLimit: Math.round(numEnv('STALL_BUY_DAILY_LIMIT', 10, 1, 999)),
   stallMaxQty: Math.round(numEnv('STALL_MAX_QTY', 10, 1, 99)),
-  stallSite: { x: 27, y: 27 }   // 광장 남동쪽 꽃밭 모서리 (벽화 NE · 랜드마크 SW 와 대칭)
+  stallSite: { ...V3_LOTS.flea.owner }   // 🛍️ 플리마켓 광장(남서 구역) 안의 가판대 자리
 };
 
 export const MARKET_KIND_KO = { crop: '작물', fish: '물고기', gift: '선물' };

@@ -114,9 +114,9 @@ with sync_playwright() as p:
       dock: (() => { const r = document.getElementById('v3Actions').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; })(),
       leftActions: document.querySelectorAll('#leftActions .corner-btn').length
     }; }""")
-    ok("P11 초기화: porong_v3_art/ui 로드 · 메타(요리 34종·플리마켓·타임캡슐 7일) · 좌측 도크 3버튼(요리·우체국·장터)",
+    ok("P11 초기화: porong_v3_art/ui 로드 · 메타(요리 34종·플리마켓·타임캡슐 7일) · 좌측 도크 4버튼(상점·요리·우체국·장터 — 🏪 상점은 상단 HUD 에서 내려옴)",
        boot["v3ui"] and boot["art"] and boot["booted"] and boot["recipes"] == 34 and boot["fleaMeta"] and boot["postDays"] == 7
-       and boot["btns"] == 3 and boot["labels"] == ["요리", "우체국", "장터"] and boot["leftActions"] == 4, json.dumps(boot, ensure_ascii=False))
+       and boot["btns"] == 4 and boot["labels"] == ["상점", "요리", "우체국", "장터"] and boot["leftActions"] == 4, json.dumps(boot, ensure_ascii=False))
 
     lay = po.evaluate("""() => {
       const R = id => { const e = document.getElementById(id); if (!e) return null; const r = e.getBoundingClientRect(); return { l:r.left, t:r.top, r:r.right, b:r.bottom, w:r.width, h:r.height }; };
@@ -272,8 +272,8 @@ with sync_playwright() as p:
     po.evaluate("window.__porong.sendMsg({ t: 'flea' })")
     guest_seen = wait_js(po, "() => { const f = window.__porong.S.v3.flea; return f && f.guests && f.guests.length >= 1 && f.guests[0].ownerNick === '손님보라'; }", 5000)
     gslot = po.evaluate("window.__porong.S.v3.flea && window.__porong.S.v3.flea.guests && window.__porong.S.v3.flea.guests[0] && window.__porong.S.v3.flea.guests[0].slot")
-    ok("🛍️ 마을 주인 화면: 손님이 마을에 들어오면 flea 뷰 guests[0]=손님보라 · 게스트 슬롯(26,27) 배정",
-       guest_seen and gslot and gslot["x"] == 26 and gslot["y"] == 27, json.dumps(gslot))
+    ok("🛍️ 마을 주인 화면: 손님이 마을에 들어오면 flea 뷰 guests[0]=손님보라 · 게스트 슬롯(29,29) 배정",
+       guest_seen and gslot and gslot["x"] == 29 and gslot["y"] == 29, json.dumps(gslot))
     # 주인: 플리마켓 → 이웃 가판대 탭
     po.click("#btnFlea"); po.wait_for_timeout(600)
     po.click('#fleaTabs [data-v3="fleatab:guest"]'); po.wait_for_timeout(400)
@@ -303,12 +303,16 @@ with sync_playwright() as p:
     pv.locator("#mFlea .x").click(); pv.wait_for_timeout(200)
 
     # 월드 연출: 카메라는 플레이어를 따라가므로 플레이어를 해당 지역으로 옮겨 놓고 촬영
-    po.evaluate("window.__porong.setCamera(778, 522, 1.5)")
-    po.wait_for_timeout(600)
+    # Phase 11 시설은 서로 떨어진 독립 구역 — 🛍️ 플리마켓 광장(남서 18,31.5) · 🍳 찻집(북동 31,19) · ✉️ 우체국(북서 15,19)
+    def cam_to(page, tx, ty, zoom=1.5):
+        page.evaluate("([tx, ty, z]) => { const P = window.__porong; const s = P.tileScreen(tx, ty, 0); P.setCamera(s.sx, s.sy - 12, z); }", [tx, ty, zoom])
+        page.wait_for_timeout(600)
+    cam_to(po, 18, 31.5, 1.45)
     shot(po, "p11-17-world-flea-area-diorama.png")
-    po.evaluate("window.__porong.setCamera(758, 446, 1.45)")
-    po.wait_for_timeout(600)
+    cam_to(po, 31, 19, 1.55)
     shot(po, "p11-18-world-teahouse-post-diorama.png")
+    cam_to(po, 15, 19, 1.55)
+    shot(po, "p11-18b-world-post-diorama.png")
     # 찻집/우체국 탭 → 각 모달 열림 (월드 오브젝트 탭 판정) — 플레이어 이름표가 클릭 지점을 가리지 않게 둘 다 광장 밖으로 이동
     po.evaluate("window.__porong.sendMsg({ t: 'move', x: 40.5, y: 12.5, dir: 'down', moving: false })")
     pv.evaluate("window.__porong.sendMsg({ t: 'move', x: 40.5, y: 12.5, dir: 'down', moving: false })")
@@ -350,10 +354,12 @@ with sync_playwright() as p:
     po.evaluate("window.__porong.setArtStyle('cartoon', false)")
     wait_js(po, "() => window.__porong.vecReady >= 40", 9000)
     po.wait_for_timeout(900)
-    po.evaluate("window.__porong.setCamera(758, 446, 1.45)"); po.wait_for_timeout(600)
+    cam_to(po, 31, 19, 1.55)
     shot(po, "p11-19-world-teahouse-post-cartoon.png")
-    po.evaluate("window.__porong.setCamera(778, 522, 1.5)"); po.wait_for_timeout(600)
+    cam_to(po, 18, 31.5, 1.45)
     shot(po, "p11-20-world-flea-area-cartoon.png")
+    cam_to(po, 15, 19, 1.55)
+    shot(po, "p11-20b-world-post-cartoon.png")
     po.evaluate("window.__porong.resetCamera()"); po.wait_for_timeout(400)
     po.click("#btnCook"); po.wait_for_timeout(450)
     c_canv = canvas_has_pixels(po, "#cookBody canvas[data-dish]")

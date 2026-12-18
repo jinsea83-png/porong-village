@@ -6,7 +6,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {
   MAP_N, MAP_TILES, MAP_VERSION, BLOCK, blockCount, blockTiles, blockProtected,
-  PRESETS, PRESET_ORDER, OPS, MAT_INFO, generateVillage, genFarm, waterRatio, countWater, idxOf, inMap, GH, hash2
+  PRESETS, PRESET_ORDER, OPS, MAT_INFO, generateVillage, genFarm, waterRatio, countWater, idxOf, inMap, GH, hash2,
+  V3_LOTS, isV3CourtTile
 } from './terrain.js';
 import { checkChat, translate, LANGS } from './filter.js';
 import { kstDate, kstWeekKey, kstMinutes } from './dates.js';
@@ -976,9 +977,9 @@ export function terraform(p, r, opKey, bx, by) {
   const changes = [];
   for (const [x, y] of tiles) {
     if (GH.some(([gx, gy]) => gx === x && gy === y)) continue;  // 온실 발자국은 덮어쓰지 않는다
-    // 랜드마크·벽화·찻집·우체국이 서는 광장 모서리 자리는 공사로 덮지 않는다
+    // 랜드마크·벽화·찻집·우체국·플리마켓 시설 구역(court · 간판 · 가판대 자리)은 공사로 덮지 않는다
     if ((x === LANDMARK_SITE.x && y === LANDMARK_SITE.y) || (x === MURAL_SITE.x && y === MURAL_SITE.y)
-      || (x === 27 && y === 22) || (x === 16 && y === 22)) continue;   // 찻집·우체국 자리(Phase 11)
+      || isV3CourtTile(x, y)) continue;   // 찻집·우체국·플리마켓 구역(Phase 11)
     const i = idxOf(x, y);
     const cur = p.map.tiles[i];
     let next = op.tile;
@@ -2642,8 +2643,15 @@ export function petEquipMsg(p, r, petId) {
    Phase 11 — 🍳 포롱 마을 요리·찻집 / 🛍️ 포롱 주간 플리마켓 / ✉️ 마을 우체국·타임캡슐
    (독립 모듈 cooking.js · flea.js · postoffice.js 를 기존 규칙·이벤트에 연결하는 최소 래퍼)
    ========================================================= */
-export const TEAHOUSE_SITE = { x: 27, y: 22 };
-export const POST_SITE = { x: 16, y: 22 };
+export const TEAHOUSE_SITE = { ...V3_LOTS.teahouse };          // 🍳 찻집 — 북동 구역 (31,19)
+export const POST_SITE = { x: V3_LOTS.post.x, y: V3_LOTS.post.y };   // ✉️ 우체국 — 북서 구역 (15,19)
+export const FLEA_SITE = V3_LOTS.flea;                          // 🛍️ 플리마켓 광장 — 남서 구역
+export const V3_SITES = {
+  teahouse: { x: V3_LOTS.teahouse.x, y: V3_LOTS.teahouse.y },
+  post: { x: V3_LOTS.post.x, y: V3_LOTS.post.y },
+  capsule: { x: 13, y: 20 },
+  flea: { owner: { ...V3_LOTS.flea.owner }, sign: { ...V3_LOTS.flea.sign }, guests: V3_LOTS.flea.guests.map(s => ({ ...s })) }
+};
 export {
   COOK_CONFIG, COOK_RECIPES, COOK_BY_ID, COOK_CATEGORIES, COOK_CATEGORY_ORDER, COOK_TIERS, BUFF_TYPES, BUFF_ORDER, SPOT_KINDS, SPOT_RULES,
   cookingMeta, cookingView, FLEA, BARTER_ITEMS, fleaMeta, fleaStatus, fleaPublicView, fleaView, fleaTick, fleaCheer, fleaDailyView,

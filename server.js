@@ -27,7 +27,7 @@ import {
   marketMeta, festivalMeta, petsMeta, stallView, festivalStatus, marketView, marketDailyView, petView, equippedPetOf,
   marketSellMsg, stallListMsg, stallUnlistMsg, stallBuyMsg, festivalStartMsg, petBuyMsg, petEquipMsg,
   /* Phase 11 — 🍳 요리·찻집 · 🛍️ 주간 플리마켓 · ✉️ 우체국·타임캡슐 */
-  TEAHOUSE_SITE, POST_SITE, cookingMeta, fleaMeta, postMeta, fleaStatus, fleaView, fleaTick, fleaCheer, postView, postSummary, capsuleList, postDailyView,
+  TEAHOUSE_SITE, POST_SITE, V3_SITES, cookingMeta, fleaMeta, postMeta, fleaStatus, fleaView, fleaTick, fleaCheer, postView, postSummary, capsuleList, postDailyView,
   cookDishMsg, eatDishMsg, serveNpcDishMsg, serveFriendDishMsg, treatReadMsg,
   fleaListMsg, fleaUnlistMsg, fleaExchangeMsg, fleaBuyMsg, fleaManualStartMsg,
   postSendMsg, postReadMsg, postClaimMsg, postDeleteMsg, capsuleBuryMsg, capsuleNoteMsg, capsuleOpenMsg
@@ -106,7 +106,7 @@ app.get('/api/meta', (req, res) => {
     cooking: cookingMeta(),
     flea: fleaMeta(),
     post: postMeta(),
-    v3sites: { teahouse: TEAHOUSE_SITE, post: POST_SITE },
+    v3sites: { teahouse: TEAHOUSE_SITE, post: POST_SITE, capsule: V3_SITES.capsule, flea: V3_SITES.flea },
     config: {
       dispatchCost: CONFIG.dispatchCost,
       dispatchDurationMs: CONFIG.dispatchDurationMs,

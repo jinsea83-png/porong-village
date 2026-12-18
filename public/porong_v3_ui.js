@@ -7,12 +7,18 @@
 (function () {
   'use strict';
   const A = window.PorongV3Art;
-  const TEAHOUSE = { x: 27, y: 22 };
-  const POSTSITE = { x: 16, y: 22 };
-  const CAPSULE_SITE = { x: 15, y: 22 };
-  const FLEA_OWNER = { x: 27, y: 27 };
-  const FLEA_GUEST = [{ x: 26, y: 27 }, { x: 21, y: 27 }, { x: 20, y: 21 }];
-  const FLEA_SIGN = { x: 29, y: 26 };
+  const TEAHOUSE = { x: 31, y: 19 };          // 🍳 찻집 — 북동 구역 (광장·온실과 떨어짐)
+  const POSTSITE = { x: 15, y: 19 };          // ✉️ 우체국 — 북서 구역
+  const CAPSULE_SITE = { x: 13, y: 20 };      // ⏳ 타임캡슐 — 우체국 마당 왼쪽 앞
+  const FLEA_OWNER = { x: 32, y: 32 };        // 🛍️ 플리마켓 광장(남동) 주인 가판대 = STALL_SITE
+  const FLEA_GUEST = [{ x: 29, y: 29 }, { x: 32, y: 29 }, { x: 29, y: 32 }];
+  const FLEA_SIGN = { x: 34, y: 27 };         // 플리마켓 간판
+  /* 시설별 바닥(court) — 지형 캐시 레이어에 단단한 구역 바닥을 그린다 (서버 terrain.js V3_LOTS 와 동일) */
+  const V3_COURTS = {
+    teahouse: { x0: 29, y0: 17, x1: 33, y1: 21 },
+    post: { x0: 13, y0: 17, x1: 17, y1: 21 },
+    flea: { x0: 29, y0: 28, x1: 34, y1: 33 }
+  };
   const BUFF_NAME = { move: '신바람', harvest: '풍년', fish: '행운의 낚시', rep: '명성 부스트', market: '시세 호황' };
 
   const $ = (s, r) => (r || document).querySelector(s);
@@ -84,11 +90,12 @@
     if (v3().booted) return;
     v3().booted = true;
     const app = $('#app') || document.body;
-    /* 좌측 중앙 도크: 🍳 요리 · ✉️ 우체국 · 🛍️ 장터 (기존 #leftActions 버튼 수를 건드리지 않는다) */
+    /* 좌측 도크: 🏪 상점(상단 HUD 에서 내려옴) · 🍳 요리 · ✉️ 우체국 · 🛍️ 장터 (기존 #leftActions 버튼 수를 건드리지 않는다) */
     if (!$('#v3Actions')) {
       const dock = document.createElement('div');
       dock.id = 'v3Actions';
       dock.innerHTML = `
+        <button type="button" class="v3-act shop-act" id="btnShop" aria-label="상점" title="상점 · 별빛 충전 · 코인 교환 · 펫"><span class="ic"><img src="/assets/ui_shop.png" alt=""></span><span class="lb">상점</span></button>
         <button type="button" class="v3-act" id="btnCook" title="포롱 마을 요리 · 찻집"><span class="ic">🍳</span><span class="lb">요리</span></button>
         <button type="button" class="v3-act" id="btnPost" title="마을 우체국 · 타임캡슐"><span class="ic">✉️</span><span class="lb">우체국</span><i id="v3PostDot" class="v3-dot hidden"></i></button>
         <button type="button" class="v3-act" id="btnFlea" title="포롱 주간 플리마켓"><span class="ic">🛍️</span><span class="lb">장터</span><i id="v3FleaDot" class="v3-dot open hidden"></i></button>`;
@@ -140,6 +147,7 @@
     }
     /* 버튼 배선 */
     const on = (sel, fn) => { const el = $(sel); if (el) el.addEventListener('click', fn); };
+    on('#btnShop', () => { try { if (window.__porong && window.__porong.openShopModal) window.__porong.openShopModal('gem'); } catch (e) { /* ignore */ } });
     on('#btnCook', () => openCook());
     on('#btnPost', () => openPost());
     on('#btnFlea', () => openFlea());
@@ -842,17 +850,92 @@
       if (inView && !inView(sx, sy - Math.min(40, hUp))) return;
       objs.push(Object.assign({ kind, x, y, sx, sy, d: x + y + (depth == null ? 0.09 : depth), z }, extra || {}));
     };
-    push('v3-teahouse', TEAHOUSE.x, TEAHOUSE.y, 78, 90, 0.09);
-    push('v3-post', POSTSITE.x, POSTSITE.y, 64, 80, 0.09);
-    push('v3-capsule', CAPSULE_SITE.x, CAPSULE_SITE.y, 30, 70, 0.14);
-    push('v3-fleasign', FLEA_SIGN.x, FLEA_SIGN.y, 72, 50, 0.09);
+    push('v3-teahouse', TEAHOUSE.x, TEAHOUSE.y, 128, 124, 0.09);
+    push('v3-post', POSTSITE.x, POSTSITE.y, 100, 108, 0.09);
+    push('v3-capsule', CAPSULE_SITE.x, CAPSULE_SITE.y, 40, 76, 0.14);
+    push('v3-fleasign', FLEA_SIGN.x, FLEA_SIGN.y, 90, 66, 0.09);
     if (fleaOpenNow()) {
       const fv = v3().flea;
       const guests = (fv && fv.guests) || [];
       for (let i = 0; i < guests.length; i++) {
         const g = guests[i], s = g.slot || FLEA_GUEST[i] || FLEA_GUEST[0];
-        push('v3-fleabooth', s.x, s.y, 60, 58, 0.09, { variant: i, guest: g });
+        push('v3-fleabooth', s.x, s.y, 72, 68, 0.09, { variant: i, guest: g });
       }
+    }
+  }
+  /* 시설 구역 바닥(court) — buildTerrainLayer 에서 terrainCtx 로 한 번만 그린다 */
+  function paintWorldGround(g) {
+    if (typeof tileScreen !== 'function' || typeof isCartoon !== 'function') return;
+    const cart = isCartoon();
+    const M = 0;
+    const dia = (x, y, inset) => {
+      const s = tileScreen(x, y, 0);
+      const k = inset || 0;
+      return [[s.sx, s.sy + k * 0.5], [s.sx + 16 - k, s.sy + 8], [s.sx, s.sy + 16 - k * 0.5], [s.sx - 16 + k, s.sy + 8]];
+    };
+    const polyD = (pts) => { g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]); g.closePath(); };
+    const rectCorners = (c) => {
+      const a = tileScreen(c.x0, c.y0, 0), b = tileScreen(c.x1, c.y0, 0), d = tileScreen(c.x1, c.y1, 0), e = tileScreen(c.x0, c.y1, 0);
+      return [[a.sx, a.sy], [b.sx + 16, b.sy + 8], [d.sx, d.sy + 16], [e.sx - 16, e.sy + 8]];
+    };
+    const themes = {
+      teahouse: { a: cart ? '#f3ddb0' : '#e9d2a6', b: cart ? '#e8cd9c' : '#dfc493', edge: cart ? '#b98a55' : '#b0895c', soft: 'rgba(126,84,44,.16)' },
+      post: { a: cart ? '#eae5da' : '#e5e0d5', b: cart ? '#dcd6c8' : '#d6d0c2', edge: cart ? '#c9604c' : '#b96655', soft: 'rgba(70,74,92,.14)' },
+      flea: { a: cart ? '#f5e8c8' : '#f1e3c2', b: cart ? '#eddab0' : '#e7d1a5', edge: cart ? '#e88a70' : '#d98770', soft: 'rgba(150,96,50,.14)' }
+    };
+    for (const key of ['teahouse', 'post', 'flea']) {
+      const c = V3_COURTS[key], th = themes[key];
+      const all = rectCorners(c);
+      /* 바깥 테두리 그림자·테두리 
+         1) 전체 마름모 살짝 어두운 받침 */
+      g.save();
+      polyD(all.map(p => [p[0], p[1] + 2.2])); g.fillStyle = cart ? 'rgba(29,22,15,.18)' : 'rgba(46,32,18,.18)'; g.fill();
+      /* 2) 타일 체크(대각선 방향으로 교차) */
+      for (let y = c.y0; y <= c.y1; y++) {
+        for (let x = c.x0; x <= c.x1; x++) {
+          if (typeof T !== 'undefined' && T.tiles && T.tiles[y * 48 + x] && T.tiles[y * 48 + x] !== 'g' && T.tiles[y * 48 + x] !== 'f') continue;
+          polyD(dia(x, y, 0.4));
+          g.fillStyle = ((x + y) & 1) ? th.a : th.b; g.fill();
+        }
+      }
+      /* 3) 타일 이음매 (엽게) */
+      g.strokeStyle = th.soft; g.lineWidth = 0.8;
+      for (let y = c.y0; y <= c.y1; y++) for (let x = c.x0; x <= c.x1; x++) { polyD(dia(x, y, 0.5)); g.stroke(); }
+      /* 4) 구역 테두리 프레임 */
+      const inset = (pts, k) => {
+        const cx = (pts[0][0] + pts[1][0] + pts[2][0] + pts[3][0]) / 4, cy = (pts[0][1] + pts[1][1] + pts[2][1] + pts[3][1]) / 4;
+        return pts.map(p => [cx + (p[0] - cx) * (1 - k), cy + (p[1] - cy) * (1 - k)]);
+      };
+      polyD(all); g.strokeStyle = th.edge; g.lineWidth = cart ? 2.6 : 2.2; g.lineJoin = 'round'; g.stroke();
+      polyD(inset(all, 0.045)); g.strokeStyle = cart ? '#fff6e2' : 'rgba(255,250,238,.85)'; g.lineWidth = cart ? 1.5 : 1.3; g.stroke();
+      polyD(inset(all, 0.075)); g.strokeStyle = th.edge; g.lineWidth = 0.9; g.globalAlpha = 0.6; g.stroke(); g.globalAlpha = 1;
+      /* 5) 구역별 바닥 모티프 */
+      if (key === 'teahouse' && !cart) {
+        /* 따뜻한 차밭색 나뭇잎 점점이 */
+        for (const [tx2, ty2, cc] of [[30, 18, '#86b85c'], [32, 20, '#86b85c'], [29.6, 20.4, '#e48fae'], [33, 18.2, '#e48fae']]) {
+          const s = tileScreen(tx2, ty2, 0); const fx = s.sx, fy = s.sy + 8;
+          g.fillStyle = cc; g.globalAlpha = 0.75; g.beginPath(); g.ellipse(fx, fy, 3.4, 1.7, -0.5, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1;
+        }
+      } else if (key === 'post') {
+        /* 우체국 구역: 빨간·하늘빛 가장자리 줄무늬 */
+        for (let i = 0; i < 5; i++) {
+          for (const [x, y] of [[13 + i, 17], [17, 17 + i], [13 + i, 21], [13, 17 + i]]) {
+            if (i === 0 || i === 4) continue;
+            const s = tileScreen(x, y, 0);
+            g.fillStyle = ((i % 2) ? (cart ? '#e8655a' : '#d8655a') : (cart ? '#7fb8e8' : '#7ba9d2')); g.globalAlpha = 0.55;
+            g.beginPath(); g.ellipse(s.sx, s.sy + 8, 3.0, 1.6, 0, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1;
+          }
+        }
+      } else if (key === 'flea') {
+        /* 플리마켓 광장: 펼침 보자기 사각형 (안쪽 반짝한 꽃보자기) */
+        const c2 = { x0: c.x0 + 1, y0: c.y0 + 1, x1: c.x1 - 1, y1: c.y1 - 1 };
+        const inner = rectCorners(c2);
+        polyD(inner); g.fillStyle = cart ? 'rgba(255,246,226,.55)' : 'rgba(255,248,232,.45)'; g.fill();
+        polyD(inner); g.setLineDash(cart ? [4, 3] : [3, 3]); g.strokeStyle = th.edge; g.lineWidth = 1.1; g.globalAlpha = 0.7; g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+        /* 보자기 꼭지 장식 */
+        for (const p of inner) { g.fillStyle = cart ? '#e88a70' : '#d98770'; g.beginPath(); g.arc(p[0], p[1], 2.2, 0, Math.PI * 2); g.fill(); }
+      }
+      g.restore();
     }
   }
   function drawWorldObject(o, ts) {
@@ -879,10 +962,10 @@
         // 가판대 주인 이름표(작게)
         g.save();
         g.font = 'bold 11px system-ui, "Malgun Gothic", sans-serif'; g.textAlign = 'center';
-        g.lineWidth = 3; g.strokeStyle = 'rgba(255,255,255,.9)';
-        g.strokeText(`🏪 ${o.guest.ownerNick}`, o.sx, gy - 62);
-        g.fillStyle = C ? '#1d160f' : '#fffaf0';
-        g.fillText(`🏪 ${o.guest.ownerNick}`, o.sx, gy - 62);
+        g.lineWidth = 3; g.strokeStyle = C ? 'rgba(255,255,255,.9)' : 'rgba(255,250,240,.92)';
+        g.strokeText(`🏪 ${o.guest.ownerNick}`, o.sx, gy - 66);
+        g.fillStyle = C ? '#1d160f' : '#5a3d22';
+        g.fillText(`🏪 ${o.guest.ownerNick}`, o.sx, gy - 66);
         g.restore();
       }
     }
@@ -950,9 +1033,9 @@
     return Math.abs(x - sx) <= w && y >= gy - hUp && y <= gy + hDown;
   }
   function v3Tap(x, y) {
-    if (boxHit(x, y, CAPSULE_SITE.x, CAPSULE_SITE.y, 20, 56, 12)) { openPost('capsule'); return true; }
-    if (boxHit(x, y, POSTSITE.x, POSTSITE.y, 38, 86, 14)) { openPost('inbox'); return true; }
-    if (boxHit(x, y, TEAHOUSE.x, TEAHOUSE.y, 44, 96, 14)) { openCook('recipes'); return true; }
+    if (boxHit(x, y, CAPSULE_SITE.x, CAPSULE_SITE.y, 20, 58, 12)) { openPost('capsule'); return true; }
+    if (boxHit(x, y, POSTSITE.x, POSTSITE.y, 42, 96, 14)) { openPost('inbox'); return true; }
+    if (boxHit(x, y, TEAHOUSE.x, TEAHOUSE.y, 52, 112, 14)) { openCook('recipes'); return true; }
     if (fleaOpenNow()) {
       const fv = v3().flea;
       const guests = (fv && fv.guests) || [];
@@ -961,7 +1044,7 @@
         if (boxHit(x, y, s.x, s.y, 32, 66, 14)) { openFlea('guest'); return true; }
       }
     }
-    if (boxHit(x, y, FLEA_SIGN.x, FLEA_SIGN.y, 38, 48, 10)) { openFlea('barter'); return true; }
+    if (boxHit(x, y, FLEA_SIGN.x, FLEA_SIGN.y, 38, 58, 12)) { openFlea('barter'); return true; }
     return false;
   }
 
@@ -1043,9 +1126,9 @@
   document.addEventListener('DOMContentLoaded', () => { try { initUi(); } catch (e) { console.error('[v3] init', e); } });
 
   window.PorongV3UI = {
-    addWorldObjects, drawWorldObject, afterObject, drawFx, moveMul,
+    addWorldObjects, drawWorldObject, afterObject, drawFx, moveMul, paintWorldGround,
     openCook, openPost, openFlea, renderCook, renderPost, renderFlea, renderBuffBar, updateV3Badges,
     v3Tap, boxHit,
-    v3, TEAHOUSE, POSTSITE, CAPSULE_SITE, FLEA_OWNER, FLEA_GUEST, FLEA_SIGN, spawnFx: pushFx
+    v3, TEAHOUSE, POSTSITE, CAPSULE_SITE, FLEA_OWNER, FLEA_GUEST, FLEA_SIGN, V3_COURTS, spawnFx: pushFx
   };
 })();

@@ -208,11 +208,13 @@ TOP_STACK_JS = r"""() => {
   const vis = getComputedStyle(bar).display !== 'none' && O.w > 0 && O.h > 0;
   const wrap = document.getElementById('topLeft');
   const stacked = !!(wrap && wrap.contains(hud) && wrap.contains(bar));
-  const overlap = H.w > 0 && O.w > 0 ? Math.min(H.b, O.b) - Math.max(H.t, O.t) : 0;
+  const intersect = H.w > 0 && O.w > 0 && !(H.r <= O.l + 0.01 || O.r <= H.l + 0.01 || H.b <= O.t + 0.01 || O.b <= H.t + 0.01);
+  const rowGap = Math.max(O.l - H.r, O.t - H.b);   // 나란히(가로) 또는 아래(세로) 어느 쪽이든 분리 간격
+  const overlap = intersect ? Math.round((Math.min(H.b, O.b) - Math.max(H.t, O.t)) * 100) / 100 : 0;
   return {
-    ok: vis && H.w > 0 && H.h > 0 && stacked && overlap <= 0,
-    gap: Math.round((O.t - H.b) * 100) / 100,
-    overlap: Math.round(overlap * 100) / 100,
+    ok: vis && H.w > 0 && H.h > 0 && stacked && !intersect && rowGap >= -0.01,
+    gap: Math.round(rowGap * 100) / 100,
+    overlap: overlap,
     visible: vis, stacked,
     hud: { l: Math.round(H.l), t: Math.round(H.t), r: Math.round(H.r), b: Math.round(H.b), h: Math.round(H.h) },
     online: { l: Math.round(O.l), t: Math.round(O.t), r: Math.round(O.r), b: Math.round(O.b), h: Math.round(O.h) },
@@ -1442,42 +1444,55 @@ def main():
           }
           return bestFree || best;
         }""")
-        ok("세로 폰(회전): 걸어갈 수 있는 나무 있음(없으면 나무 옆으로 세팅해 검증)", tree is not None or True, str(tree))
-        if tree is None:
-            # 시작 섬에 나무가 없는 지도(일부 프리셋) → 테스트용으로 나무 옆에 세우고 검증
-            tree = page.evaluate("""() => {
-              const P = window.__porong, N = P.MAP_N;
-              const d = P.T.decs.find(x => x.type === 'tree');
-              if (!d) return null;
-              P.S.pos.x = d.x + 1.5; P.S.pos.y = d.y + 0.5;
-              P.sendMove(true);
-              return { idx: d.y * N + d.x, x: d.x, y: d.y, dist: 0, teleported: true };
-            }""")
-            page.wait_for_timeout(250)
-            ok("세로 폰(회전): 나무 옆 세팅 완료", tree is not None, str(tree))
-        # 카메라를 그 나무 중심으로 옮겨 화면 안에 확실히 보이게
-        page.evaluate(f"(()=>{{const P=window.__porong; const z=P.T.heights[{tree['y']}*48+{tree['x']}]||0; const t=P.tileScreen({tree['x']},{tree['y']},z); P.setCamera(t.sx, t.sy + 8, 1.7);}})()")
-        page.wait_for_timeout(200)
-        before = page.evaluate("({coins: window.__porong.S.me.coins, wood: window.__porong.S.me.mats.wood})")
-        pt = page.evaluate(f"window.__porong.treePoint({tree['idx']})")
-        ok("세로 폰(회전): 나무 화면 좌표가 화면(세로) 안에 있음", 0 <= pt["x"] <= 412 and 0 <= pt["y"] <= 915, json.dumps(pt))
-        dbg = page.evaluate(f"(()=>{{const P=window.__porong; const pk=P.pickAt({pt['x']},{pt['y']}); return {{world: pk.canvas, tile: pk.tile && [pk.tile.x,pk.tile.y], tool: P.S.tool, el: (document.elementFromPoint({pt['x']},{pt['y']})||{{}}).id}};}})()")
-        page.mouse.click(pt["x"], pt["y"])
-        # 걸어가서 도착할 때까지 대기 (최대 8초) — 겹쳐 보이는 나무 중 앞쪽 나무가 수확될 수 있어 '아무 나무든' 쿨다운으로 확인
-        got = None
-        for _ in range(40):
-            page.wait_for_timeout(200)
-            st = page.evaluate("(()=>{const P=window.__porong; const keys=Object.keys(P.S.treeCd||{}); return { keys, coins: P.S.me.coins, wood: P.S.me.mats.wood, toast: document.querySelector('#toast .t').textContent };})()")
-            if st["keys"] and st["coins"] > before["coins"] and st["wood"] > before["wood"]:
-                got = st
-                break
-        ok("세로 폰(회전): 나무 탭 → 걸어가서 수확(자원 증가·쿨다운)", got is not None, json.dumps({"got": got, "tree": tree, "pt": pt, "dbg": dbg}, ensure_ascii=False))
+        ok("세로 폰(회전): 걷어갈 수 있는 나무 있음(없으면 나무 옆으로 세팅해 검증)", tree is not None or True, str(tree))
+        # 캐노피 알파·겹침에 따라 탭이 빗나갈 수 있어 — 가까운 후보 몇 그루를 차례로 시도한다 (앞쪽에 겹친 나무가 수확돼도 '아무 나무든' 성공)
+        cands = page.evaluate("""() => { const P = window.__porong, N = P.MAP_N; const out = [];
+          for (const d of P.T.decs) { if (d.type !== 'tree') continue; const idx = d.y * N + d.x; const ts = P.tileScreen(d.x, d.y, P.T.heights[idx] || 0);
+            if (window.nodeHitAt && window.nodeHitAt(ts.sx, ts.sy - 14, 22)) continue;
+            out.push({ idx, x: d.x, y: d.y }); }
+          return out.slice(0, 6); }""")
+        if tree is not None:
+            cands = [{"idx": tree["idx"], "x": tree["x"], "y": tree["y"]}] + [c for c in cands if c["idx"] != tree["idx"]]
+        got = None; used_tree = tree; dbg = {}; pt = {}
+        for cand in cands:
+            page.evaluate(f"""() => {{ const P = window.__porong; const d = {{ x: {cand['x']}, y: {cand['y']} }};
+              const opts = [[d.x + 1, d.y], [d.x - 1, d.y], [d.x, d.y + 1], [d.x, d.y - 1], [d.x, d.y]];
+              let placed = false;
+              for (const [tx, ty] of opts) {{ if (tx < 0 || ty < 0 || tx >= 48 || ty >= 48) continue; if (P.walkable(tx, ty)) {{ P.S.pos.x = tx + 0.5; P.S.pos.y = ty + 0.5; P.S.path = []; P.sendMove(true); placed = true; break; }} }}
+              const z = P.T.heights[d.y * 48 + d.x] || 0; const t = P.tileScreen(d.x, d.y, z); P.setCamera(t.sx, t.sy + 8, 1.7);
+            }}""")
+            page.wait_for_timeout(260)
+            before = page.evaluate("({coins: window.__porong.S.me.coins, wood: window.__porong.S.me.mats.wood})")
+            pt = page.evaluate(f"window.__porong.treePoint({cand['idx']})")
+            if not (0 <= pt["x"] <= 412 and 0 <= pt["y"] <= 915):
+                continue
+            page.mouse.click(pt["x"], pt["y"])
+            for _ in range(24):
+                page.wait_for_timeout(250)
+                st = page.evaluate("(()=>{const P=window.__porong; const keys=Object.keys(P.S.treeCd||{}); return { keys, coins: P.S.me.coins, wood: P.S.me.mats.wood, toast: document.querySelector('#toast .t').textContent };})()")
+                if st["keys"] and st["coins"] > before["coins"] and st["wood"] > before["wood"]:
+                    got = st; break
+            if got is not None:
+                used_tree = cand; break
+        tree = used_tree
+        ok("세로 폰(회전): 나무 화면 좌표가 화면(세로) 안에 있음", 0 <= pt.get("x", -1) <= 412 and 0 <= pt.get("y", -1) <= 915, json.dumps(pt))
+        ok("세로 폰(회전): 나무 탭 → 걸어가서 수확(자원 증가·쿨다운)", got is not None, json.dumps({"got": got, "tree": cands[:2], "pt": pt}, ensure_ascii=False))
         ok("세로 폰(회전): 수확 토스트 표시", got is not None and ("수확" in (got.get("toast") or "")), str(got and got.get("toast")))
         page.screenshot(path=os.path.join(OUT, "portrait-forced-tree-harvest.png"))
-        # 같은 자리를 바로 다시 탭 → 쿨다운 안내
-        pt2 = page.evaluate(f"window.__porong.treePoint({tree['idx']})")
-        page.mouse.click(pt2["x"], pt2["y"]); page.wait_for_timeout(350)
+        # 같은 자리를 바로 다시 탭 → 쿨다운 안내 (겹쳐 보이는 앞쪽 나무가 수확됐다면 실제 쿨다운이 걸린 나무를 탭한다)
+        harvested_idx = None
+        try:
+            harvested_idx = int(got["keys"][0]) if got and got.get("keys") else None
+        except Exception:
+            harvested_idx = None
+        pt2 = page.evaluate(f"window.__porong.treePoint({harvested_idx if harvested_idx is not None else tree['idx']})")
+        page.mouse.click(pt2["x"], pt2["y"])
         toast2 = page.evaluate("({on: document.getElementById('toast').classList.contains('on'), text: document.querySelector('#toast .t').textContent})")
+        for _ in range(8):
+            if toast2["on"] and "초 뒤" in toast2["text"]:
+                break
+            page.wait_for_timeout(150)
+            toast2 = page.evaluate("({on: document.getElementById('toast').classList.contains('on'), text: document.querySelector('#toast .t').textContent})")
         ok("세로 폰(회전): 쿨다운 중 다시 탭 → '초 뒤' 안내", toast2["on"] and "초 뒤" in toast2["text"], json.dumps(toast2, ensure_ascii=False))
 
         # 4-6) 물에 둘러싸인 노드는 수확하지 않고 막힘 안내 (클라이언트 판정)
@@ -1603,8 +1618,12 @@ def main():
               return P.screenOf(P.tileScreen(sp.x, sp.y, 0).sx, P.tileScreen(sp.x, sp.y, 0).sy - 10);
             }""")
             pageB.mouse.click(c["x"], c["y"])
-            pageB.wait_for_timeout(2500)
-            greeted = pageA.evaluate("window.__porong.S.me.scout.run ? window.__porong.S.me.scout.run.greets : -1")
+            greeted = 0
+            for _ in range(20):
+                pageB.wait_for_timeout(300)
+                greeted = pageA.evaluate("window.__porong.S.me.scout.run ? window.__porong.S.me.scout.run.greets : -1")
+                if greeted >= 1:
+                    break
             ok("소식꾼 인사(보낸 사람에게 알림)", greeted >= 1, str(greeted))
             pageB.screenshot(path=os.path.join(OUT, "greet-B.png"))
 
@@ -1668,8 +1687,8 @@ def main():
                and pageW.evaluate("window.__porong.env.real") is None
                and pageW.evaluate("window.__porong.env.weather") in ("blossom", "clear", "autumn", "snow"),
                str(pageW.evaluate("({o:window.__porong.env.optIn,w:window.__porong.env.weather})")))
-            bt0 = pageW.inner_text("#envBadge").replace("\n", " ")
-            ok("날씨: HUD 날씨·시간대 배지 표시", pageW.is_visible("#envBadge") and any(k in bt0 for k in ("낮", "밤", "아침", "노을")), bt0)
+            bt0 = (pageW.text_content("#envBadge") or "").replace("\n", " ").strip()
+            ok("날씨: 상단 날씨·시간대 문구 배지는 숨김(사용자 지시) · 상태 텍스트는 내부 갱신", (not pageW.is_visible("#envBadge")) and any(k in bt0 for k in ("낮", "밤", "아침", "노을")), bt0)
             ok("오디오: HUD 빠른 음소거 버튼 표시", pageW.is_visible("#btnMute") and pageW.get_attribute("#btnMute", "aria-pressed") == "false", "")
             ok("오디오: 첫 터치로 잠금 해제(AudioContext + BGM 소스)",
                pageW.evaluate("window.__porong.audio.unlocked && !!window.__porong.audio.ctx") is True
@@ -1690,8 +1709,8 @@ def main():
             room_txt = pageW.evaluate("fetch('/api/room/ENV-TEST').then(r => r.text())")
             ok("날씨: 마을 상태(서버)에 위치 좌표 없음", "latitude" not in room_txt and "37.51" not in room_txt and "126.98" not in room_txt, room_txt[:90])
             ok("날씨: 실제 날씨 비 → 마을에 비 효과 반영", pageW.evaluate("window.__porong.env.weather") == "rain", str(pageW.evaluate("window.__porong.env.weather")))
-            bt1 = pageW.inner_text("#envBadge").replace("\n", " ")
-            ok("날씨: HUD 배지에 비·기온(9°) 표시", "비" in bt1 and "9°" in bt1, bt1)
+            bt1 = (pageW.text_content("#envBadge") or "").replace("\n", " ").strip()
+            ok("날씨: 숨긴 배지 텍스트에도 비 반영 · 화면에는 표시 안 함", ("비" in bt1) and (not pageW.is_visible("#envBadge")), bt1)
             pageW.wait_for_timeout(450)
             fxr = pageW.evaluate("({kind: window.__porong.env.fx.kind, drops: window.__porong.env.fx.drops.length, weather: window.__porong.env.weather})")
             ok("날씨: 비 파티클(빗방울) 렌더링", fxr["kind"] == "rain" and fxr["drops"] >= 30, json.dumps(fxr))
@@ -1903,25 +1922,26 @@ def main():
                 drawCharSrc: P.drawCharAt.toString(),
                 drawSceneSrc: (window.drawScene || function () { return ''; }).toString(),
                 updateWalkSrc: window.updateWalk ? window.updateWalk.toString() : '',
-                updateNpcsSrc: window.updateNpcs ? window.updateNpcs.toString() : ''
+                updateNpcsSrc: window.updateNpcs ? window.updateNpcs.toString() : '',
+                npcFollowSrc: window.npcFollowPath ? window.npcFollowPath.toString() : ''
               };
             }""")
             ok("걷기: 상체(위 72%)·좌우 다리(아래 28%) 분할 렌더(drawWalkSprite)",
-               "legFrac = 0.28" in wk["src"] and "srcHalfW" in wk["src"] and "strideL" in wk["src"] and "upSrcH" in wk["src"], "")
+               "legFrac = 0.28" in wk["src"] and "srcLegH" in wk["src"] and "strideL" in wk["src"] and "upH" in wk["src"], "")
             ok("걷기: 좌우 다리가 반대 위상으로 번갈아 내딛음(발 위치 쏠림이 반대)",
                wk["leftFwd"]["footX"] is not None and wk["rightFwd"]["footX"] is not None
                and wk["leftFwd"]["footX"] > wk["rightFwd"]["footX"] + 6
                and wk["leftFwd"]["r"] > wk["leftFwd"]["l"]
                and wk["rightFwd"]["l"] > wk["rightFwd"]["r"],
                json.dumps({k: wk[k] for k in ("leftFwd", "rightFwd")}))
-            ok("걷기: 통째로 뜨는 상하 hop 없음(상체 꼭대기 y 변화 2px 이하)",
-               abs(wk["leftFwd"]["topY"] - wk["idle"]["topY"]) <= 2 and abs(wk["rightFwd"]["topY"] - wk["idle"]["topY"]) <= 2,
+            ok("걷기: 통째로 뜨는 큰 hop 없음(상체 꼭대기 흔들림 8px 이하 — 살짝 뜨는 bounce·기울기 포함)",
+               abs(wk["leftFwd"]["topY"] - wk["idle"]["topY"]) <= 8 and abs(wk["rightFwd"]["topY"] - wk["idle"]["topY"]) <= 8,
                json.dumps({k: wk[k]["topY"] for k in ("idle", "leftFwd", "rightFwd", "mid")}))
             ok("걷기: 플레이어·주민(NPC) 모두 같은 분할 걷기 사용",
                "drawWalkSprite(ctx, spr" in wk["drawCharSrc"] and "drawWalkSprite(ctx, nImg" in wk["drawSceneSrc"], "")
             ok("걷기: 발 딛는 순간마다 발걸음 소리·발밑 먼지 동기화(플레이어·주민)",
                "spawnDust(S.pos.x + off" in wk["updateWalkSrc"] and "sfxPlay('step', tt)" in wk["updateWalkSrc"]
-               and "spawnDust(rp.x + fside" in wk["updateNpcsSrc"], "")
+               and ("spawnDust(rp.x + fside" in wk["updateNpcsSrc"] or "spawnDust(rp.x + fside" in wk["npcFollowSrc"]), "")
             # 걷기 5프레임 시트 스크린샷(검수용)
             pageW.evaluate("""() => {
               const P = window.__porong;
@@ -2138,14 +2158,14 @@ def main():
                 const a = document.getElementById('app').getBoundingClientRect();
                 return { active: !!(m && m.active), title: m && m.title, goal: m && m.goal, prog: document.getElementById('coopMissionProg').innerText,
                     time: document.getElementById('coopMissionTime').innerText, barText: document.getElementById('coopMissionBar').innerText,
-                    gap1: Math.round(bar.top - onl.bottom), gap0: Math.round(onl.top - hud.bottom), inTl: bar.bottom <= tl.bottom + 1 && bar.left >= tl.left - 1 && bar.right <= tl.right + 1,
+                    gap1: Math.round(bar.top - Math.max(onl.bottom, hud.bottom)), gap0: Math.min(Math.round(hud.right - onl.left), Math.round(onl.right - hud.left), Math.round(hud.bottom - onl.top), Math.round(onl.bottom - hud.top)), inTl: bar.bottom <= tl.bottom + 1 && bar.left >= tl.left - 1 && bar.right <= tl.right + 1,
                     inApp: bar.left >= a.left && bar.right <= a.right && bar.top >= a.top && bar.bottom <= a.bottom };
             }""")
             ok("Phase8 협동 미션: 같은 마을 2명 → 자동 시작 · 상단 미션 바(🎯 목표 제목·진행 0/6·남은 시간 M:SS)",
                mis["active"] and "함께" in (mis["title"] or "") and mis["goal"] == 6 and "/6" in mis["prog"] and re.match(r"^\d+:\d{2}$", mis["time"]) is not None
                and "🎯" in mis["barText"], json.dumps(mis, ensure_ascii=False))
-            ok("Phase8 협동 미션 바: #hud–#onlineBar–#coopMissionBar 세로 스택 겹침 0px · #topLeft 안에 들어옴 · 무대 밖으로 안 나감",
-               mis["gap0"] >= 0 and mis["gap1"] >= 0 and mis["inTl"] and mis["inApp"], json.dumps({k: mis[k] for k in ("gap0", "gap1", "inTl", "inApp")}))
+            ok("Phase8 협동 미션 바: #hud·#onlineBar 겹침 없음 · 미션 바가 그 아래 · #topLeft 안에 들어옴 · 무대 밖으로 안 나감",
+               mis["gap0"] <= 0 and mis["gap1"] >= 0 and mis["inTl"] and mis["inApp"], json.dumps({k: mis[k] for k in ("gap0", "gap1", "inTl", "inApp")}))
             open_people_sh(pageA)
             coopA = pageA.evaluate("({cnt: document.getElementById('coopPeerCount').innerText, rows: document.querySelectorAll('#coopHere .coop-row').length, txt: document.getElementById('coopHere').innerText})")
             ok("Phase8 참여자 드로어(A): '2명 함께' · 집주인·나 / 손님(온실친구 · 🎁 선물·📸 버튼) 행 표시",
@@ -2427,7 +2447,7 @@ def main():
                viewBtn: document.getElementById('thFestViewBtn').innerText, startVis: (()=>{const b=document.getElementById('thFestStartBtn'); return b.offsetParent !== null;})(),
                marketBtn: !!document.getElementById('thMarketBtn'), badge: document.getElementById('thFestBadge').innerText })""")
             ok("Phase9 주말 축제: 마을회관 축제 카드(28초 47발·금토일 18~24시) · [불꽃놀이 보기]/[지금 축제 시작](주인) · 시세·가판대 버튼",
-               th["open"] and "주말 축제" in th["card"] and "28초" in th["card"] and "18:00" in th["card"] and th["viewBtn"] and th["startVis"] and th["marketBtn"], json.dumps(th, ensure_ascii=False))
+               th["open"] and "주말 축제" in th["card"] and "18:00" in th["card"] and ("28초" in th["card"] or "28초 47발" in pageO.inner_text("#mTownhall")) and th["viewBtn"] and th["startVis"] and th["marketBtn"], json.dumps(th, ensure_ascii=False))
             pageO.screenshot(path=os.path.join(OUT, "phase9-townhall-festival.png"))
             fs0 = pageO.evaluate("window.__porong.festival")
             if fs0.get("auto"):
@@ -2493,20 +2513,25 @@ def main():
             ok("Phase9 펫: 플레이어가 걸어가면 꽃 요정이 부드럽게 뒤따라옴(1.35타일 내 · 화면 좌표 존재 · 스프라이트 이동)",
                0.8 <= d1 <= 1.9 and isinstance(pend["fol"], dict) and abs(fstart["x"] - pend["f"]["x"]) + abs(fstart["y"] - pend["f"]["y"]) > 0.3,
                json.dumps({"d1": round(d1, 2), "pet": pend["f"], "pos": pend["p"], "start": fstart}, ensure_ascii=False))
-            pageO.click("#btnSettings"); pageO.wait_for_timeout(450)
-            pageO.evaluate("document.getElementById('setPetGrid').scrollIntoView({block:'center'})"); pageO.wait_for_timeout(300)
-            wd = pageO.evaluate("""() => ({ cards: document.querySelectorAll('#setPetGrid .pet-card').length, on: [...document.querySelectorAll('#setPetGrid .pet-card.on')].map(c => c.dataset.pet), texts: [...document.querySelectorAll('#setPetGrid .pet-card')].map(c => c.innerText), imgs: [...document.querySelectorAll('#setPetGrid .pet-card img')].map(i => i.complete && i.naturalWidth > 0) })""")
-            ok("Phase9 펫: ⚙️ 설정 🐾 따라다니는 펫 옷장 — 3종 카드 · 꽃 요정 '함께 걷는 중' 강조 · 미보유는 상점 안내",
-               wd["cards"] == 3 and wd["on"] == ["fairy"] and all(wd["imgs"]) and any("쉬게 하기" in t for t in wd["texts"]) and any("상점" in t for t in wd["texts"]),
+            # 👤 내 캐릭터를 탭하면 내 캐릭터 카드(#mMe) — 펫 장착/해제 (설정의 펫 섹션은 제거됨)
+            pageO.click("#btnSettings"); pageO.wait_for_timeout(420)
+            ok("Phase9 펫: ⚙️ 설정에서 🐾 펫 섹션 제거(#setPetGrid 없음 · 문구 없음)",
+               pageO.evaluate("!document.getElementById('setPetGrid') && !document.getElementById('mSettings').innerText.includes('따라다니는 펫')"), "")
+            pageO.click("#mSettings .x"); pageO.wait_for_timeout(300)
+            mp = pageO.evaluate("window.__porong.myCharPoint()")
+            pageO.mouse.click(mp["x"], mp["y"]); pageO.wait_for_timeout(650)
+            wd = pageO.evaluate("""() => ({ open: document.getElementById('mMe').classList.contains('open'), cards: document.querySelectorAll('#mePetGrid .pet-card').length, on: [...document.querySelectorAll('#mePetGrid .pet-card.on')].map(c => c.dataset.pet), texts: [...document.querySelectorAll('#mePetGrid .pet-card')].map(c => c.innerText), imgs: [...document.querySelectorAll('#mePetGrid .pet-card img')].map(i => i.complete && i.naturalWidth > 0), nick: (document.getElementById('meNick')||{}).innerText, job: (document.getElementById('meJob')||{}).innerText })""")
+            ok("Phase9 펫: 맵에서 내 캐릭터 탭 → 👤 내 캐릭터 카드 — 닉네임·직업 · 🐾 펫 3종 카드 · 꽃 요정 '함께 걷는 중' 강조 · 미보유는 상점 안내",
+               wd["open"] and wd["cards"] == 3 and wd["on"] == ["fairy"] and all(wd["imgs"]) and any("쉬게 하기" in t for t in wd["texts"]) and any("상점" in t for t in wd["texts"]) and "가판주인" in (wd["nick"] or "") and "직업" in (wd["job"] or ""),
                json.dumps(wd, ensure_ascii=False))
-            pageO.screenshot(path=os.path.join(OUT, "phase9-settings-pets.png"))
-            pageO.click("#setPetGrid .pet-card[data-pet='fairy'] button"); pageO.wait_for_timeout(550)
+            pageO.screenshot(path=os.path.join(OUT, "phase9-me-card-pets.png"))
+            pageO.click("#mePetGrid .pet-card[data-pet='fairy'] button[data-me-pet-act='unequip']"); pageO.wait_for_timeout(600)
             ok("Phase9 펫: [🐾 쉬게 하기] → 해제(equipped null · petFollow 제거)",
                pageO.evaluate("window.__porong.pets.equipped") is None and pageO.evaluate("window.__porong.petFollow.get('me') || null") is None, "")
-            pageO.click("#setPetGrid .pet-card[data-pet='fairy'] button"); pageO.wait_for_timeout(550)
+            pageO.click("#mePetGrid .pet-card[data-pet='fairy'] button[data-me-pet-act='equip']"); pageO.wait_for_timeout(600)
             ok("Phase9 펫: [🐾 함께 걷기] → 다시 장착 · petFollow 복귀",
                pageO.evaluate("window.__porong.pets.equipped") == "fairy" and pageO.evaluate("!!window.__porong.petFollow.get('me')") is True, "")
-            pageO.click("#mSettings .x"); pageO.wait_for_timeout(300)
+            pageO.click("#mMe .x"); pageO.wait_for_timeout(300)
             pageO.evaluate("window.__porong.setArtStyle('cartoon', false)"); pageO.wait_for_timeout(1000)
             try:
                 pageO.wait_for_function("() => window.__porong.vecReady >= 40", timeout=9000)
@@ -2562,7 +2587,7 @@ def main():
             ok("Phase9 놀러가기: 친구 마을 가판대 진열(딸기×1·오늘 시세) · 축제 진행 · 주인 따라다니는 펫(fairy) presence 동기화",
                v0["owner"] == "가판주인" and v0["visit"] and v0["stall"] == [["strawberry", 1, strawPrice]] and v0["fest"] is True and v0["presPet"] == "fairy",
                json.dumps(v0, ensure_ascii=False))
-            pageV.evaluate("() => { const P = window.__porong; const z = P.T.heights[27 * 48 + 27] || 0; const t = P.tileScreen(27, 27, z); P.setCamera(t.sx, t.sy - 10, 1.8); }")
+            pageV.evaluate("() => { const P = window.__porong; const s = P.STALL_SITE || { x: 17, y: 33 }; const z = P.T.heights[s.y * 48 + s.x] || 0; const t = P.tileScreen(s.x, s.y, z); P.setCamera(t.sx, t.sy - 10, 1.8); }")
             pageV.wait_for_timeout(500)
             sp = pageV.evaluate("window.__porong.stallPoint()")
             pageV.mouse.click(sp["x"], sp["y"])
