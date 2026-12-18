@@ -1,5 +1,5 @@
 /* 포롱 온실 마을 — 배포된 원격 서버 스모크 테스트 (Node)
-   HTTPS /api/health · /api/meta · 자유 닉네임·외형·관계(선택) · 24×24 · 만료 토큰 · 나가기 정리
+   HTTPS /api/health · /api/meta · 자유 닉네임·외형·관계(선택) · 48×48 · 만료 토큰 · 나가기 정리
    사용법: node test/remote-smoke.mjs https://porong-village.onrender.com */
 import { WebSocket } from 'ws';
 
@@ -75,7 +75,7 @@ const run = async () => {
     const health = await hres.json();
     check('/api/health 200 OK', hres.status === 200 && health.ok === true, JSON.stringify(health));
     out.push(`    (health 응답 ${Date.now() - t0}ms, online=${health.online}, rooms=${health.rooms})`);
-    check('24×24 = 576타일 · 8×8 블록', health.map?.n === 24 && health.map?.tiles === 576 && health.map?.blocks === 8, JSON.stringify(health.map));
+    check('48×48 = 2,304타일 · 8×8 블록', health.map?.n === 48 && health.map?.tiles === 2304 && health.map?.blocks === 16, JSON.stringify(health.map));
 
     const meta = await (await fetch(`${BASE}/api/meta`)).json();
     check('지형 프리셋 5종', meta.presets?.length === 5, JSON.stringify(meta.presets?.map(p => p.name)));
@@ -104,7 +104,7 @@ const run = async () => {
     const tiles = a.body.snapshot?.village?.map?.tiles || [];
     const nodes = a.body.snapshot?.village?.map?.nodes || {};
     const water = a.body.snapshot?.village?.water || 0;
-    check('마을 576타일 · 물 20~60% · 노드 16개', tiles.length === 576 && water >= 0.2 && water <= 0.6 && Object.keys(nodes).length === 16,
+    check('마을 2,304타일 · 물 20~60% · 노드 64개', tiles.length === 2304 && water >= 0.2 && water <= 0.6 && Object.keys(nodes).length === 64,
       `tiles=${tiles.length} water=${water} nodes=${Object.keys(nodes).length}`);
 
     const c1 = new Client('스모크지우', aToken);
@@ -135,7 +135,7 @@ const run = async () => {
     const m5 = c2.mark();
     c1.send({ t: 'move', x: 10.5, y: 12.5, dir: 'right', moving: true });
     const mv = await c2.waitFor('move', 8000, m => m.id === a.body.playerId, m5);
-    check('이동 동기화(24×24 좌표)', Math.abs(mv.x - 10.5) < 0.05, JSON.stringify(mv));
+    check('이동 동기화(48×48 좌표)', Math.abs(mv.x - 22.5) < 0.05, JSON.stringify(mv));
 
     const m6 = c1.mark();
     c1.send({ t: 'profile', patch: { relationship: '', style: 'mushroom' } });

@@ -1,4 +1,5 @@
 """포롱 온실 마을 — 로컬 UI/터치/줌·팬/강제 가로모드 검수 (Playwright)
+- 48×48(2,304타일) 정사각형 마을 · 건물 10채(집 8·상점·마을회관) · 주민 NPC 8명 대화/선물 모달
 - 뷰포트: 폰 세로 2종(360×800, 412×915) + 태블릿 세로(768×1024) + 태블릿 가로(1024×768) + 폰 가로 2종(915×412, 844×390)
 - 세로 화면은 '강제 90° 가로 회전'(forced-landscape): 로비·게임 모두 세로 레이아웃 없음, 회전 안내 배너 없음
 - 자유 입장(방 코드·닉네임·캐릭터 외형 7종) — 관계 태그 UI 없음
@@ -143,9 +144,15 @@ def main():
             ok(f"{name}: 3D 렌더 앤티앨리어싱 켜짐", page.evaluate("window.__porong.smoothing") is True,
                str(page.evaluate("window.__porong.smoothing")))
             spr = page.evaluate("window.__porong.spriteSizes")
-            ok(f"{name}: 3D 스프라이트 고해상도 로드(≥140px)",
-               len(spr) >= 16 and all(v[0] >= 140 for v in spr.values()),
+            ok(f"{name}: 3D 스프라이트 고해상도 로드(≥140px · 33종+)",
+               len(spr) >= 33 and all(v[0] >= 140 for v in spr.values()),
                json.dumps({k: v for k, v in spr.items() if v[0] < 140}))
+            ok(f"{name}: 48×48 마을 · 건물 10채 · 주민 NPC 8명",
+               page.evaluate("window.__porong.MAP_N") == 48
+               and page.evaluate("window.__porong.T.tiles.length") == 2304
+               and page.evaluate("window.__porong.buildings.length") == 10
+               and page.evaluate("window.__porong.npcs.length") == 8,
+               str(page.evaluate("[window.__porong.MAP_N, window.__porong.T.tiles.length, window.__porong.buildings.length, window.__porong.npcs.length]")))
             ok(f"{name}: 스타일 카드 썸네일 픽셀화 해제",
                page.evaluate("getComputedStyle(document.querySelector('.style-card img')).imageRendering") == "auto")
 
@@ -197,8 +204,50 @@ def main():
             z2 = page.evaluate("window.__porong.S.zoom")
             page.click("#zoomFit"); page.wait_for_timeout(250)
             z3 = page.evaluate("window.__porong.S.zoom")
-            ok(f"{name}: ＋/－/전체 줌 버튼", z1 > z and z2 < z1 and abs(z2 - z) < 0.02 and 0.4 <= z3 <= 1.7,
+            ok(f"{name}: ＋/－/전체 줌 버튼", z1 > z and z2 < z1 and abs(z2 - z) < 0.02 and 0.2 <= z3 <= 1.7,
                f"{z:.2f}→{z1:.2f}→{z2:.2f}→{z3:.2f}")
+            # 전체 보기: 48×48 정사각형 마름모가 무대 안에 쏙 들어온다
+            fit48 = page.evaluate("""() => {
+              const P = window.__porong; const r = P.stageBox();
+              const pts = [[0,0],[47,0],[0,47],[47,47]].map(([x,y]) => P.centerOf(x, y));
+              const inside = pts.every(c => c.lx >= -2 && c.lx <= r.width + 2 && c.ly >= -2 && c.ly <= r.height + 2);
+              return { zoom: P.S.zoom, inside, w: r.width, h: r.height, pts: pts.map(c => [Math.round(c.lx), Math.round(c.ly)]) };
+            }""")
+            ok(f"{name}: 전체 보기 → 48×48 마을이 무대 안에 들어옴", fit48["inside"] is True and abs(fit48["zoom"] - min(fit48["w"] / 1544, fit48["h"] / 964)) < 0.01,
+               json.dumps(fit48))
+            # 🛒 상점 모달(선물 탭) · 🏛 마을회관 모달 · 주민 NPC 대화 모달
+            page.evaluate("window.__porong.openShopModal('gift')"); page.wait_for_timeout(300)
+            ok(f"{name}: 🛒 상점 선물 탭 · 선물 6종", page.evaluate("window.__porong.shopTab") == "gift" and page.locator("#giftGrid .gift-item").count() == 6,
+               str(page.locator("#giftGrid .gift-item").count()))
+            sfit = page.evaluate("""() => { const c = document.querySelector('#mShop .modal-card').getBoundingClientRect(); const a = document.getElementById('app').getBoundingClientRect(); return [c.width, c.height, a.width, a.height]; }""")
+            ok(f"{name}: 상점 모달이 무대 안에 들어옴", sfit[0] <= sfit[2] + 1 and sfit[1] <= sfit[3] + 1, json.dumps(sfit))
+            page.click("#mShop .x"); page.wait_for_timeout(150)
+            page.evaluate("window.__porong.openTownHall()"); page.wait_for_timeout(400)
+            ok(f"{name}: 🏛 마을회관 모달 · 파티 버튼 · 마을 소식", page.is_visible("#thPartyBtn") and page.locator("#thNews .th-news-row").count() >= 8,
+               str(page.locator("#thNews .th-news-row").count()))
+            tfit = page.evaluate("""() => { const c = document.querySelector('#mTownhall .modal-card').getBoundingClientRect(); const a = document.getElementById('app').getBoundingClientRect(); return [c.width, c.height, a.width, a.height]; }""")
+            ok(f"{name}: 마을회관 모달이 무대 안에 들어옴", tfit[0] <= tfit[2] + 1 and tfit[1] <= tfit[3] + 1, json.dumps(tfit))
+            page.click("#mTownhall .x"); page.wait_for_timeout(150)
+            page.evaluate("""() => {
+              const P = window.__porong; const n = P.npcs[0];
+              P.S.pos.x = n.x + 0.5; P.S.pos.y = n.y + 0.5; P.sendMove(true);
+              P.S.ws.send(JSON.stringify({ t: 'npc_talk', npcId: n.id }));
+            }""")
+            page.wait_for_selector("#mNpc.open", timeout=5000); page.wait_for_timeout(300)
+            ok(f"{name}: 주민 NPC 대화 모달(초상화·호감도·선택지 4)",
+               page.locator("#npcChoices .npc-choice").count() == 4 and page.evaluate("document.getElementById('npcPortrait').naturalWidth") > 0
+               and "이웃" in page.inner_text("#npcTier") and page.inner_text("#npcAffNum").strip() == "0",
+               page.inner_text("#npcName"))
+            nfit = page.evaluate("""() => { const c = document.querySelector('#mNpc .modal-card').getBoundingClientRect(); const a = document.getElementById('app').getBoundingClientRect(); return [c.width, c.height, a.width, a.height]; }""")
+            ok(f"{name}: NPC 대화 모달이 무대 안에 들어옴", nfit[0] <= nfit[2] + 1 and nfit[1] <= nfit[3] + 1, json.dumps(nfit))
+            page.click('#npcChoices .npc-choice[data-choice="warm"]'); page.wait_for_timeout(600)
+            ok(f"{name}: 다정한 대답 선택 → 호감도 상승 표시 + 2턴 질문", page.is_visible("#npcDelta") and page.is_visible("#npcQuestion")
+               and page.locator("#npcChoices .npc-choice").count() == 4 and page.inner_text("#npcAffNum").strip() != "0",
+               page.inner_text("#npcAffNum"))
+            if name == "land915":
+                page.screenshot(path=os.path.join(EVID, "porong-npc-dialogue.png"))
+                page.screenshot(path=os.path.join(OUT, "npc-dialogue-modal.png"))
+            page.click("#mNpc .x"); page.wait_for_timeout(150)
 
             # 테마 3종 (⚙️ 설정 모달 안) + 설정에 관계 항목 없음
             for theme in ["cba", "cbb", "default"]:
@@ -220,6 +269,57 @@ def main():
         ctx, page, errs = new_context(browser, 915, 412)
         join_as(page, "줌테스터", "mushroom", room="ZOOM-TEST")
         page.wait_for_timeout(500)
+        # ---- 건물·NPC 탭 → 걸어가서 모달 열기 (48×48 마을) ----
+        shop_pt = page.evaluate("""() => {
+          const P = window.__porong;
+          const b = P.buildings.find(x => x.kind === 'shop');
+          P.S.pos.x = b.door.x + 0.5; P.S.pos.y = b.door.y + 0.5; P.sendMove(true);
+          const t = P.tileScreen(b.x, b.y, P.T.heights[b.y * 48 + b.x] || 0);
+          P.setCamera(t.sx, t.sy, 1.7);
+          return b.id;
+        }""")
+        page.wait_for_timeout(300)
+        bpt = page.evaluate("window.__porong.buildingTapPoint('shop')")
+        page.mouse.click(bpt["x"], bpt["y"])
+        page.wait_for_selector("#mShop.open", timeout=6000); page.wait_for_timeout(250)
+        ok("🛒 상점 건물 탭 → 걸어가서 상점 모달(선물 탭) 열림",
+           page.evaluate("window.__porong.shopTab") == "gift" and page.locator("#giftGrid .gift-item").count() == 6,
+           str(page.locator("#giftGrid .gift-item").count()))
+        page.click("#mShop .x"); page.wait_for_timeout(150)
+
+        page.evaluate("""() => {
+          const P = window.__porong;
+          const b = P.buildings.find(x => x.kind === 'townhall');
+          P.S.pos.x = b.door.x + 0.5; P.S.pos.y = b.door.y + 0.5; P.sendMove(true);
+          const t = P.tileScreen(b.x, b.y, P.T.heights[b.y * 48 + b.x] || 0);
+          P.setCamera(t.sx, t.sy, 1.7);
+        }""")
+        page.wait_for_timeout(300)
+        tpt = page.evaluate("window.__porong.buildingTapPoint('townhall')")
+        page.mouse.click(tpt["x"], tpt["y"])
+        page.wait_for_selector("#mTownhall.open", timeout=6000); page.wait_for_timeout(300)
+        ok("🏛 마을회관 건물 탭 → 걸어가서 마을회관 모달 열림 · 소식·파티 버튼",
+           page.is_visible("#thPartyBtn") and page.locator("#thNews .th-news-row").count() >= 8,
+           str(page.locator("#thNews .th-news-row").count()))
+        page.click("#mTownhall .x"); page.wait_for_timeout(150)
+
+        npc_id = page.evaluate("""() => {
+          const P = window.__porong; const n = P.npcs[0];
+          P.S.pos.x = n.x + 0.5; P.S.pos.y = n.y + 0.5; P.sendMove(true);
+          P.S.npcRoam.set(n.id, { x: n.x + 0.5, y: n.y + 0.5, tx: n.x + 0.5, ty: n.y + 0.5, nextAt: performance.now() + 99999 });
+          const t = P.tileScreen(n.x + 0.5, n.y + 0.5, 0);
+          P.setCamera(t.sx, t.sy, 1.7);
+          return n.id;
+        }""")
+        page.wait_for_timeout(300)
+        npt = page.evaluate(f"window.__porong.npcPoint('{npc_id}')")
+        page.mouse.click(npt["x"], npt["y"])
+        page.wait_for_selector("#mNpc.open", timeout=6000); page.wait_for_timeout(300)
+        ok("🙂 주민 NPC 탭 → 걸어가서 대화 모달 열림(선택지 4 · 호감도 0)",
+           page.locator("#npcChoices .npc-choice").count() == 4 and page.inner_text("#npcAffNum").strip() == "0",
+           page.inner_text("#npcTitle"))
+        page.click("#mNpc .x"); page.wait_for_timeout(150)
+
         # 휠 줌
         z0 = page.evaluate("window.__porong.S.zoom")
         page.mouse.move(450, 200)
@@ -235,10 +335,10 @@ def main():
         page.evaluate("window.__porong.zoomAt(450, 200, 99)")
         ok("최대 줌 2.5× 상한", abs(page.evaluate("window.__porong.S.zoom") - 2.5) < 0.01, str(page.evaluate("window.__porong.S.zoom")))
         page.evaluate("window.__porong.zoomAt(450, 200, 0.01)")
-        ok("최소 줌 0.45× 하한", abs(page.evaluate("window.__porong.S.zoom") - 0.45) < 0.01, str(page.evaluate("window.__porong.S.zoom")))
+        ok("최소 줌 0.2× 하한(48×48 전체 보기용)", abs(page.evaluate("window.__porong.S.zoom") - 0.2) < 0.01, str(page.evaluate("window.__porong.S.zoom")))
 
         # 드래그 팬 (한 손가락) — 이때 타일 선택이 일어나면 안 된다
-        page.evaluate("window.__porong.fit(); window.__porong.setCamera(410, 260, 1.7); window.__porong.S.blockSel = null")
+        page.evaluate("window.__porong.fit(); window.__porong.setCamera(772, 482, 1.7); window.__porong.S.blockSel = null")
         page.wait_for_timeout(200)
         cam0 = page.evaluate("({...window.__porong.S.cam})")
         page.mouse.move(450, 210); page.mouse.down()
@@ -272,7 +372,7 @@ def main():
         vis_tile = page.evaluate("""() => {
           const P = window.__porong;
           const r = document.getElementById('world').getBoundingClientRect();
-          for (let ty = 8; ty < 18; ty++) for (let tx = 8; tx < 18; tx++) {
+          for (let ty = 18; ty < 32; ty++) for (let tx = 18; tx < 32; tx++) {
             const c = P.centerOf(tx, ty);
             if (c.x > r.left + 30 && c.x < r.right - 80 && c.y > r.top + 80 && c.y < r.bottom - 120) return [tx, ty];
           }
@@ -393,7 +493,7 @@ def main():
            str(page.evaluate("[document.documentElement.scrollWidth, document.documentElement.scrollHeight, window.innerWidth, window.innerHeight]")))
 
         # 4-1) 회전 화면에서 드래그 팬: 화면 오른쪽 드래그 = 무대 로컬 아래 방향 → 카메라 y 증가
-        page.evaluate("window.__porong.setCamera(410, 260, 1.7)")
+        page.evaluate("window.__porong.setCamera(772, 482, 1.7)")
         page.wait_for_timeout(150)
         cam0 = page.evaluate("({...window.__porong.S.cam})")
         page.mouse.move(206, 450); page.mouse.down(); page.mouse.move(266, 450, steps=6); page.mouse.up()
@@ -409,7 +509,7 @@ def main():
            abs(cam2["x"] - cam0["x"]) > 15 and abs(cam2["y"] - cam0["y"]) < 2, f"{cam0} → {cam2}")
 
         # 4-2) 회전 화면 핀치 줌 (합성 포인터, 화면 좌표 기준 가로로 벌리기)
-        page.evaluate("window.__porong.setCamera(410, 260, 1.7)")
+        page.evaluate("window.__porong.setCamera(772, 482, 1.7)")
         page.wait_for_timeout(150)
         page.evaluate("""() => {
           const c = document.getElementById('world');
@@ -437,7 +537,7 @@ def main():
         page.click('#toolWrap .tool[data-op="path"]'); page.wait_for_timeout(300)
         vis = page.evaluate("""() => {
           const P = window.__porong;
-          for (let ty = 8; ty < 18; ty++) for (let tx = 8; tx < 18; tx++) {
+          for (let ty = 16; ty < 34; ty++) for (let tx = 16; tx < 34; tx++) {
             const c = P.centerOf(tx, ty);
             if (!(c.x > 40 && c.x < 372 && c.y > 60 && c.y < 850)) continue;
             const el = document.elementFromPoint(c.x, c.y);
@@ -493,7 +593,7 @@ def main():
             page.wait_for_timeout(250)
             ok("세로 폰(회전): 나무 옆 세팅 완료", tree is not None, str(tree))
         # 카메라를 그 나무 중심으로 옮겨 화면 안에 확실히 보이게
-        page.evaluate(f"(()=>{{const P=window.__porong; const z=P.T.heights[{tree['y']}*24+{tree['x']}]||0; const t=P.tileScreen({tree['x']},{tree['y']},z); P.setCamera(t.sx, t.sy + 8, 1.7);}})()")
+        page.evaluate(f"(()=>{{const P=window.__porong; const z=P.T.heights[{tree['y']}*48+{tree['x']}]||0; const t=P.tileScreen({tree['x']},{tree['y']},z); P.setCamera(t.sx, t.sy + 8, 1.7);}})()")
         page.wait_for_timeout(200)
         before = page.evaluate("({coins: window.__porong.S.me.coins, wood: window.__porong.S.me.mats.wood})")
         pt = page.evaluate(f"window.__porong.treePoint({tree['idx']})")
@@ -597,7 +697,7 @@ def main():
         pageA.wait_for_timeout(700)
         ok("마을 방문 전환", pageA.evaluate("window.__porong.S.place") is not None and pageA.evaluate("window.__porong.S.place") != pageA.evaluate("window.__porong.S.me.id"),
            str(pageA.evaluate("window.__porong.S.place")))
-        c = pageA.evaluate("window.__porong.centerOf(11, 14)")
+        c = pageA.evaluate("window.__porong.centerOf(22, 26)")
         pageA.mouse.click(c["x"], c["y"])
         pageA.wait_for_timeout(900)
         pres = pageB.evaluate("window.__porong.S.presence")
@@ -619,7 +719,7 @@ def main():
         if scouts:
             c = pageB.evaluate("""() => {
               const P = window.__porong, s = P.S.village.scouts[0];
-              const spots = [{x:13.5,y:9.6},{x:9.4,y:11.4},{x:14.4,y:13.4},{x:10.4,y:9.4}];
+              const spots = [{x:25.5,y:21.6},{x:21.4,y:23.4},{x:26.4,y:25.4},{x:22.4,y:21.4}];
               const i = Math.max(0, P.S.village.scouts.findIndex(x=>x.fromId===s.fromId));
               const sp = spots[i % spots.length];
               return P.screenOf(P.tileScreen(sp.x, sp.y, 0).sx, P.tileScreen(sp.x, sp.y, 0).sy - 10);

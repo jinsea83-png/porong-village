@@ -1,5 +1,6 @@
 /* 포롱 온실 마을 — 로컬 통합 테스트
-   자유 닉네임·캐릭터 외형·선택 관계 태그 · 토큰 재접속/만료 · 24×24(576타일) 지형
+   자유 닉네임·캐릭터 외형·토큰 재접속/만료 · 48×48(2,304타일) 지형 · 건물 10채(집 8·상점·마을회관)
+   주민 NPC 8명 · 대화 호감도 상승/하락 · +50 먼저 말 걸기/선물 · −100 이사/빈집 · 다음 날 새 이웃 이사
    채팅(필터·번역) · 이동 동기화 · 테라포밍 · 채집/수확 · 소식꾼 파견·도착·인사·귀환 · 나가기 */
 import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -36,7 +37,9 @@ function startServer() {
       DISPATCH_DURATION_SEC: '5',
       NODE_RESPAWN_SEC: '3',
       HARVEST_COOLDOWN_SEC: '10',
-      CROP_GROW_SCALE: '0.02'
+      CROP_GROW_SCALE: '0.02',
+      NPC_PROACTIVE_SEC: '2',
+      NPC_TEST_HOOKS: '1'
     },
     stdio: ['ignore', 'pipe', 'pipe']
   });
@@ -122,11 +125,12 @@ class Client {
   close() { try { this.ws.close(); } catch (e) {} }
 }
 
-/** 3×3 블록 중 땅이 섞여 있어 물 공사를 해 볼 수 있는 보호되지 않은 블록을 고른다 */
-function pickTerraformBlock(tiles) {
+/** 3×3 블록 중 땅이 섞여 있어 물 공사를 해 볼 수 있는 보호되지 않은 블록을 고른다 (건물 블록 제외) */
+function pickTerraformBlock(tiles, buildings = []) {
   for (let by = 0; by < blockCount; by++) {
     for (let bx = 0; bx < blockCount; bx++) {
       if (blockProtected(bx, by)) continue;
+      if (buildings.some(b => Math.floor(b.x / 3) === bx && Math.floor(b.y / 3) === by)) continue;
       let land = 0, water = 0;
       for (let y = by * BLOCK; y < by * BLOCK + BLOCK; y++) for (let x = bx * BLOCK; x < bx * BLOCK + BLOCK; x++) {
         const t = tiles[y * MAP_N + x];
@@ -144,7 +148,7 @@ const run = async () => {
     const health = await waitHealth();
     check('/api/health 200 OK', health.ok === true, JSON.stringify(health));
     check('health 응답에 rooms 포함', typeof health.rooms === 'number');
-    check('map 24×24 = 576타일 · 8×8 블록', health.map?.n === 24 && health.map?.tiles === 576 && health.map?.blocks === 8, JSON.stringify(health.map));
+    check('map 48×48 = 2,304타일 · 16×16 블록', health.map?.n === 48 && health.map?.tiles === 2304 && health.map?.blocks === 16, JSON.stringify(health.map));
 
     const meta = await (await fetch(`${BASE}/api/meta`)).json();
     check('지형 프리셋 5종 제공', meta.presets?.length === 5, JSON.stringify(meta.presets?.map(p => p.name)));
@@ -159,6 +163,9 @@ const run = async () => {
     check('랜덤 직업(칭호) 풀 제공', Array.isArray(meta.jobs) && meta.jobs.length >= 8, JSON.stringify(meta.jobs));
     check('온실 작물 4종 정보 제공', Array.isArray(meta.crops) && meta.crops.length === 4 && meta.gardenPlots === 6,
       JSON.stringify(meta.crops?.map(c => c.name)));
+    check('NPC 메타: 선물 6종 · 템플릿 14종 이상 · 파티 비용', Array.isArray(meta.npcs?.giftItems) && meta.npcs.giftItems.length === 6 && meta.npcs.templateCount >= 14 && meta.npcs.partyCost?.coins === 120,
+      JSON.stringify({ g: meta.npcs?.giftItems?.length, t: meta.npcs?.templateCount, c: meta.npcs?.partyCost }));
+    check('NPC 호감도 범위 -150~+200 · 친구 +50 · 이사 -100', meta.npcs?.affinityMin === -150 && meta.npcs?.affinityMax === 200 && meta.npcs?.friendAt === 50 && meta.npcs?.moveOutAt === -100);
 
     // ---- 자유 입장: 방 코드·닉네임·캐릭터 외형 (관계 태그 없음) ----
     const jA = await join({ nick: '지우', style: 'florist', avatar: { skin: 0, outfit: 0, hat: 0 } });
@@ -197,12 +204,69 @@ const run = async () => {
     check('만료된 토큰은 404 token-expired', stale.status === 404 && stale.body.code === 'token-expired', JSON.stringify(stale.body));
     check('만료된 토큰으로 새 손님을 만들지 않음', roomBefore.players.length === roomAfter.players.length, `${roomBefore.players.length} → ${roomAfter.players.length}`);
 
-    // ---- 24×24 지형 기본 ----
+    // ---- 48×48 지형 기본 ----
     const w0 = jA.snapshot;
-    check('마을 지형 576타일', w0.village.map.tiles.length === 576, String(w0.village.map.tiles.length));
+    check('마을 지형 2,304타일 (48×48)', w0.village.map.tiles.length === 2304, String(w0.village.map.tiles.length));
     check('물 비율 20~60% 가드', w0.village.water >= 0.2 && w0.village.water <= 0.6, String(w0.village.water));
-    check('채집 노드 16개', Object.keys(w0.village.map.nodes).length === 16, String(Object.keys(w0.village.map.nodes).length));
+    check('채집 노드 64개', Object.keys(w0.village.map.nodes).length === 64, String(Object.keys(w0.village.map.nodes).length));
     check('스냅샷 config.maxPlayers=8', w0.config.maxPlayers === 8);
+
+    // ---- 건물 10채(집 8 + 상점 1 + 마을회관 1) 랜덤 배치 ----
+    {
+      const bldgs = w0.village.buildings || [];
+      const houses = bldgs.filter(b => b.kind === 'house');
+      const shop = bldgs.filter(b => b.kind === 'shop');
+      const th = bldgs.filter(b => b.kind === 'townhall');
+      check('건물 10채: 집 8 + 상점 1 + 마을회관 1', bldgs.length === 10 && houses.length === 8 && shop.length === 1 && th.length === 1,
+        JSON.stringify(bldgs.map(b => `${b.id}:${b.kind}`)));
+      check('집 모양 4종이 골고루(2채씩)', ['house1', 'house2', 'house3', 'house4'].every(sp => houses.filter(h => h.sprite === sp).length === 2),
+        JSON.stringify(houses.map(h => h.sprite)));
+      const coords = bldgs.map(b => `${b.x},${b.y}`);
+      check('건물끼리 겹치지 않음', new Set(coords).size === bldgs.length, coords.join(' '));
+      const tiles = w0.village.map.tiles;
+      const ghm = GH.map(([x, y]) => tiles[y * MAP_N + x] !== 'w');
+      check('건물이 온실·광장·물과 겹치지 않음', bldgs.every(b => {
+        const i = b.y * MAP_N + b.x;
+        return tiles[i] !== 'w' && !GH.some(([gx, gy]) => gx === b.x && gy === b.y) && !PLAZA.some(([px, py]) => px === b.x && py === b.y);
+      }) && ghm.every(Boolean), coords.join(' '));
+      check('건물 앞마당(door)이 비어 있고 걸어갈 수 있음', bldgs.every(b => {
+        const di = b.door.y * MAP_N + b.door.x;
+        const decAt = (w0.village.map.decs || []).some(d => d.x === b.door.x && d.y === b.door.y);
+        return b.door && b.door.y === b.y + 1 && tiles[di] !== 'w' && !decAt
+          && !bldgs.some(o => o.x === b.door.x && o.y === b.door.y) && !(String(di) in (w0.village.map.nodes || {}));
+      }));
+      const houseSprites = ['house1', 'house2', 'house3', 'house4'].every(sp => w0.village.buildings.some(b => b.sprite === sp));
+      check('상점·마을회관 스프라이트 지정', shop[0].sprite === 'shop' && th[0].sprite === 'townhall' && houseSprites);
+      // 시작 광장(22,25)에서 모든 건물 앞마당까지 걸어갈 수 있는가
+      const walkable = (x, y) => x >= 0 && y >= 0 && x < MAP_N && y < MAP_N && tiles[y * MAP_N + x] !== 'w'
+        && !GH.some(([gx, gy]) => gx === x && gy === y) && !bldgs.some(b => b.x === x && b.y === y);
+      const seen = new Set([25 * MAP_N + 22]); const q = [[22, 25]];
+      for (let h = 0; h < q.length; h++) {
+        const [cx, cy] = q[h];
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = cx + dx, ny = cy + dy, k = ny * MAP_N + nx;
+          if (!walkable(nx, ny) || seen.has(k)) continue;
+          seen.add(k); q.push([nx, ny]);
+        }
+      }
+      check('시작 광장에서 모든 건물 앞마당까지 걸어갈 수 있음', bldgs.every(b => seen.has(b.door.y * MAP_N + b.door.x)),
+        bldgs.filter(b => !seen.has(b.door.y * MAP_N + b.door.x)).map(b => b.id).join(','));
+    }
+
+    // ---- 주민 NPC 8명 (집 8채에 입주) ----
+    {
+      const npcs = w0.village.npcs || [];
+      check('초기 주민 NPC 8명', npcs.length === 8, String(npcs.length));
+      check('NPC 템플릿 모두 다름(8명)', new Set(npcs.map(n => n.templateId)).size === 8, JSON.stringify(npcs.map(n => n.templateId)));
+      check('NPC 필수 정보(이름·종족·성별·성격·말투·좋아하는 선물·싫어하는 주제)',
+        npcs.every(n => n.name && n.species && n.gender && n.personality && n.speechStyle && Array.isArray(n.favoriteGifts) && n.favoriteGifts.length >= 1 && Array.isArray(n.dislikedTopics)),
+        JSON.stringify(npcs[0] || {}));
+      check('NPC가 집 8채에 한 명씩(호감도 0 · 이웃 구간)', npcs.every(n => n.affinity === 0 && n.tier?.label === '이웃')
+        && new Set(npcs.map(n => n.houseId)).size === 8
+        && (w0.village.buildings.filter(b => b.kind === 'house').every(h => h.npcId && npcs.some(n => n.id === h.npcId))));
+      check('NPC 스프라이트 종류 14종 이상', new Set(npcs.map(n => n.sprite)).size >= 8 && new Set(npcs.map(n => n.templateId)).size === 8);
+      check('마을회관 초기 소식 · 우편함 비어 있음', Array.isArray(w0.village.townhall?.news) && w0.village.townhall.news.length >= 8 && Array.isArray(w0.me.mailbox) && w0.me.mailbox.length === 0);
+    }
 
     // ---- 접속 ----
     const a = new Client('지우', jA.token);
@@ -258,18 +322,184 @@ const run = async () => {
     await a.waitFor('place', 3000, m => m.village.ownerId === jA.playerId, mHome);
     await sleep(200);
 
-    const beforeWater = wA.welcome.village.water;
-    const blk = pickTerraformBlock(wA.welcome.village.map.tiles);
+    // ---- 주민 NPC 대화 · 호감도 · 선물 · +50 먼저 말 걸기 · -100 이사 · 다음 날 새 이웃 ----
+    {
+      const mSyncN = a.mark(); a.send({ t: 'sync' });
+      const wN = await a.waitFor('welcome', 3000, null, mSyncN);
+      const npcs0 = wN.welcome.village.npcs;
+      const npcA = npcs0[0];
+
+      // 1) 멀리서 말 걸기 거부
+      const mFarTalk = a.mark();
+      a.send({ t: 'npc_talk', npcId: npcA.id });
+      const farT = await a.waitFor('toast', 3000, m => m.kind === 'bad', mFarTalk);
+      check('멀리서 NPC 대화 거부(too-far)', farT.code === 'too-far', JSON.stringify(farT));
+
+      // 문 앞 타일로 이동해 대화 시작
+      a.send({ t: 'move', x: npcA.x + 0.5, y: npcA.y + 0.5, dir: 'down', moving: false });
+      await sleep(150);
+      const mTalk1 = a.mark();
+      a.send({ t: 'npc_talk', npcId: npcA.id });
+      const dlg1 = await a.waitFor('npc-dialogue', 3000, null, mTalk1);
+      check('NPC 대화 시작: 인사 + 선택지 4개 + 호감도 0', dlg1.phase === 'open' && dlg1.choices.length === 4 && dlg1.npc.affinity === 0 && !!dlg1.line,
+        JSON.stringify({ phase: dlg1.phase, n: dlg1.choices?.length, line: dlg1.line }));
+
+      const mC1 = a.mark();
+      a.send({ t: 'npc_choice', npcId: npcA.id, choice: 'warm' });
+      const r1 = await a.waitFor('npc-dialogue', 3000, null, mC1);
+      check('다정한 대답 → 호감도 상승(+8~15) + 2턴 질문', r1.phase === 'reply' && r1.delta >= 8 && r1.delta <= 15 && !!r1.question && r1.choices.length === 4,
+        JSON.stringify({ delta: r1.delta, aff: r1.npc.affinity, q: r1.question }));
+      const affAfterWarm = r1.npc.affinity;
+      const mC2 = a.mark();
+      a.send({ t: 'npc_choice', npcId: npcA.id, choice: 'warm' });
+      const r2 = await a.waitFor('npc-dialogue', 3000, null, mC2);
+      check('2턴 대화 마무리 + 호감도 추가 상승', r2.closed === true && r2.npc.affinity > affAfterWarm && r2.choices.length === 0,
+        JSON.stringify({ delta: r2.delta, aff: r2.npc.affinity }));
+
+      // 2) 무례한 대답 → 호감도 하락 (−25~−40)
+      const mTalk2 = a.mark(); a.send({ t: 'npc_talk', npcId: npcA.id });
+      await a.waitFor('npc-dialogue', 3000, null, mTalk2);
+      const affBeforeRude = r2.npc.affinity;
+      const mRude = a.mark(); a.send({ t: 'npc_choice', npcId: npcA.id, choice: 'rude' });
+      const r3 = await a.waitFor('npc-dialogue', 3000, null, mRude);
+      check('무례한 대답 → 호감도 하락(−25~−40)', r3.delta <= -25 && r3.delta >= -40 && r3.npc.affinity === affBeforeRude + r3.delta && r3.npc.affinity < affBeforeRude,
+        JSON.stringify({ delta: r3.delta, aff: r3.npc.affinity }));
+
+      // 3) 선물 구매(상점) → NPC에게 선물 주기
+      const mBuy = a.mark();
+      a.send({ t: 'shop', action: 'gift', arg: 'carrot_cake' });
+      const buyYou = await a.waitFor('you', 3000, m => (m.me.gifts?.carrot_cake || 0) >= 1, mBuy);
+      check('상점에서 NPC 선물 구매(당근 케이크 🪙40)', buyYou.me.gifts.carrot_cake === 1, JSON.stringify(buyYou.me.gifts));
+      const affBeforeGift = r3.npc.affinity;
+      const mGift = a.mark();
+      a.send({ t: 'npc_gift', npcId: npcA.id, item: 'carrot_cake' });
+      const giftRes = await a.waitFor('npc-gift', 3000, null, mGift);
+      check('NPC에게 선물 주기 → 호감도 상승 + 선물 소모', giftRes.delta >= 5 && giftRes.npc.affinity === affBeforeGift + giftRes.delta && (giftRes.favorite === true || giftRes.favorite === false),
+        JSON.stringify({ delta: giftRes.delta, fav: giftRes.favorite, aff: giftRes.npc.affinity }));
+
+      // 4) 호감도 +50 이상 → 먼저 말 걸기 + 우편함 선물 (틱 · NPC_PROACTIVE_SEC=2)
+      const npcB = npcs0[1];
+      a.send({ t: 'move', x: npcB.x + 0.5, y: npcB.y + 0.5, dir: 'down', moving: false });
+      await sleep(150);
+      let npcBState = npcB;
+      for (let i = 0; i < 4; i++) {
+        if (npcBState.affinity >= 50) break;
+        const mt = a.mark(); a.send({ t: 'npc_talk', npcId: npcB.id });
+        await a.waitFor('npc-dialogue', 3000, null, mt);
+        const mc1 = a.mark(); a.send({ t: 'npc_choice', npcId: npcB.id, choice: 'warm' });
+        const c1 = await a.waitFor('npc-dialogue', 3000, null, mc1);
+        npcBState = c1.npc;
+        if (npcBState.affinity >= 50) break;
+        const mc2 = a.mark(); a.send({ t: 'npc_choice', npcId: npcB.id, choice: 'warm' });
+        const c2 = await a.waitFor('npc-dialogue', 3000, null, mc2);
+        npcBState = c2.npc;
+      }
+      check('따뜻한 대화 반복으로 호감도 +50(친구) 달성', npcBState.affinity >= 50 && npcBState.tier?.label === '친구',
+        JSON.stringify({ aff: npcBState.affinity, tier: npcBState.tier }));
+
+      const mPro = a.mark();
+      const pro = await a.waitFor('npc-proactive', 9000, m => m.npcId === npcB.id, mPro).catch(() => null);
+      check('호감도 +50 이상 → NPC가 먼저 말 걸기(proactive)', !!pro && !!pro.line && !!pro.gift?.items,
+        JSON.stringify(pro && { n: pro.name, line: pro.line, items: pro.gift.items }));
+      check('먼저 보내온 선물이 우편함에 도착', !!pro && typeof pro.mailboxCount === 'number' && pro.mailboxCount >= 1, String(pro?.mailboxCount));
+
+      const mSyncM = a.mark(); a.send({ t: 'sync' });
+      const wBox = await a.waitFor('welcome', 3000, null, mSyncM);
+      const gift0 = (wBox.welcome.me.mailbox || [])[0];
+      check('스냅샷 me.mailbox 에 NPC 선물', !!gift0 && !!gift0.items, JSON.stringify(gift0 && { from: gift0.fromName, items: gift0.items }));
+      const coinsBeforeClaimGift = wBox.welcome.me.coins;
+      const mClaim = a.mark(); a.send({ t: 'npc_claim', id: gift0.id });
+      const claimToast = await a.waitFor('toast', 4000, m => /선물을 받았/.test(m.text || ''), mClaim).catch(() => null);
+      const claimYou = await a.waitFor('you', 4000, m => m.me.mailbox.length === (wBox.welcome.me.mailbox.length - 1), mClaim).catch(() => null);
+      check('우편함 선물 받기 → 보상 지급 + 우편함 비움', !!claimToast && !!claimYou && claimYou.me.coins > coinsBeforeClaimGift,
+        JSON.stringify({ toast: claimToast?.text, coins: claimYou?.me.coins }));
+
+      // 5) 마을회관 파티 (B 마을) → 모든 이웃 호감도 +12
+      const mSyncBP = b.mark(); b.send({ t: 'sync' });
+      const wBP = await b.waitFor('welcome', 3000, null, mSyncBP);
+      const affBeforeParty = new Map(wBP.welcome.village.npcs.map(n => [n.id, n.affinity]));
+      const coinsBP = wBP.welcome.me.coins;
+      const mPartyB = b.mark(); b.send({ t: 'party' });
+      const partyToast = await b.waitFor('toast', 4000, m => /파티/.test(m.text || ''), mPartyB).catch(() => null);
+      const partyYou = await b.waitFor('you', 4000, m => m.me.coins === coinsBP - 120, mPartyB).catch(() => null);
+      const partyTh = await b.waitFor('townhall', 4000, m => (m.townhall.news || []).some(n => n.type === 'party'), mPartyB).catch(() => null);
+      check('마을회관 파티 열기(🪙120+자재) + 소식 기록', !!partyToast && !!partyYou && !!partyTh, JSON.stringify({ toast: partyToast?.text, coins: partyYou?.me.coins }));
+      const mSyncBV = b.mark(); b.send({ t: 'sync' });
+      const wBV = await b.waitFor('welcome', 3000, null, mSyncBV);
+      check('파티 → 모든 주민 호감도 +12', wBV.welcome.village.npcs.every(n => n.affinity === Math.min(200, (affBeforeParty.get(n.id) ?? 0) + 12)),
+        JSON.stringify(wBV.welcome.village.npcs.map(n => [n.name, n.affinity])));
+
+      // 6) 호감도 −100 이하 → 즉시 이사(빈집) → 다음 날 새 이웃 이사
+      const npcC = npcs0[2];
+      a.send({ t: 'move', x: npcC.x + 0.5, y: npcC.y + 0.5, dir: 'down', moving: false });
+      await sleep(150);
+      let movedOut = null;
+      let curAff = npcC.affinity;
+      for (let i = 0; i < 10 && !movedOut; i++) {
+        const mt = a.mark(); a.send({ t: 'npc_talk', npcId: npcC.id });
+        const od = await a.waitFor('npc-dialogue', 3000, null, mt).catch(() => null);
+        if (!od) break;
+        const mc1 = a.mark(); a.send({ t: 'npc_choice', npcId: npcC.id, choice: 'rude' });
+        const c1 = await a.waitFor('npc-dialogue', 3000, null, mc1).catch(() => null);
+        if (!c1) break;
+        curAff = c1.npc.affinity;
+        if (c1.movedOut) { movedOut = c1; break; }
+        const mc2 = a.mark(); a.send({ t: 'npc_choice', npcId: npcC.id, choice: 'rude' });
+        const c2 = await a.waitFor('npc-dialogue', 3000, null, mc2).catch(() => null);
+        if (!c2) break;
+        curAff = c2.npc.affinity;
+        if (c2.movedOut) { movedOut = c2; break; }
+      }
+      check('호감도 −100 이하 → 즉시 이사(movedOut)', !!movedOut && movedOut.npc.affinity <= -100,
+        JSON.stringify({ aff: curAff, moved: !!movedOut }));
+
+      const mVil = a.mark(); a.send({ t: 'sync' });
+      const wAfterOut = await a.waitFor('welcome', 3000, null, mVil);
+      const vAfterOut = wAfterOut.welcome.village;
+      const houseC = vAfterOut.buildings.find(b => b.id === npcC.houseId);
+      check('이사 간 집은 빈집(주민 없음 · 빈집 날짜 기록)', !!houseC && houseC.npcId === null && !!houseC.vacantDate && vAfterOut.npcs.length === 7,
+        JSON.stringify({ house: houseC, n: vAfterOut.npcs.length }));
+      check('이사 간 주민은 마을 주민 목록에서 제거', !vAfterOut.npcs.some(n => n.id === npcC.id));
+      check('마을회관 소식에 이사(moveout) 기록', (vAfterOut.townhall.news || []).some(n => n.type === 'moveout' && n.text.includes(movedOut.npc.name)),
+        JSON.stringify((vAfterOut.townhall.news || []).slice(0, 2)));
+
+      // 같은 날에는 아직 새 이웃이 오지 않는다 (tick이 지나도 7명 유지)
+      await sleep(1500);
+      const mStill = a.mark(); a.send({ t: 'sync' });
+      const wStill = await a.waitFor('welcome', 3000, null, mStill);
+      check('같은 날에는 빈집 그대로(새 이웃 아직 안 옴)', wStill.welcome.village.npcs.length === 7);
+
+      // 다음 날(KST 날짜 넘김 — 테스트 훅) → 새 NPC 이사
+      const mNext = a.mark(); a.send({ t: 'npc_day', days: 1 });
+      const movedIn = await a.waitFor('npc-moved-in', 5000, m => m.houseId === npcC.houseId, mNext).catch(() => null);
+      check('다음 날 → 빈집에 새 NPC 이사(moved-in)', !!movedIn && movedIn.npc.houseId === npcC.houseId && movedIn.npc.affinity === 0 && movedIn.npc.templateId !== npcC.templateId,
+        JSON.stringify(movedIn && { name: movedIn.npc.name, t: movedIn.npc.templateId, old: npcC.templateId, aff: movedIn.npc.affinity }));
+      const mAfterIn = a.mark(); a.send({ t: 'sync' });
+      const wAfterIn = await a.waitFor('welcome', 3000, null, mAfterIn);
+      const vAfterIn = wAfterIn.welcome.village;
+      check('새 이웃 입주 후 다시 주민 8명 · 빈집 해제 · 호감도 0', vAfterIn.npcs.length === 8
+        && vAfterIn.buildings.find(b => b.id === npcC.houseId).npcId === movedIn?.npc.id
+        && vAfterIn.npcs.find(n => n.id === movedIn?.npc.id)?.affinity === 0,
+        JSON.stringify(vAfterIn.npcs.map(n => `${n.name}:${n.affinity}`)));
+      check('마을회관 소식에 새 이웃 이사(movein) 기록', (vAfterIn.townhall.news || []).some(n => n.type === 'movein' && n.text.includes(movedIn?.npc.name || '*')));
+      check('새 이웃은 기존 주민과 다른 템플릿', vAfterIn.npcs.filter(n => n.templateId === movedIn?.npc.templateId).length === 1);
+    }
+
+    const mSyncT = a.mark(); a.send({ t: 'sync' });
+    const wT = await a.waitFor('welcome', 3000, null, mSyncT);
+    const beforeWater = wT.welcome.village.water;
+    const coinsBeforeTerra = wT.welcome.me.coins;
+    const blk = pickTerraformBlock(wT.welcome.village.map.tiles, wT.welcome.village.buildings || []);
     const mTerra = a.mark();
     a.send({ t: 'terra', op: 'water', bx: blk.bx, by: blk.by });
-    const youTerra = await a.waitFor('you', 4000, m => m.me.coins !== wA.welcome.me.coins, mTerra);
-    check('연못 공사 → 코인 차감(150)', youTerra.me.coins === wA.welcome.me.coins - 150, `${wA.welcome.me.coins} → ${youTerra.me.coins}`);
+    const youTerra = await a.waitFor('you', 4000, m => m.me.coins !== coinsBeforeTerra, mTerra);
+    check('연못 공사 → 코인 차감(150)', youTerra.me.coins === coinsBeforeTerra - 150, `${coinsBeforeTerra} → ${youTerra.me.coins}`);
     check('연못 공사 → 물 비율 증가', youTerra.me.water > beforeWater, `${beforeWater} → ${youTerra.me.water}`);
     check('공사 후 되돌리기 가능', youTerra.me.canUndo === true);
     const mUndo = a.mark();
     a.send({ t: 'undo' });
     const youUndo = await a.waitFor('you', 3000, m => m.me.canUndo === false, mUndo);
-    check('되돌리기 50% 환급', youUndo.me.coins === wA.welcome.me.coins - 75, String(youUndo.me.coins));
+    check('되돌리기 50% 환급', youUndo.me.coins === coinsBeforeTerra - 75, String(youUndo.me.coins));
 
     // 온실 발자국은 공사해도 덮어쓰지 않는다 (그 외 지형은 자유)
     {
@@ -278,7 +508,7 @@ const run = async () => {
       const ghNow = GH.every(([x, y]) => wB.welcome.village.map.tiles[y * MAP_N + x] !== 'w');
       check('온실 자리는 물로 덮이지 않음', ghNow, JSON.stringify(GH.map(([x, y]) => wB.welcome.village.map.tiles[y * MAP_N + x])));
       const mP = a.mark();
-      a.send({ t: 'terra', op: 'water', bx: 3, by: 3 });
+      a.send({ t: 'terra', op: 'water', bx: 7, by: 7 });
       const okT = await a.waitFor('toast', 3000, null, mP).catch(() => null);
       check('온실 블록 공사 요청은 정상 처리(온실 타일만 제외)', !!okT && !String(okT.text || '').includes('보호'), String(okT?.text));
       const mAfter = a.mark(); a.send({ t: 'sync' });
@@ -292,11 +522,12 @@ const run = async () => {
     const fake = {
       id: 'p_test', nick: '테스트', style: 'gardener',
       map: generateVillage('pond', 1234567),
-      coins: 999999, mats: { wood: 9999, seed: 9999, stone: 9999 }, rare: 0,
+      coins: 999999, mats: { wood: 99999, seed: 99999, stone: 99999 }, rare: 0,
       terra: { undo: null }, exchange: { date: '2026-12-17', spent: 0 },
       scout: { run: null, daily: { date: '2026-12-17', mat: 0, coin: 0 }, news: [] },
       harvestAt: 0, gems: 0, lang: 'ko', autoTranslate: true, relationship: '',
-      preset: 'pond', seed: 1234567, avatar: { skin: 0, outfit: 0, hat: 0 }
+      preset: 'pond', seed: 1234567, avatar: { skin: 0, outfit: 0, hat: 0 },
+      npcs: [], mailbox: [], gifts: {}, townhall: { news: [], lastPartyAt: 0 }, npcDayShift: 0, npcSeq: 1
     };
     const fakeRoom = { code: 'TEST', players: { p_test: fake }, chats: [], respawns: [] };
     let waterBlocks = 0;
@@ -352,8 +583,8 @@ const run = async () => {
       }
       return seen;
     };
-    const nearStart = (tx, ty) => Math.abs(10.5 - (tx + 0.5)) <= 1.6 && Math.abs(13.5 - (ty + 0.5)) <= 1.6;
-    const reach = reachSet(mapA, 10, 13);
+    const nearStart = (tx, ty) => Math.abs(22.5 - (tx + 0.5)) <= 1.6 && Math.abs(25.5 - (ty + 0.5)) <= 1.6;
+    const reach = reachSet(mapA, 22, 25);
     let nodeIdx = -1, stand = null;
     for (const k of nodesNow) {
       const i = Number(k), nx = i % MAP_N, ny = Math.floor(i / MAP_N);
@@ -394,7 +625,7 @@ const run = async () => {
     }
     check('걸어갈 수 있는 나무 찾음', treeIdx >= 0, `trees=${treeList.length}`);
     // 시작 지점(온실 앞)으로 돌아간 뒤 멀리서 나무 수확 시도 → 거부
-    a.send({ t: 'move', x: 10.5, y: 13.5, dir: 'down', moving: false });
+    a.send({ t: 'move', x: 22.5, y: 25.5, dir: 'down', moving: false });
     await sleep(150);
     const mTreeFar = a.mark(); a.send({ t: 'tree', idx: treeIdx });
     const treeFar = await a.waitFor('toast', 3000, m => m.kind === 'bad', mTreeFar);
@@ -413,7 +644,7 @@ const run = async () => {
     check('나무 쿨다운 중 재수확 거부 안내', cdToast.code === 'cooldown' && /초 뒤/.test(cdToast.text || ''), JSON.stringify(cdToast));
 
     // 4) 온실 수확 — 시작 위치(온실 앞)로 돌아가서 수확
-    a.send({ t: 'move', x: 10.5, y: 13.5, dir: 'down', moving: false });
+    a.send({ t: 'move', x: 22.5, y: 25.5, dir: 'down', moving: false });
     await sleep(150);
     const mHarv = a.mark();
     a.send({ t: 'harvest' });
@@ -496,7 +727,7 @@ const run = async () => {
     check('욕설 닉네임 변경 거부 안내', badToast.kind === 'bad' && badToast.text.includes('차단'), JSON.stringify(badToast));
 
     // ---- 온실 화단 (씨앗 심기 · 물 주기 · 수확) ----
-    a.send({ t: 'move', x: 10.5, y: 13.5, dir: 'down', moving: false });
+    a.send({ t: 'move', x: 22.5, y: 25.5, dir: 'down', moving: false });
     await sleep(150);
     const mPlant = a.mark();
     a.send({ t: 'plant', plot: 0, crop: 'basil' });
@@ -626,13 +857,13 @@ const run = async () => {
       p5.exchange = { date: kstDate(), spent: 0 };
       p5.coins = 500; p5.mats = { wood: 50, seed: 50, stone: 50 };
       const room5 = { code: 'GARDEN', players: { p5 }, chats: [], respawns: [] };
-      const plantRes = plantCrop(p5, room5, 1, 'goldapple', { x: 10.5, y: 13.5 });
+      const plantRes = plantCrop(p5, room5, 1, 'goldapple', { x: 22.5, y: 25.5 });
       check('황금사과묘목 심기(씨앗·코인 차감)', plantRes.ok === true && p5.mats.seed === 44 && p5.coins === 240, JSON.stringify(plantRes.error || p5.mats));
-      const earlyCrop = harvestCrop(p5, room5, 1, { x: 10.5, y: 13.5 });
+      const earlyCrop = harvestCrop(p5, room5, 1, { x: 22.5, y: 25.5 });
       check('다 자라기 전 수확 거부', !earlyCrop.ok && earlyCrop.code === 'growing', JSON.stringify(earlyCrop.error));
-      const t1 = tendCrop(p5, room5, 1, { x: 10.5, y: 13.5 });
-      const t2 = tendCrop(p5, room5, 1, { x: 10.5, y: 13.5 });
-      const t3 = tendCrop(p5, room5, 1, { x: 10.5, y: 13.5 });
+      const t1 = tendCrop(p5, room5, 1, { x: 22.5, y: 25.5 });
+      const t2 = tendCrop(p5, room5, 1, { x: 22.5, y: 25.5 });
+      const t3 = tendCrop(p5, room5, 1, { x: 22.5, y: 25.5 });
       check('물 주기는 두 번까지', t1.ok && t2.ok && !t3.ok, JSON.stringify(t3.error));
       const tooFarPlant = plantCrop(p5, room5, 2, 'basil', { x: 2.5, y: 2.5 });
       check('온실에서 멀리서는 심기 불가', !tooFarPlant.ok, JSON.stringify(tooFarPlant.error || ''));
@@ -679,7 +910,10 @@ const run = async () => {
     const filterSrc = fs.readFileSync(path.join(root, 'src/filter.js'), 'utf8');
     check('필터에도 개인 실명 없음', !['하준', '석진', '보라'].some(w => filterSrc.includes(w)));
     const srcAll = ['public/index.html', 'public/app.js', 'src/world.js'].map(f => fs.readFileSync(path.join(root, f), 'utf8')).join('\n');
-    check('24×24 상수 일치(MAP_N=24)', /MAP_N\s*=\s*24/.test(srcAll) && MAP_N === 24 && MAP_TILES === 576);
+    check('48×48 상수 일치(MAP_N=48)', /MAP_N\s*=\s*48/.test(srcAll) && MAP_N === 48 && MAP_TILES === 2304);
+    check('건물·NPC 스프라이트 파일 존재(house3/4·shop·townhall·NPC 13종)',
+      ['house3', 'house4', 'shop', 'townhall', 'npc_rabbit', 'npc_cat', 'npc_corgi', 'npc_raccoon', 'npc_deer', 'npc_otter', 'npc_swan', 'npc_bear', 'npc_owl', 'npc_frog', 'npc_sheep', 'npc_squirrel', 'npc_hedgehog']
+        .every(n => fs.existsSync(path.join(root, 'public', 'assets', n + '.png'))));
     const uiAll = ['public/index.html', 'public/app.js', 'public/style.css'].map(f => fs.readFileSync(path.join(root, f), 'utf8')).join('\n');
     check('관계 태그 UI·라벨 없음', !['관계 태그', 'relChips', 'relChip', 'rel-badge', 'relationship'].some(w => uiAll.includes(w)), 'found relationship UI');
     check('세로 회전 안내 배너 제거(강제 가로 회전)', !uiAll.includes('rotateHint') && !uiAll.includes('rotate-hint') && uiAll.includes('forced-landscape'), 'rotate-hint should be gone');

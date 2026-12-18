@@ -48,13 +48,13 @@ function stageBox() {
   return { left: 0, top: 0, width: Math.max(1, canvas.clientWidth || window.innerWidth), height: Math.max(1, canvas.clientHeight || window.innerHeight) };
 }
 
-/* 24×24 타일 (576타일) — 한 화면에 다 담는 캔버스 논리 크기 820×520 */
-const MAP_N = 24, MAP_TILES = MAP_N * MAP_N, BLOCK = 3, TW = 32, TH = 16, ZS = 7, CLIFF = 18;
-const CW = 820, CH = 520, OX = 410, OY = 62;
-const GH_TILES = [[11, 11], [12, 11], [11, 12], [12, 12]];
-const GH_CX = 11.5, GH_CY = 11.5;
-const START = { x: 10.5, y: 13.5 };
-const ZOOM = { min: 0.45, max: 2.5, defMobile: 1.7 };
+/* 48×48 타일 (2,304타일 · 24×24 쿼드런트 4장을 이어 붙인 정사각형 섬) — 캔버스 논리 크기 1544×964 */
+const MAP_N = 48, MAP_TILES = MAP_N * MAP_N, BLOCK = 3, TW = 32, TH = 16, ZS = 7, CLIFF = 18;
+const CW = 1544, CH = 964, OX = 772, OY = 100;
+const GH_TILES = [[23, 23], [24, 23], [23, 24], [24, 24]];
+const GH_CX = 23.5, GH_CY = 23.5;
+const START = { x: 22.5, y: 25.5 };
+const ZOOM = { min: 0.2, max: 2.5, defMobile: 1.7 };
 const STORAGE = { token: 'porong_token', theme: 'porong_theme', room: 'porong_room', profile: 'porong_profile' };
 const STYLE_GLYPH = { gardener: '🌿', florist: '🌸', traveler: '🧢', leaf: '🍃', slime: '💚', mushroom: '🍄', fox: '🦊' };
 const STYLE_LABEL = { gardener: '정원사', florist: '꽃지기', traveler: '나그네', leaf: '잎새', slime: '새싹 슬라임', mushroom: '버섯 요정', fox: '아기 여우' };
@@ -71,6 +71,9 @@ const S = {
   ws: null, connected: false, joinBusy: false, unread: 0,
   zoom: 1, cam: { x: CW / 2, y: CH / 2 }, maxPlayers: 8, panel: null,
   treeCd: {}, floats: [],
+  npcs: [], townhall: null, mailbox: [], gifts: {},
+  npcRoam: new Map(), npcBubbles: new Map(), npcModal: null,
+  terrainDirty: true, partyUntil: 0,
   lastTs: 0, raf: 0
 };
 const MAT_ICON = { wood: { icon: '🪵', name: '목재' }, seed: { icon: '🌸', name: '꽃씨' }, stone: { icon: '🪨', name: '돌' } };
@@ -177,16 +180,19 @@ const styleGlyph = s => STYLE_GLYPH[s] || '🙂';
    월드는 오프스크린 캔버스(CW*RS × CH*RS)에 그리고, 카메라(줌·팬) 영역을 화면 캔버스에 잘라 그린다.
    최대 2.5× 확대에서도 매끈하게 보이도록 앤티앨리어싱을 켜고(world 좌표 그대로 RS배 해상도에 그린다),
    타일은 3배 해상도(96×48)의 부드러운 벡터 텍스처를 만들어 축소해 그린다. */
-const RS = 2;          // 월드 캔버스 렌더 배율
+const RS = 2;          // 지형 레이어 렌더 배율
 const TS = 3;          // 타일 텍스처 배율 (32×16 → 96×48)
 const canvas = $('#world');
 const screenCtx = canvas.getContext('2d');
-const worldCanvas = document.createElement('canvas');
-worldCanvas.width = Math.round(CW * RS);
-worldCanvas.height = Math.round(CH * RS);
-const ctx = worldCanvas.getContext('2d');
-ctx.imageSmoothingEnabled = true;
-if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
+/* 정적 지형 레이어(타일·절벽·이음새·작은 장식) — 지도/테마가 바뀔 때만 한 번 그린다 */
+const terrainCanvas = document.createElement('canvas');
+terrainCanvas.width = Math.round(CW * RS);
+terrainCanvas.height = Math.round(CH * RS);
+const terrainCtx = terrainCanvas.getContext('2d');
+terrainCtx.imageSmoothingEnabled = true;
+if ('imageSmoothingQuality' in terrainCtx) terrainCtx.imageSmoothingQuality = 'high';
+/* 현재 그리기 대상 컨텍스트 — 지형 레이어는 terrainCtx, 매 프레임 장면은 screenCtx 에 그린다 */
+let ctx = terrainCtx;
 
 function mk(w, h, draw) {
   const c = document.createElement('canvas');
@@ -485,6 +491,10 @@ const ART_DEF = {
   greenhouse: 'greenhouse.png',
   house1: 'house1.png',
   house2: 'house2.png',
+  house3: 'house3.png',
+  house4: 'house4.png',
+  shop: 'shop.png',
+  townhall: 'townhall.png',
   tree_apple: 'tree-apple.png',
   tree_oak: 'tree-oak.png',
   bush_flower: 'bush-flower.png',
@@ -497,19 +507,52 @@ const ART_DEF = {
   char_leaf: 'char_leaf.png',
   char_slime: 'char_slime.png',
   char_mushroom: 'char_mushroom.png',
-  char_fox: 'char_fox.png'
+  char_fox: 'char_fox.png',
+  npc_rabbit: 'npc_rabbit.png',
+  npc_cat: 'npc_cat.png',
+  npc_corgi: 'npc_corgi.png',
+  npc_raccoon: 'npc_raccoon.png',
+  npc_deer: 'npc_deer.png',
+  npc_otter: 'npc_otter.png',
+  npc_swan: 'npc_swan.png',
+  npc_bear: 'npc_bear.png',
+  npc_owl: 'npc_owl.png',
+  npc_frog: 'npc_frog.png',
+  npc_sheep: 'npc_sheep.png',
+  npc_squirrel: 'npc_squirrel.png',
+  npc_hedgehog: 'npc_hedgehog.png'
 };
 /* 월드(타일 32×16) 기준 표시 크기 — 높이는 원본 비율로 계산한다 */
 const ART_SIZE = {
   greenhouse: { w: 142 },
-  house1: { w: 94 },
-  house2: { w: 92 },
+  house1: { w: 98 },
+  house2: { w: 96 },
+  house3: { w: 102 },
+  house4: { w: 102 },
+  shop: { w: 116 },
+  townhall: { w: 136 },
   tree_apple: { w: 54 },
   tree_oak: { w: 58 },
   bush_flower: { w: 34 },
   rock: { w: 27 },
   log: { w: 30 },
-  seeds: { w: 26 }
+  seeds: { w: 26 },
+  char_fox: { w: 36 },
+  char_mushroom: { w: 36 },
+  char_florist: { w: 44 },
+  npc_rabbit: { w: 34 },
+  npc_cat: { w: 36 },
+  npc_corgi: { w: 34 },
+  npc_raccoon: { w: 37 },
+  npc_deer: { w: 34 },
+  npc_otter: { w: 36 },
+  npc_swan: { w: 34 },
+  npc_bear: { w: 38 },
+  npc_owl: { w: 38 },
+  npc_frog: { w: 31 },
+  npc_sheep: { w: 36 },
+  npc_squirrel: { w: 35 },
+  npc_hedgehog: { w: 36 }
 };
 function loadArt() {
   for (const [key, file] of Object.entries(ART_DEF)) {
@@ -768,7 +811,7 @@ function drawCharInto(canvasEl, style, cfg) {
 }
 
 /* ---------- 지도 ---------- */
-let T = { tiles: new Array(MAP_TILES).fill('g'), heights: new Array(MAP_TILES).fill(0), decs: [], nodes: {} };
+let T = { tiles: new Array(MAP_TILES).fill('g'), heights: new Array(MAP_TILES).fill(0), decs: [], nodes: {}, buildings: [] };
 function applyVillage(v) {
   if (!v) return;
   S.village = v;
@@ -776,8 +819,21 @@ function applyVillage(v) {
     tiles: v.map.tiles.slice(),
     heights: (v.map.heights || []).slice(),
     decs: (v.map.decs || []).map(d => Array.isArray(d) ? { x: d[0], y: d[1], type: d[2] } : d),
-    nodes: Object.assign({}, v.map.nodes || {})
+    nodes: Object.assign({}, v.map.nodes || {}),
+    buildings: (v.buildings || v.map.buildings || []).map(b => Object.assign({}, b, { door: b.door || { x: b.x, y: b.y + 1 } }))
   };
+  S.npcs = v.npcs || [];
+  S.townhall = v.townhall || S.townhall;
+  // 주민 시각 위치(집 앞마당 주변을 어슬렁) 동기화
+  for (const id of [...S.npcRoam.keys()]) if (!S.npcs.some(n => n.id === id)) { S.npcRoam.delete(id); S.npcBubbles.delete(id); }
+  for (const n of S.npcs) {
+    if (!S.npcRoam.has(n.id)) {
+      const ax = n.x + 0.5, ay = n.y + 0.5;
+      S.npcRoam.set(n.id, { x: ax, y: ay, tx: ax, ty: ay, nextAt: performance.now() + 1200 + Math.random() * 2600 });
+    }
+  }
+  if (S.npcModal && !S.npcs.some(n => n.id === S.npcModal.npc?.id)) { /* modal 은 서버 메시지로 닫힘 */ }
+  S.terrainDirty = true;
   updateMapInfo();
 }
 
@@ -833,47 +889,60 @@ function walkable(x, y) {
   if (x < 0 || y < 0 || x >= MAP_N || y >= MAP_N) return false;
   if (T.tiles[idxOf(x, y)] === 'w') return false;
   if (GH_TILES.some(([gx, gy]) => gx === x && gy === y)) return false;
+  // 건물(집·상점·마을회관) 발자리는 막고, 앞마당(door)은 걸어갈 수 있다
+  for (const b of T.buildings) if (b.x === x && b.y === y) return false;
   return true;
 }
 
+/* 48×48 BFS 길찾기 — 타입 배열 큐 + 머리 포인터로 O(N) (배열 shift 없음) */
+const _pathPrev = new Int32Array(MAP_TILES);
+const _pathQueue = new Int32Array(MAP_TILES);
 function findPath(fromX, fromY, toX, toY) {
-  const start = { x: Math.floor(fromX), y: Math.floor(fromY) };
-  const goal = { x: toX, y: toY };
-  if (!walkable(goal.x, goal.y)) {
+  const startX = Math.floor(fromX), startY = Math.floor(fromY);
+  let gx = toX, gy = toY;
+  if (!walkable(gx, gy)) {
     let best = null, bd = 1e9;
-    for (let y = 0; y < MAP_N; y++) for (let x = 0; x < MAP_N; x++) {
-      if (!walkable(x, y)) continue;
-      const d = Math.abs(x - goal.x) + Math.abs(y - goal.y);
-      if (d < bd) { bd = d; best = { x, y }; }
+    for (let r = 1; r <= 6 && !best; r++) {
+      for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const x = gx + dx, y = gy + dy;
+        if (!walkable(x, y)) continue;
+        const d = dx * dx + dy * dy;
+        if (d < bd) { bd = d; best = [x, y]; }
+      }
     }
     if (!best) return [];
-    goal.x = best.x; goal.y = best.y;
+    gx = best[0]; gy = best[1];
   }
-  const key = (x, y) => y * MAP_N + x;
-  const prev = new Map();
-  const q = [start];
-  const seen = new Set([key(start.x, start.y)]);
-  while (q.length) {
-    const cur = q.shift();
-    if (cur.x === goal.x && cur.y === goal.y) break;
-    for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
-      const nx = cur.x + dx, ny = cur.y + dy;
+  const N = MAP_N;
+  const si = startY * N + startX, gi = gy * N + gx;
+  if (si === gi) return [];
+  _pathPrev.fill(-2);
+  _pathPrev[si] = -1;
+  let head = 0, tail = 0;
+  _pathQueue[tail++] = si;
+  let found = false;
+  while (head < tail) {
+    const cur = _pathQueue[head++];
+    if (cur === gi) { found = true; break; }
+    const cx = cur % N, cy = (cur - cx) / N;
+    for (let k = 0; k < 4; k++) {
+      const nx = cx + (k === 2 ? -1 : k === 3 ? 1 : 0);
+      const ny = cy + (k === 0 ? -1 : k === 1 ? 1 : 0);
       if (!walkable(nx, ny)) continue;
-      const k = key(nx, ny);
-      if (seen.has(k)) continue;
-      seen.add(k);
-      prev.set(k, cur);
-      q.push({ x: nx, y: ny });
+      const ni = ny * N + nx;
+      if (_pathPrev[ni] !== -2) continue;
+      _pathPrev[ni] = cur;
+      _pathQueue[tail++] = ni;
     }
   }
-  const gk = key(goal.x, goal.y);
-  if (!seen.has(gk)) return [];
+  if (!found) return [];
   const path = [];
-  let cur = { x: goal.x, y: goal.y };
-  while (cur && !(cur.x === start.x && cur.y === start.y)) {
-    path.unshift({ x: cur.x, y: cur.y });
-    cur = prev.get(key(cur.x, cur.y));
+  for (let cur = gi; cur !== si && cur !== -1; cur = _pathPrev[cur]) {
+    const x = cur % N, y = (cur - x) / N;
+    path.push({ x, y });
   }
+  path.reverse();
   return path;
 }
 
@@ -1129,20 +1198,18 @@ function drawGreenhouseCrops(sx, sy) {
   ctx.restore();
 }
 
-function drawScene(ts) {
-  const dt = Math.min(80, ts - (S.lastTs || ts));
-  S.lastTs = ts;
-  updateWalk(dt);
-  updateRemotes(dt);
-
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.clearRect(0, 0, worldCanvas.width, worldCanvas.height);
-  ctx.setTransform(RS, 0, 0, RS, 0, 0);
-  ctx.imageSmoothingEnabled = true;
-  if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
-
+/** 정적 지형 레이어 — 타일·절벽·이음새·작은 장식(돌·덤불·꽃)을 terrainCanvas 에 한 번만 그린다 */
+function buildTerrainLayer() {
+  const g = terrainCtx;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, terrainCanvas.width, terrainCanvas.height);
+  g.setTransform(RS, 0, 0, RS, 0, 0);
+  g.imageSmoothingEnabled = true;
+  if ('imageSmoothingQuality' in g) g.imageSmoothingQuality = 'high';
+  const prev = ctx;
+  ctx = g;
+  const ts = 0;
   drawIslandShadow();
-
   // 타일 (뒤 → 앞)
   for (let d = 0; d <= 2 * (MAP_N - 1); d++) {
     for (let x = 0; x < MAP_N; x++) {
@@ -1166,30 +1233,135 @@ function drawScene(ts) {
       if (kind === 'w') {
         const hp = hash2(x, y, 71);
         if (hp > 0.965) ctx.drawImage(PAD_SPR, sx - 8.5, sy + 2.5, 17, 10.6);
-        else if (hp > 0.945) ctx.drawImage(DUCK_SPR, sx - 8, sy + 2 + Math.sin(ts / 700 + x) * 0.8, 16, 11.7);
+        else if (hp > 0.945) ctx.drawImage(DUCK_SPR, sx - 8, sy + 2, 16, 11.7);
         else if (hp > 0.925) ctx.drawImage(PAD_SPR, sx - 11, sy + 5, 12.5, 7.8);
       }
     }
   }
   drawTileSeams();
-
-  // 오브젝트 (깊이 정렬)
-  const objs = [];
+  // 작은 장식 (나무·건물·자재 노드는 깊이 정렬을 위해 매 프레임 그림)
   for (const d of T.decs) {
+    if (d.type === 'tree') continue;
     const z = T.heights[idxOf(d.x, d.y)] || 0;
     const { sx, sy } = tileScreen(d.x, d.y, z);
+    const gy = sy + 13;
+    if (d.type === 'rock') { groundShadow(sx, gy + 1, 13, 5, 0.22); drawArt('rock', sx, gy + 1, 0, 0.9); }
+    else if (d.type === 'bush') { groundShadow(sx, gy, 15, 6, 0.22); drawArt('bush_flower', sx, gy, 0, 0.95); }
+    else if (d.type === 'flowers') { groundShadow(sx, gy + 2, 12, 5, 0.18); drawArt('bush_flower', sx, gy + 2, 0, 0.62); }
+    else { groundShadow(sx, gy, 13, 5, 0.2); drawArt('bush_flower', sx, gy); }
+  }
+  ctx = prev;
+  S.terrainDirty = false;
+}
+
+const artW = key => (ART_SIZE[key] || { w: 40 }).w;
+
+/** 주민 NPC는 집 앞마당(문 앞 타일) 주변 1칸을 천천히 어슬렁댄다 (서버 판정은 문 앞 타일 기준) */
+function updateNpcs(dt, ts) {
+  for (const n of S.npcs) {
+    let rp = S.npcRoam.get(n.id);
+    if (!rp) {
+      const ax = n.x + 0.5, ay = n.y + 0.5;
+      rp = { x: ax, y: ay, tx: ax, ty: ay, nextAt: ts + 1200 + Math.random() * 2600 };
+      S.npcRoam.set(n.id, rp);
+    }
+    if (ts >= rp.nextAt) {
+      rp.nextAt = ts + 3600 + Math.random() * 4200;
+      const cands = [];
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const tx = n.x + dx, ty = n.y + dy;
+        if (tx >= 0 && ty >= 0 && tx < MAP_N && ty < MAP_N && walkable(tx, ty)) cands.push([tx, ty]);
+      }
+      if (cands.length) {
+        const c = cands[Math.floor(Math.random() * cands.length)];
+        rp.tx = c[0] + 0.5; rp.ty = c[1] + 0.5;
+      }
+    }
+    const dx = rp.tx - rp.x, dy = rp.ty - rp.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > 0.02) {
+      const step = Math.min(dist, 0.55 * (dt / 1000));
+      rp.x += (dx / dist) * step;
+      rp.y += (dy / dist) * step;
+    }
+  }
+  for (const id of [...S.npcBubbles.keys()]) {
+    if (ts >= S.npcBubbles.get(id).until) S.npcBubbles.delete(id);
+  }
+}
+
+function drawScene(ts) {
+  const dt = Math.min(80, ts - (S.lastTs || ts));
+  S.lastTs = ts;
+  updateWalk(dt);
+  updateRemotes(dt);
+  updateNpcs(dt, ts);
+  if (S.terrainDirty) buildTerrainLayer();
+
+  const rect = stageBox();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const bw = Math.max(1, Math.round(rect.width * dpr));
+  const bh = Math.max(1, Math.round(rect.height * dpr));
+  if (canvas.width !== bw || canvas.height !== bh) { canvas.width = bw; canvas.height = bh; }
+  const vw = rect.width / S.zoom, vh = rect.height / S.zoom;
+  const left = S.cam.x - vw / 2, top = S.cam.y - vh / 2;
+  const scale = S.zoom * dpr;
+
+  screenCtx.setTransform(1, 0, 0, 1, 0, 0);
+  screenCtx.clearRect(0, 0, bw, bh);
+  screenCtx.imageSmoothingEnabled = true;
+  if ('imageSmoothingQuality' in screenCtx) screenCtx.imageSmoothingQuality = 'high';
+  // 정적 지형 레이어에서 카메라 영역만 잘라 그린다 (48×48 전체를 매 프레임 다시 그리지 않는다)
+  const sx0 = Math.max(0, left * RS), sy0 = Math.max(0, top * RS);
+  const sx1 = Math.min(terrainCanvas.width, (left + vw) * RS), sy1 = Math.min(terrainCanvas.height, (top + vh) * RS);
+  if (sx1 > sx0 && sy1 > sy0) {
+    screenCtx.drawImage(
+      terrainCanvas, sx0, sy0, sx1 - sx0, sy1 - sy0,
+      (sx0 / RS - left) * scale, (sy0 / RS - top) * scale, ((sx1 - sx0) / RS) * scale, ((sy1 - sy0) / RS) * scale
+    );
+  }
+
+  // 동적 오브젝트(나무·건물·NPC·플레이어·노드·온실)는 화면 해상도로 직접 그린다
+  ctx = screenCtx;
+  screenCtx.setTransform(scale, 0, 0, scale, -left * scale, -top * scale);
+  screenCtx.imageSmoothingEnabled = true;
+  if ('imageSmoothingQuality' in screenCtx) screenCtx.imageSmoothingQuality = 'high';
+
+  const vl = left - 70, vr = left + vw + 70, vt = top - 170, vb = top + vh + 150;
+  const inView = (sx, sy) => sx >= vl && sx <= vr && sy >= vt && sy <= vb;
+
+  const objs = [];
+  for (const d of T.decs) {
+    if (d.type !== 'tree') continue;
+    const z = T.heights[idxOf(d.x, d.y)] || 0;
+    const { sx, sy } = tileScreen(d.x, d.y, z);
+    if (!inView(sx, sy)) continue;
     objs.push({ kind: 'dec', type: d.type, x: d.x, y: d.y, sx, sy, d: d.x + d.y, z });
   }
   for (const k of Object.keys(T.nodes)) {
     const idx = Number(k);
     const { sx, sy } = nodeScreen(idx);
+    if (!inView(sx, sy)) continue;
     const x = idx % MAP_N, y = Math.floor(idx / MAP_N);
     objs.push({ kind: 'node', mat: T.nodes[k], idx, sx, sy, d: x + y, z: T.heights[idx] || 0 });
   }
-  objs.push({ kind: 'gh', x: 12, y: 12, d: 23, z: 0 });
+  for (const b of T.buildings) {
+    const z = T.heights[idxOf(b.x, b.y)] || 0;
+    const { sx, sy } = tileScreen(b.x, b.y, z);
+    if (!inView(sx, sy - 40)) continue;
+    objs.push({ kind: 'bldg', b, sx, sy, d: b.x + b.y, z });
+  }
+  objs.push({ kind: 'gh', x: 24, y: 24, d: GH_CX + GH_CY, z: 0 });
   for (const sc of (S.village?.scouts || [])) {
     const p = scoutPosition(sc.fromId);
     objs.push({ kind: 'scout', scout: sc, px: p.x, py: p.y, d: p.x + p.y, z: 0 });
+  }
+  for (const n of S.npcs) {
+    const rp = S.npcRoam.get(n.id) || { x: n.x + 0.5, y: n.y + 0.5, tx: n.x + 0.5, ty: n.y + 0.5 };
+    const { sx, sy } = tileScreen(rp.x, rp.y, 0);
+    if (!inView(sx, sy)) continue;
+    const moving = Math.hypot(rp.tx - rp.x, rp.ty - rp.y) > 0.03;
+    objs.push({ kind: 'npc', npc: n, sx, sy, d: rp.x + rp.y, z: 0, moving });
   }
   const people = [];
   if (S.me) people.push({ id: S.me.id, nick: S.me.nick, style: S.me.style, avatar: S.me.avatar, x: S.pos.x, y: S.pos.y, mine: true, dir: S.dir, moving: S.moving });
@@ -1209,61 +1381,49 @@ function drawScene(ts) {
   for (const o of objs) {
     if (o.kind === 'dec') {
       const gy = o.sy + 13;
-      if (o.type === 'house1' || o.type === 'house2') {
-        const key = o.type === 'house1' ? 'house1' : 'house2';
-        groundShadow(o.sx, gy, 34, 12, 0.24);
-        drawArt(key, o.sx, gy);
-      } else if (o.type === 'tree') {
-        const tidx = idxOf(o.x, o.y);
-        const fruit = hash2(o.x, o.y, 91) > 0.5;
-        const tkey = fruit ? 'tree_apple' : 'tree_oak';
-        const until = (S.treeCd && S.treeCd[tidx]) || 0;
-        const left = until - serverNow();
-        const cooling = left > 0;
-        groundShadow(o.sx, gy - 1, 20, 8, 0.26);
+      const tidx = idxOf(o.x, o.y);
+      const fruit = hash2(o.x, o.y, 91) > 0.5;
+      const tkey = fruit ? 'tree_apple' : 'tree_oak';
+      const until = (S.treeCd && S.treeCd[tidx]) || 0;
+      const leftMs = until - serverNow();
+      const cooling = leftMs > 0;
+      groundShadow(o.sx, gy - 1, 20, 8, 0.26);
+      ctx.save();
+      if (cooling) ctx.globalAlpha = 0.72;
+      drawArt(tkey, o.sx, gy, -1);
+      ctx.restore();
+      if (cooling) {
+        const sec = Math.ceil(leftMs / 1000);
+        const lx = Math.round(o.sx), ly = Math.round(gy - artHeight(tkey) - 8);
+        const label = `⏳ ${sec}s`;
         ctx.save();
-        if (cooling) ctx.globalAlpha = 0.72;
-        drawArt(tkey, o.sx, gy, -1);
+        ctx.font = '900 9px system-ui, sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        const tw = ctx.measureText(label).width + 9;
+        ctx.fillStyle = 'rgba(43,29,20,.85)';
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(lx - tw / 2, ly - 7, tw, 14, 5); else ctx.rect(lx - tw / 2, ly - 7, tw, 14);
+        ctx.fill();
+        ctx.fillStyle = '#ffe9a8';
+        ctx.fillText(label, lx, ly + 0.5);
         ctx.restore();
-        if (cooling) {
-          const sec = Math.ceil(left / 1000);
-          const lx = Math.round(o.sx), ly = Math.round(gy - artHeight(tkey) - 8);
-          const label = `⏳ ${sec}s`;
-          ctx.save();
-          ctx.font = '900 9px system-ui, sans-serif';
-          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-          const tw = ctx.measureText(label).width + 9;
-          ctx.fillStyle = 'rgba(43,29,20,.85)';
-          ctx.beginPath();
-          if (ctx.roundRect) ctx.roundRect(lx - tw / 2, ly - 7, tw, 14, 5); else ctx.rect(lx - tw / 2, ly - 7, tw, 14);
-          ctx.fill();
-          ctx.fillStyle = '#ffe9a8';
-          ctx.fillText(label, lx, ly + 0.5);
-          ctx.restore();
-        } else if (fruit) {
-          // 사과나무 반짝임 — 톡 누르면 걸어가서 수확할 수 있다
-          const ph = ((ts / 1300) + (o.x * 3 + o.y) * 0.37) % 1;
-          const a = Math.sin(ph * Math.PI);
-          if (a > 0.15) {
-            ctx.fillStyle = `rgba(255,250,220,${0.95 * a})`;
-            const gx2 = o.sx + 9, gy2 = gy - 38 - ph * 7;
-            ctx.beginPath(); ctx.arc(gx2, gy2, 1.3, 0, Math.PI * 2); ctx.fill();
-            ctx.fillRect(gx2 - 3, gy2 - 0.5, 6, 1);
-            ctx.fillRect(gx2 - 0.5, gy2 - 3, 1, 6);
-          }
+      } else if (fruit) {
+        const ph = ((ts / 1300) + (o.x * 3 + o.y) * 0.37) % 1;
+        const a = Math.sin(ph * Math.PI);
+        if (a > 0.15) {
+          ctx.fillStyle = `rgba(255,250,220,${0.95 * a})`;
+          const gx2 = o.sx + 9, gy2 = gy - 38 - ph * 7;
+          ctx.beginPath(); ctx.arc(gx2, gy2, 1.3, 0, Math.PI * 2); ctx.fill();
+          ctx.fillRect(gx2 - 3, gy2 - 0.5, 6, 1);
+          ctx.fillRect(gx2 - 0.5, gy2 - 3, 1, 6);
         }
       }
-      else if (o.type === 'rock') { groundShadow(o.sx, gy + 1, 13, 5, 0.22); drawArt('rock', o.sx, gy + 1, 0, 0.9); }
-      else if (o.type === 'bush') { groundShadow(o.sx, gy, 15, 6, 0.22); drawArt('bush_flower', o.sx, gy, 0, 0.95); }
-      else if (o.type === 'flowers') { groundShadow(o.sx, gy + 2, 12, 5, 0.18); drawArt('bush_flower', o.sx, gy + 2, 0, 0.62); }
-      else { groundShadow(o.sx, gy, 13, 5, 0.2); drawArt('bush_flower', o.sx, gy); }
     } else if (o.kind === 'node') {
       const bob = Math.sin(ts / 420 + o.idx) * 1.4;
       const key = o.mat === 'wood' ? 'log' : o.mat === 'stone' ? 'rock' : 'seeds';
       const sc = o.mat === 'wood' ? 1.0 : o.mat === 'stone' ? 0.9 : 1.0;
       groundShadow(o.sx, o.sy + 11, 11 * sc, 4.4 * sc, 0.22);
       drawArt(key, o.sx, o.sy + 11, bob, sc);
-      // 반짝임
       const ph = ((ts / 1100) + o.idx * 0.7) % 1;
       const a = Math.sin(ph * Math.PI);
       if (a > 0.05) {
@@ -1272,6 +1432,50 @@ function drawScene(ts) {
         ctx.beginPath(); ctx.arc(gx, gy2, 1.1, 0, Math.PI * 2); ctx.fill();
         ctx.fillRect(gx - 2.5, gy2 - 0.5, 5, 1);
         ctx.fillRect(gx - 0.5, gy2 - 2.5, 1, 5);
+      }
+    } else if (o.kind === 'bldg') {
+      const b = o.b;
+      const gy = o.sy + 13;
+      const vacant = b.kind === 'house' && !b.npcId;
+      groundShadow(o.sx, gy, artW(b.sprite) * 0.34, 12, 0.25);
+      ctx.save();
+      if (vacant) ctx.globalAlpha = 0.48;
+      drawArt(b.sprite, o.sx, gy);
+      ctx.restore();
+      if (vacant) {
+        // 빈집 표찰
+        const h = artHeight(b.sprite);
+        const px = o.sx + artW(b.sprite) * 0.3, py = gy - h * 0.45;
+        ctx.save();
+        ctx.fillStyle = '#8a5a36';
+        ctx.fillRect(px - 2, py, 4, 20);
+        const tw = 46, th = 19;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(px - tw / 2, py - th + 2, tw, th, 5); else ctx.rect(px - tw / 2, py - th + 2, tw, th);
+        ctx.fillStyle = '#fff3d6'; ctx.fill();
+        ctx.strokeStyle = '#3b2416'; ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.fillStyle = '#b6452f';
+        ctx.font = '900 10px system-ui, sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('빈집', px, py - th / 2 + 3);
+        ctx.restore();
+      }
+    } else if (o.kind === 'npc') {
+      const n = o.npc;
+      const bob = o.moving ? -Math.round(Math.abs(Math.sin(ts / 160)) * 1.2) : 0;
+      groundShadow(o.sx, o.sy + 12, 11, 4.4, 0.28);
+      drawArt(n.sprite, o.sx, o.sy + 12, bob, 1);
+      if (n.affinity >= 50) {
+        const ph = ((ts / 1400) + (n.x * 7 + n.y)) % 1;
+        const a = Math.sin(ph * Math.PI);
+        if (a > 0.25) {
+          ctx.save();
+          ctx.globalAlpha = 0.9 * a;
+          ctx.font = '12px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('💛', o.sx + 12, o.sy - 14 - ph * 7);
+          ctx.restore();
+        }
       }
     } else if (o.kind === 'gh') {
       const { sx, sy } = tileScreen(GH_CX, GH_CY, 0);
@@ -1325,27 +1529,7 @@ function drawScene(ts) {
   }
 
   updateLabels(ts);
-  present();
   S.raf = requestAnimationFrame(drawScene);
-}
-
-/** 카메라 영역만 화면 캔버스에 잘라 그린다 — 앤티앨리어싱으로 부드럽게 확대 */
-function present() {
-  const rect = stageBox();
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const bw = Math.max(1, Math.round(rect.width * dpr));
-  const bh = Math.max(1, Math.round(rect.height * dpr));
-  if (canvas.width !== bw || canvas.height !== bh) { canvas.width = bw; canvas.height = bh; }
-  screenCtx.imageSmoothingEnabled = true;
-  if ('imageSmoothingQuality' in screenCtx) screenCtx.imageSmoothingQuality = 'high';
-  screenCtx.setTransform(1, 0, 0, 1, 0, 0);
-  screenCtx.clearRect(0, 0, bw, bh);
-  const vw = rect.width / S.zoom, vh = rect.height / S.zoom;
-  screenCtx.drawImage(
-    worldCanvas,
-    (S.cam.x - vw / 2) * RS, (S.cam.y - vh / 2) * RS, vw * RS, vh * RS,
-    0, 0, bw, bh
-  );
 }
 
 function updateWalk(dt) {
@@ -1389,6 +1573,12 @@ function updateRemotes(dt) {
   }
 }
 
+function npcVisualPos(n) {
+  const rp = S.npcRoam.get(n.id);
+  return rp ? rp : { x: n.x + 0.5, y: n.y + 0.5 };
+}
+
+const bubbleEls = new Map();
 function updateLabels(ts) {
   const rect = stageBox();
   if (!rect.width) return;
@@ -1398,6 +1588,7 @@ function updateLabels(ts) {
   const sc = S.zoom;
   const offX = rect.left;
   const offY = rect.top;
+  const toStage = (sx, sy) => [offX + (sx - left) * sc, offY + (sy - top) * sc];
 
   const people = [];
   if (S.me) people.push({ id: S.me.id, nick: S.me.nick + ' (나)', avatar: S.me.avatar, x: S.pos.x, y: S.pos.y, mine: true });
@@ -1426,20 +1617,108 @@ function updateLabels(ts) {
     }
     el.textContent = p.nick;
     const { sx, sy } = tileScreen(p.x, p.y, 0);
-    const sprH = 46;
-    el.style.left = (offX + (sx - left) * sc) + 'px';
-    el.style.top = (offY + (sy + 12 - sprH - top) * sc) + 'px';
+    const [lx, ly] = toStage(sx, sy + 12 - 46);
+    el.style.left = lx + 'px';
+    el.style.top = ly + 'px';
     el.style.fontSize = Math.max(10, Math.round(11 * sc)) + 'px';
   }
+
+  // 주민 NPC 이름 + 기분(호감도 구간) 표시
+  for (const n of S.npcs) {
+    const id = 'npc:' + n.id;
+    seen.add(id);
+    let el = labelEls.get(id);
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'lbl npc';
+      labelsEl.appendChild(el);
+      labelEls.set(id, el);
+    }
+    const tier = n.tier || { emoji: '🙂', key: 'iut' };
+    el.textContent = `${tier.emoji} ${n.name}`;
+    el.className = 'lbl npc tier-' + tier.key;
+    const rp = npcVisualPos(n);
+    const { sx, sy } = tileScreen(rp.x, rp.y, 0);
+    const [lx, ly] = toStage(sx, sy + 12 - 44);
+    el.style.left = lx + 'px';
+    el.style.top = ly + 'px';
+    el.style.fontSize = Math.max(9, Math.round(10.5 * sc)) + 'px';
+  }
+
+  // 건물 이름 라벨 (상점·마을회관·집·빈집)
+  const npcByHouse = new Map();
+  for (const n of S.npcs) npcByHouse.set(n.houseId, n);
+  for (const b of T.buildings) {
+    const id = 'bldg:' + b.id;
+    let text = '';
+    let cls = 'lbl bldg';
+    if (b.kind === 'shop') { text = '🛒 상점'; }
+    else if (b.kind === 'townhall') { text = '🏛 마을회관'; }
+    else if (!b.npcId) { text = '🏚 빈집 · 새 이웃 대기 중'; cls += ' vacant'; }
+    else if (sc >= 0.5) { const n = npcByHouse.get(b.id); text = n ? `🏡 ${n.name}의 집` : '🏡 집'; }
+    if (!text) continue;
+    seen.add(id);
+    let el = labelEls.get(id);
+    if (!el) {
+      el = document.createElement('div');
+      el.className = cls;
+      labelsEl.appendChild(el);
+      labelEls.set(id, el);
+    }
+    el.className = cls;
+    el.textContent = text;
+    const { sx, sy } = tileScreen(b.x, b.y, T.heights[idxOf(b.x, b.y)] || 0);
+    const h = artHeight(b.sprite);
+    const [lx, ly] = toStage(sx, sy + 13 - h - 2);
+    el.style.left = lx + 'px';
+    el.style.top = ly + 'px';
+    el.style.fontSize = Math.max(9, Math.round(10 * sc)) + 'px';
+  }
+
   for (const [id, el] of labelEls) {
     if (!seen.has(id)) { el.remove(); labelEls.delete(id); }
+  }
+
+  // 먼저 말을 걸어온 이웃의 말풍선 (클릭하면 그 이웃에게 걸어가 대화)
+  const bubbleSeen = new Set();
+  for (const [npcId, b] of S.npcBubbles) {
+    const n = S.npcs.find(x => x.id === npcId);
+    if (!n) continue;
+    bubbleSeen.add(npcId);
+    let el = bubbleEls.get(npcId);
+    if (!el) {
+      el = document.createElement('button');
+      el.type = 'button';
+      el.className = 'npc-bubble';
+      labelsEl.appendChild(el);
+      bubbleEls.set(npcId, el);
+      el.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const cur = S.npcs.find(x => x.id === npcId);
+        if (cur) tapNpc(cur);
+      });
+    }
+    el.innerHTML = `<img src="/assets/${escapeHtml(n.sprite)}.png" alt=""><span>${escapeHtml(b.text)}</span>`;
+    const rp = npcVisualPos(n);
+    const { sx, sy } = tileScreen(rp.x, rp.y, 0);
+    const [lx, ly] = toStage(sx, sy + 12 - 46);
+    el.style.left = lx + 'px';
+    el.style.top = ly + 'px';
+    el.style.fontSize = Math.max(9.5, Math.round(10.5 * sc)) + 'px';
+    el.style.maxWidth = Math.max(120, Math.round(190 * Math.min(1.6, Math.max(0.8, sc)))) + 'px';
+  }
+  for (const [id, el] of bubbleEls) {
+    if (!bubbleSeen.has(id)) { el.remove(); bubbleEls.delete(id); }
   }
 }
 
 function scoutPosition(fromId) {
   const scouts = S.village?.scouts || [];
   const i = Math.max(0, scouts.findIndex(s => s.fromId === fromId));
-  const spots = [{ x: 13.5, y: 9.6 }, { x: 9.4, y: 11.4 }, { x: 14.4, y: 13.4 }, { x: 10.4, y: 9.4 }];
+  const spots = [
+    { x: GH_CX + 2.0, y: GH_CY - 1.9 }, { x: GH_CX - 2.1, y: GH_CY - 0.1 },
+    { x: GH_CX + 2.9, y: GH_CY + 1.9 }, { x: GH_CX - 1.1, y: GH_CY - 2.1 }
+  ];
   return spots[i % spots.length];
 }
 
@@ -1616,6 +1895,8 @@ function sendMove(force) {
 }
 
 function applyWelcome(w, presence) {
+  S.npcBubbles.clear();
+  S.npcModal = null;
   S.room = w.room;
   S.serverOffset = (w.serverTime || Date.now()) - Date.now();
   if (w.config?.maxPlayers) S.maxPlayers = w.config.maxPlayers;
@@ -1651,8 +1932,16 @@ function updateMe(me) {
   updateUndoState();
   updatePeopleCount();
   missionBadge();
+  S.mailbox = me.mailbox || [];
+  S.gifts = me.gifts || {};
+  if (me.townhall) S.townhall = me.townhall;
+  updateMailBadge();
   if ($('#mMission')?.classList.contains('open')) renderMission();
   if ($('#mGreenhouse')?.classList.contains('open')) renderGreenhouse();
+  if ($('#mMailbox')?.classList.contains('open')) renderMailbox();
+  if ($('#mTownhall')?.classList.contains('open')) renderTownhall();
+  if ($('#mNpc')?.classList.contains('open')) { renderNpcHeader(S.npcModal?.npc); renderNpcGifts(); }
+  if ($('#mShop')?.classList.contains('open') && shopTab === 'gift') renderShop('gift');
 }
 
 function handle(m) {
@@ -1695,6 +1984,7 @@ function handle(m) {
       for (const t of m.tiles) T.tiles[t.i] = t.t;
       if (m.heights) T.heights = m.heights.slice();
       if (S.village) S.village.water = m.water;
+      S.terrainDirty = true;
       updateMapInfo();
       toast(`${m.by} 님이 ${opName(m.op)} 공사!`, 'good');
       break;
@@ -1703,6 +1993,7 @@ function handle(m) {
       if (m.ownerId !== S.place) break;
       if (m.nodes) T.nodes = Object.assign({}, m.nodes);
       if (m.decs) T.decs = m.decs.map(d => Array.isArray(d) ? { x: d[0], y: d[1], type: d[2] } : d);
+      S.terrainDirty = true;
       break;
     case 'nodes':
       if (m.ownerId !== S.place) break;
@@ -1765,6 +2056,42 @@ function handle(m) {
       if (S.me && m.garden) { S.me.garden = m.garden; }
       updateHarvest();
       if ($('#mGreenhouse')?.classList.contains('open')) renderGreenhouse();
+      break;
+    case 'npc-dialogue':
+      onNpcDialogue(m);
+      break;
+    case 'npc-gift':
+      onNpcGift(m);
+      break;
+    case 'npc-proactive': {
+      S.npcBubbles.set(m.npcId, { text: m.line, until: performance.now() + 9000 });
+      // 말풍선이 가려지지 않게 그 이웃 쪽으로 카메라를 부드럽게 옮겨 준다 (가까울 때만)
+      const pn = S.npcs.find(x => x.id === m.npcId);
+      if (pn) {
+        const rp = npcVisualPos(pn);
+        const { sx, sy } = tileScreen(rp.x, rp.y, 0);
+        if (Math.hypot(sx - S.cam.x, sy - S.cam.y) < 320) { S.cam.x = sx; S.cam.y = sy; clampCamera(); }
+      }
+      break;
+    }
+    case 'mailbox':
+      S.mailbox = m.mailbox || [];
+      updateMailBadge();
+      if ($('#mMailbox')?.classList.contains('open')) renderMailbox();
+      break;
+    case 'townhall':
+      S.townhall = m.townhall;
+      if ($('#mTownhall')?.classList.contains('open')) renderTownhall();
+      break;
+    case 'npc-moved-out':
+      S.npcRoam.delete(m.npcId);
+      S.npcBubbles.delete(m.npcId);
+      break;
+    case 'npc-moved-in':
+      toast(`🏡 새 이웃 ${m.npc?.name || ''}이(가) 이사 왔어요!`, 'good');
+      break;
+    case 'npc-party':
+      S.partyUntil = performance.now() + 2600;
       break;
     case 'toast':
       toast(m.text, m.kind || '');
@@ -2089,7 +2416,7 @@ function clampCamera() {
 }
 function defaultZoom() {
   if (isMobileLike()) return ZOOM.defMobile; // 폰·태블릿은 크게(1.7×) 시작
-  return clamp(fitZoomForView(), 0.6, 1.0);
+  return clamp(fitZoomForView(), 0.3, 1.0);
 }
 function resetCamera() {
   S.zoom = defaultZoom();
@@ -2340,7 +2667,10 @@ function treeHitAt(px, py) {
     const idx = idxOf(d.x, d.y);
     const z = T.heights[idx] || 0;
     const { sx, sy } = tileScreen(d.x, d.y, z);
-    if (px < sx - 24 || px > sx + 24 || py < sy - 42 || py > sy + 14) continue;
+    const gy = sy + 13;
+    if (px < sx - 26 || px > sx + 26 || py < gy - 62 || py > gy + 14) continue;
+    const key = hash2(d.x, d.y, 91) > 0.5 ? 'tree_apple' : 'tree_oak';
+    if (!artContains(key, sx, gy - 1, px, py)) continue;
     const depth = d.x + d.y;
     const dist = Math.hypot(px - sx, py - (sy - 12));
     if (!best || depth > best.depth || (depth === best.depth && dist < best.dist)) best = { x: d.x, y: d.y, idx, depth, dist };
@@ -2383,18 +2713,14 @@ function handleTap(clientX, clientY) {
     }
   }
 
-  // 2) 자재 노드 (정확한 원) → 나무(넉넉한 사각형) → 자재 노드 (넓은 원)
-  const preciseNode = nodeHitAt(x, y, 22);
-  if (preciseNode) { tapNode(preciseNode.idx); return; }
-  const tree = treeHitAt(x, y);
-  if (tree) { tapTree(tree.idx); return; }
-  const looseNode = nodeHitAt(x, y, 30);
-  if (looseNode) { tapNode(looseNode.idx); return; }
+  // 2) 화면 속 오브젝트 탭 — 주민 NPC · 나무 · 자재 노드 · 건물(상점·마을회관·집)을
+  //    깊이(x+y)가 큰(화면 앞쪽) 것부터 판정해 겹쳐 있어도 앞의 것을 탭한 셈이 된다.
+  if (tapObjectAt(x, y)) return;
 
   // 3) 온실 수확 (픽셀 알파 판정 — 지붕/몸통을 탭해도 인식) → 온실 앞까지 걸어간 뒤 수확
   const tapTile = pickTile(x, y);
   const onGhTile = !!(tapTile && GH_TILES.some(([gx, gy]) => tapTile.x === gx && tapTile.y === gy));
-  const inFrontOfGh = !!(tapTile && (tapTile.x + tapTile.y) >= 23);
+  const inFrontOfGh = !!(tapTile && (tapTile.x + tapTile.y) >= GH_CX + GH_CY - 0.01);
   const onGreenhouse = onGhTile || (inFrontOfGh && ghContains(x, y));
   if (onGreenhouse) {
     harvestGreenhouse();
@@ -2407,6 +2733,102 @@ function handleTap(clientX, clientY) {
   S.pending = null;
   const path = findPath(S.pos.x, S.pos.y, t.x, t.y);
   if (path.length) S.path = path; else { S.path = []; blockedToast(); }
+}
+
+/* ---------- 주민 NPC · 건물 탭 판정 ---------- */
+function npcHitAt(px, py) {
+  let best = null;
+  for (const n of S.npcs) {
+    const rp = npcVisualPos(n);
+    const { sx, sy } = tileScreen(rp.x, rp.y, 0);
+    if (px < sx - 20 || px > sx + 20 || py < sy - 44 || py > sy + 15) continue;
+    const d = Math.hypot(px - sx, py - (sy - 14));
+    if (!best || d < best.dist) best = { npc: n, dist: d };
+  }
+  return best;
+}
+/* 건물 스프라이트 알파 판정 — 사각형 모서리의 투명한 부분은 탭이 통과한다 */
+const ART_HIT = new Map();
+function artContains(key, sx, gy, px, py) {
+  const a = ART[key];
+  if (!a || !a.ready) return false;
+  let rec = ART_HIT.get(key);
+  if (!rec) {
+    const c = document.createElement('canvas');
+    c.width = 120; c.height = Math.max(1, Math.round(120 * a.img.height / a.img.width));
+    const g = c.getContext('2d');
+    g.drawImage(a.img, 0, 0, c.width, c.height);
+    rec = { w: c.width, h: c.height, data: g.getImageData(0, 0, c.width, c.height).data };
+    ART_HIT.set(key, rec);
+  }
+  const w = artW(key), h = artHeight(key);
+  const gx = Math.round((px - (sx - w / 2)) / w * rec.w);
+  const gy2 = Math.round((py - (gy - h)) / h * rec.h);
+  if (gx < 0 || gy2 < 0 || gx >= rec.w || gy2 >= rec.h) return false;
+  return rec.data[(gy2 * rec.w + gx) * 4 + 3] > 24;
+}
+function buildingHitAt(px, py) {
+  let best = null;
+  for (const b of T.buildings) {
+    const z = T.heights[idxOf(b.x, b.y)] || 0;
+    const { sx, sy } = tileScreen(b.x, b.y, z);
+    const gy = sy + 13;
+    const w = artW(b.sprite), h = artHeight(b.sprite);
+    if (px < sx - w * 0.46 || px > sx + w * 0.46) continue;
+    if (py < gy - h + 6 || py > gy + 24) continue;
+    if (!artContains(b.sprite, sx, gy, px, py)) continue;
+    const depth = b.x + b.y;
+    if (!best || depth > best.depth) best = { b, depth };
+  }
+  return best;
+}
+function tapObjectAt(x, y) {
+  // 1) 주민 NPC (작은 스프라이트·문 앞) 우선
+  const nh = npcHitAt(x, y);
+  if (nh) { tapNpc(nh.npc); return true; }
+  // 2) 자재 노드 (정확한 원 — 반짝이는 통나무·돌·꽃씨)
+  const preciseNode = nodeHitAt(x, y, 22);
+  if (preciseNode) { tapNode(preciseNode.idx); return true; }
+  // 3) 나무 vs 건물: 깊이(x+y)가 큰(화면 앞쪽) 쪽. 건물은 알파 판정으로 투명한 모서리를 통과시킨다
+  const tree = treeHitAt(x, y);
+  const bh = buildingHitAt(x, y);
+  const list = [];
+  if (tree) list.push({ k: 'tree', d: tree.depth, pri: 4, idx: tree.idx });
+  if (bh) list.push({ k: 'bldg', d: bh.depth, pri: 1, b: bh.b });
+  if (list.length) {
+    list.sort((a, b) => (b.d - a.d) || (b.pri - a.pri));
+    const c = list[0];
+    if (c.k === 'tree') tapTree(c.idx); else tapBuilding(c.b);
+    return true;
+  }
+  // 4) 자재 노드 (넓은 원 — 손가락 터치 여유)
+  const looseNode = nodeHitAt(x, y, 30);
+  if (looseNode) { tapNode(looseNode.idx); return true; }
+  return false;
+}
+function tapNpc(n) {
+  if (!S.me) return;
+  if (S.place !== S.me.id) { toast('이웃 마을 주민과는 우리 마을에서 인사를 나눠요.', 'bad'); return; }
+  const rp = npcVisualPos(n);
+  walkNear(Math.floor(rp.x), Math.floor(rp.y), () => send({ t: 'npc_talk', npcId: n.id }));
+}
+function tapBuilding(b) {
+  if (!S.me) return;
+  if (b.kind === 'shop') {
+    if (S.place !== S.me.id) { toast('상점은 내 마을에서 이용할 수 있어요.', 'bad'); return; }
+    walkNear(b.door.x, b.door.y, () => openShopModal('gift'));
+    return;
+  }
+  if (b.kind === 'townhall') {
+    if (S.place !== S.me.id) { toast('마을회관은 내 마을에서 이용할 수 있어요.', 'bad'); return; }
+    walkNear(b.door.x, b.door.y, () => openTownHall());
+    return;
+  }
+  if (b.kind === 'house') {
+    const n = S.npcs.find(x => x.houseId === b.id);
+    if (!b.npcId || !n) toast('🏚 빈집 · 새 이웃 대기 중이에요. 다음 날 새 이웃이 이사 와요!', '');
+    else toast(`🏡 ${n.name}(${n.species})의 집이에요. 문 앞의 이웃에게 말을 걸어 보세요!`, '');
+  }
 }
 
 function walkNear(tx, ty, cb) {
@@ -2553,14 +2975,28 @@ function missionBadge() {
   if (btn) btn.classList.toggle('ready', any);
 }
 
+const REWARD_ICON = { coins: '🪙', gems: '✦', wood: '🪵', seed: '🌸', stone: '🪨' };
+function rewardChips(reward) {
+  const chips = [];
+  if (!reward) return chips;
+  if (reward.coins) chips.push({ icon: '🪙', n: reward.coins });
+  if (reward.gems) chips.push({ icon: '✦', n: reward.gems });
+  for (const [k, v] of Object.entries(reward.mats || {})) if (v) chips.push({ icon: REWARD_ICON[k] || '🌿', n: v });
+  return chips;
+}
+function rewardChipsHtml(reward, plus) {
+  return rewardChips(reward).map(c => `<span class="rw-chip"><span class="rw-ic">${c.icon}</span>${plus ? '+' : ''}${c.n}</span>`).join('');
+}
+
 function missionProgressRow(it, kind) {
   const row = document.createElement('div');
   row.className = 'mission-row' + (it.claimed ? ' done' : '') + (it.claimable ? ' ready' : '');
   const pct = Math.round((it.progress / Math.max(1, it.goal)) * 100);
-  row.innerHTML = `<span class="mi">${it.icon}</span>
-    <span class="mtxt"><b>${escapeHtml(it.label)}</b>
-      <small>${it.progress} / ${it.goal} · 보상 ${it.rewardText}</small>
+  row.innerHTML = `<span class="mi-badge"><span class="mi-emoji">${it.icon}</span></span>
+    <span class="mtxt">
+      <span class="mtitle"><b>${escapeHtml(it.label)}</b><span class="mprog">${it.progress} / ${it.goal}</span></span>
       <span class="mini-bar"><i style="width:${pct}%"></i></span>
+      <span class="mreward">${rewardChipsHtml(it.reward, true)}</span>
     </span>`;
   const b = document.createElement('button');
   b.className = 'btn small ' + (it.claimable ? 'green' : 'ghost');
@@ -2576,8 +3012,8 @@ function renderAttend(body, att) {
   const [y, mo] = String(att.month || '').split('-');
   const head = document.createElement('div');
   head.className = 'attend-head';
-  head.innerHTML = `<b>${y}년 ${Number(mo)}월</b><span>${att.count} / ${att.total}일 출석</span>
-    <span class="muted">5·10·15·20일차는 스페셜 보상</span>`;
+  head.innerHTML = `<span class="ah-emoji">🎁</span><b>${y}년 ${Number(mo)}월 출석판</b><span class="ah-count">${att.count} / ${att.total}일</span>
+    <span class="muted">5·10·15·20일차는 스페셜 보상 🌟</span>`;
   body.appendChild(head);
 
   const grid = document.createElement('div');
@@ -2587,7 +3023,12 @@ function renderAttend(body, att) {
     const isNext = !d.stamped && d.day === att.count + 1 && att.claimable;
     cell.className = 'attend-cell' + (d.stamped ? ' on' : '') + (d.special ? ' special' : '') + (isNext ? ' next' : '');
     cell.title = `${d.day}일차 · ${d.rewardText}`;
-    cell.innerHTML = `<span class="ad">${d.day}일</span><span class="astamp">${d.stamped ? '🌱' : d.special ? '★' : ''}</span>`;
+    cell.dataset.day = String(d.day);
+    const chips = rewardChips(d.reward).map(c => `<span class="rw-chip"><span class="rw-ic">${c.icon}</span>${c.n}</span>`).join('');
+    const specialMark = d.special ? `<span class="aspecial">${d.day === 20 ? '👑' : '🌟'}</span>` : '';
+    cell.innerHTML = `<span class="ad">${d.day}일</span>${specialMark}
+      <span class="areward">${chips}</span>
+      ${d.stamped ? '<span class="astamp">🌼</span>' : ''}`;
     grid.appendChild(cell);
   }
   body.appendChild(grid);
@@ -2597,7 +3038,7 @@ function renderAttend(body, att) {
   btn.id = 'attendBtn';
   btn.disabled = !att.claimable;
   btn.textContent = att.complete ? '이번 달 20일 완주! 🎉'
-    : att.checkedToday ? '오늘 출석 완료 ✓' : '오늘 출석 체크 (+보상)';
+    : att.checkedToday ? '오늘 출석 완료 ✓' : '🌱 오늘 출석 체크 (+보상)';
   btn.onclick = () => send({ t: 'checkin' });
   body.appendChild(btn);
   const tip = document.createElement('p');
@@ -2726,6 +3167,21 @@ function openGreenhouse() {
 }
 
 /* ---------- 상점 ---------- */
+const GIFT_LIST = [
+  { id: 'carrot_cake', name: '당근 케이크', emoji: '🥕', price: 40, desc: '당근 향이 솔솔 나는 폭신한 케이크' },
+  { id: 'honey_jar', name: '꿀단지', emoji: '🍯', price: 35, desc: '숲의 꿀이 가득 담긴 작은 단지' },
+  { id: 'flower_bouquet', name: '꽃다발', emoji: '💐', price: 45, desc: '마을 꽃밭에서 갓 꺾은 꽃다발' },
+  { id: 'starry_tea', name: '별빛 차', emoji: '🍵', price: 50, desc: '밤하늘 향이 은은하게 퍼지는 차' },
+  { id: 'berry_basket', name: '베리 바구니', emoji: '🫐', price: 30, desc: '새콤달콤한 열매가 한가득' },
+  { id: 'shiny_pebble', name: '반짝이는 조약돌', emoji: '💎', price: 60, desc: '빛에 따라 색이 변하는 신기한 돌' }
+];
+let shopTab = 'gem';
+function openShopModal(tab) {
+  shopTab = tab || 'gem';
+  $$('#shopTabs .tab').forEach(x => x.classList.toggle('on', x.dataset.tab === shopTab));
+  renderShop(shopTab);
+  openModal('#mShop');
+}
 function renderShop(tab) {
   const body = $('#shopBody');
   const me = S.me;
@@ -2774,6 +3230,21 @@ function renderShop(tab) {
       b.className = 'btn small';
       b.textContent = '구매';
       b.onclick = () => { send({ t: 'shop', action: 'mat', arg: k }); setTimeout(() => renderShop('mat'), 300); };
+      d.appendChild(b);
+      grid.appendChild(d);
+    }
+  } else if (tab === 'gift') {
+    body.innerHTML = `<p class="muted">주민에게 선물해 호감도를 올려 보세요! 좋아하는 선물이면 호감도가 크게 올라요.</p><div class="shop-grid" id="giftGrid"></div>`;
+    const grid = $('#giftGrid');
+    for (const g of GIFT_LIST) {
+      const owned = (me.gifts && me.gifts[g.id]) || 0;
+      const d = document.createElement('div');
+      d.className = 'shop-item gift-item';
+      d.innerHTML = `<div class="n"><span class="gift-emoji">${g.emoji}</span> ${escapeHtml(g.name)}</div><div class="p">🪙${g.price} · 보유 ${owned}</div><small class="muted">${escapeHtml(g.desc || '')}</small>`;
+      const b = document.createElement('button');
+      b.className = 'btn small green';
+      b.textContent = '구매';
+      b.onclick = () => { send({ t: 'shop', action: 'gift', arg: g.id }); setTimeout(() => { if (shopTab === 'gift') renderShop('gift'); }, 300); };
       d.appendChild(b);
       grid.appendChild(d);
     }
@@ -2858,7 +3329,6 @@ function escapeHtml(s) {
 
 function resizeCanvas() {
   clampCamera();
-  present();
 }
 
 /* ---------- 패널(드로어·팝오버) — 버튼을 누르면 펼쳐지고 다시 누르거나 바깥을 누르면 닫힌다 ---------- */
@@ -3042,8 +3512,14 @@ function initJoinScreen() {
 
 /* ---------- 게임 초기화 ---------- */
 function initGame() {
-  $('#gemChip').onclick = () => { renderShop('gem'); openModal('#mShop'); };
-  $('#btnShop').onclick = () => { renderShop('gem'); openModal('#mShop'); };
+  $('#gemChip').onclick = () => openShopModal('gem');
+  $('#btnShop').onclick = () => openShopModal('gem');
+  const btnMail = $('#btnMail');
+  if (btnMail) btnMail.onclick = () => { closeAllPanels(); openMailbox(); };
+  const thBtn = $('#thPartyBtn');
+  if (thBtn) thBtn.onclick = () => send({ t: 'party' });
+  const giftToggle = $('#npcGiftToggle');
+  if (giftToggle) giftToggle.onclick = () => toggleNpcGifts();
   $('#btnScout2').onclick = () => { renderScoutModal(); openModal('#mScout'); };
   $('#btnSettings').onclick = () => { closeAllPanels(); openSettings(); };
 
@@ -3100,9 +3576,9 @@ function initGame() {
 
   $$('#shopTabs .tab').forEach(t => {
     t.onclick = () => {
-      $$('#shopTabs .tab').forEach(x => x.classList.remove('on'));
-      t.classList.add('on');
-      renderShop(t.dataset.tab);
+      shopTab = t.dataset.tab;
+      $$('#shopTabs .tab').forEach(x => x.classList.toggle('on', x.dataset.tab === shopTab));
+      renderShop(shopTab);
     };
   });
 
@@ -3157,6 +3633,195 @@ function openSettings() {
     handleSessionEnd(true);
   };
 }
+
+/* ---------- 주민 NPC 대화 모달 ---------- */
+function affinityPct(a) { return clamp(((a - (-150)) / 350) * 100, 0, 100); }
+function affinityClass(a) { return a < 0 ? 'neg' : a < 50 ? 'mid' : 'pos'; }
+function giftEmoji(id) { const g = GIFT_LIST.find(x => x.id === id); return g ? g.emoji : ''; }
+
+function renderNpcHeader(n) {
+  if (!n) return;
+  const tier = n.tier || { emoji: '🙂', label: '이웃', desc: '', key: 'iut' };
+  const title = $('#npcTitle'); if (title) title.textContent = `${tier.emoji} ${n.name} · ${n.species} ${n.role}`;
+  const sub = $('#npcSub'); if (sub) sub.textContent = `${n.gender} · ${n.personality}`;
+  const img = $('#npcPortrait'); if (img) { img.src = `/assets/${n.sprite}.png`; img.alt = n.name; }
+  const nm = $('#npcName'); if (nm) nm.textContent = n.name;
+  const tr = $('#npcTraits'); if (tr) tr.textContent = `${n.species} · ${n.gender} · ${n.role}`;
+  const meta = $('#npcMeta'); if (meta) meta.textContent = `성격: ${n.personality} · 말투: ${n.speechStyle}`;
+  const likes = $('#npcLikes');
+  if (likes) likes.innerHTML = `좋아하는 선물 <b>${(n.favoriteGifts || []).map(giftEmoji).filter(Boolean).join(' ') || '—'}</b> · 싫어하는 주제 <b>${escapeHtml((n.dislikedTopics || []).join(', ') || '—')}</b>`;
+  const tierEl = $('#npcTier'); if (tierEl) { tierEl.textContent = `${tier.emoji} ${tier.label}`; tierEl.className = 'npc-tier tier-' + (tier.key || 'iut'); }
+  const a = Number(n.affinity) || 0;
+  const bar = $('#npcAffBar'); if (bar) { bar.style.width = affinityPct(a) + '%'; bar.className = affinityClass(a); }
+  const num = $('#npcAffNum'); if (num) { num.textContent = (a > 0 ? '+' : '') + a; num.className = affinityClass(a); }
+  const desc = $('#npcTierDesc'); if (desc) desc.textContent = `${tier.desc || ''} · −150 ~ +200`;
+}
+
+function setNpcDelta(delta) {
+  const dd = $('#npcDelta');
+  if (!dd) return;
+  dd.textContent = delta ? `${delta > 0 ? '+' : ''}${delta}` : '';
+  dd.className = 'npc-delta ' + (delta > 0 ? 'up' : delta < 0 ? 'down' : '');
+  dd.classList.toggle('hidden', !delta);
+  if (delta) { void dd.offsetWidth; dd.classList.add('pop'); }
+}
+
+function onNpcDialogue(m) {
+  const n = m.npc;
+  S.npcModal = { npc: n, line: m.line, question: m.question, choices: m.choices || [], closed: !!m.closed, movedOut: !!m.movedOut, delta: m.delta || 0 };
+  renderNpcHeader(n);
+  openModal('#mNpc');
+  $('#npcLine').textContent = m.line || '';
+  setNpcDelta(m.delta || 0);
+  const q = $('#npcQuestion');
+  q.textContent = m.question || '';
+  q.classList.toggle('hidden', !m.question || !!m.closed);
+  const box = $('#npcChoices');
+  box.innerHTML = '';
+  if (m.movedOut) {
+    box.innerHTML = `<div class="npc-movedout">📦 ${escapeHtml(n.name)}이(가) 마음 상한 채 짐을 싸서 마을을 떠났어요… 빈집은 다음 날 새 이웃이 이사 와요.</div>`;
+    $('#npcGiftToggle').disabled = true;
+  } else {
+    $('#npcGiftToggle').disabled = false;
+    if (m.closed) {
+      box.innerHTML = `<div class="npc-closed">대화를 마쳤어요. 다시 말을 걸면 또 이야기해요 🙂</div>`;
+    } else {
+      for (const c of (m.choices || [])) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'npc-choice tone-' + c.key;
+        b.dataset.choice = c.key;
+        b.innerHTML = `<span class="nc-emoji">${c.emoji || '💬'}</span><span class="nc-text">${escapeHtml(c.text)}</span><span class="nc-tag">${escapeHtml(c.tone || '')}${c.hint ? ' · ' + escapeHtml(c.hint) : ''}</span>`;
+        b.onclick = () => send({ t: 'npc_choice', npcId: n.id, choice: c.key });
+        box.appendChild(b);
+      }
+    }
+  }
+  $('#npcGifts').classList.add('hidden');
+}
+
+function onNpcGift(m) {
+  const n = m.npc;
+  S.npcModal = Object.assign(S.npcModal || {}, { npc: n });
+  renderNpcHeader(n);
+  $('#npcLine').textContent = m.line || '';
+  setNpcDelta(m.delta || 0);
+  renderNpcGifts();
+  if (!$('#mNpc').classList.contains('open')) openModal('#mNpc');
+}
+
+function renderNpcGifts() {
+  const wrap = $('#npcGifts');
+  if (!wrap || !S.npcModal || !S.npcModal.npc) return;
+  const n = S.npcModal.npc;
+  const owned = GIFT_LIST.filter(g => (S.gifts && S.gifts[g.id]) > 0);
+  wrap.innerHTML = '';
+  if (!owned.length) {
+    wrap.innerHTML = `<p class="muted">가진 선물이 없어요. 상점(🛒)의 🎁 선물 탭에서 살 수 있어요.</p>`;
+    const b = document.createElement('button');
+    b.className = 'btn small green';
+    b.textContent = '🛒 상점 열기';
+    b.onclick = () => { closeModal('#mNpc'); openShopModal('gift'); };
+    wrap.appendChild(b);
+    return;
+  }
+  for (const g of owned) {
+    const fav = (n.favoriteGifts || []).includes(g.id);
+    const d = document.createElement('div');
+    d.className = 'npc-gift-item' + (fav ? ' fav' : '');
+    d.innerHTML = `<span class="g-emoji">${g.emoji}</span><b>${escapeHtml(g.name)}</b><small>보유 ${S.gifts[g.id]}${fav ? ' · 최애!' : ''}</small>`;
+    const b = document.createElement('button');
+    b.className = 'btn small green';
+    b.textContent = '선물하기';
+    b.dataset.gift = g.id;
+    b.onclick = () => send({ t: 'npc_gift', npcId: n.id, item: g.id });
+    d.appendChild(b);
+    wrap.appendChild(d);
+  }
+}
+
+function toggleNpcGifts() {
+  const wrap = $('#npcGifts');
+  if (!wrap) return;
+  wrap.classList.toggle('hidden');
+  if (!wrap.classList.contains('hidden')) renderNpcGifts();
+}
+
+/* ---------- 우편함 (NPC 선물) ---------- */
+function updateMailBadge() {
+  const n = (S.mailbox || []).length;
+  const dot = $('#mailDot');
+  if (dot) { dot.textContent = n; dot.classList.toggle('hidden', n <= 0); }
+  const btn = $('#btnMail'); if (btn) btn.classList.toggle('ready', n > 0);
+}
+function itemText(items) {
+  if (!items) return '';
+  const parts = [];
+  if (items.coins) parts.push(`🪙${items.coins}`);
+  if (items.gems) parts.push(`✦${items.gems}`);
+  for (const [k, v] of Object.entries(items.mats || {})) {
+    if (!v) continue;
+    const ic = k === 'wood' ? '🪵' : k === 'seed' ? '🌸' : '🪨';
+    parts.push(`${ic}${v}`);
+  }
+  return parts.join(' ');
+}
+function renderMailbox() {
+  const body = $('#mailBody');
+  if (!body) return;
+  const list = (S.mailbox || []).slice().reverse();
+  body.innerHTML = '';
+  if (!list.length) {
+    body.innerHTML = `<p class="muted">아직 도착한 선물이 없어요. 이웃과 호감도가 +50(친구)이 넘으면 먼저 말을 걸고 선물을 보내 와요!</p>`;
+    return;
+  }
+  for (const g of list) {
+    const row = document.createElement('div');
+    row.className = 'mail-row';
+    row.innerHTML = `<img class="mail-portrait" src="/assets/${escapeHtml(g.sprite)}.png" alt="">
+      <div class="mail-txt"><b>${escapeHtml(g.fromName)}의 선물</b>
+        <span class="mail-line">“${escapeHtml(g.line || '')}”</span>
+        <span class="mail-items">${itemText(g.items)}</span></div>`;
+    const b = document.createElement('button');
+    b.className = 'btn small green';
+    b.textContent = '받기';
+    b.dataset.gift = g.id;
+    b.onclick = () => send({ t: 'npc_claim', id: g.id });
+    row.appendChild(b);
+    body.appendChild(row);
+  }
+}
+function openMailbox() { renderMailbox(); openModal('#mMailbox'); }
+
+/* ---------- 마을회관 (마을 소식 · 파티 이벤트) ---------- */
+function renderTownhall() {
+  const th = S.townhall || S.me?.townhall;
+  const body = $('#thNews');
+  if (!body) return;
+  const cost = (th && th.partyCost) || { coins: 120, wood: 15, seed: 15, stone: 15 };
+  const costEl = $('#thCost'); if (costEl) costEl.innerHTML = `🪙${cost.coins} · 🪵${cost.wood} · 🌸${cost.seed} · 🪨${cost.stone}`;
+  const boost = (th && th.partyBoost) || 12;
+  const sub = $('#thPartySub'); if (sub) sub.textContent = `모든 이웃의 호감도가 +${boost} 올라요!`;
+  const sum = $('#thSummary');
+  if (sum && th) {
+    sum.innerHTML = `<span class="th-chip">🏡 입주 이웃 <b>${th.residents}</b></span><span class="th-chip">🏚 빈집 <b>${th.vacant}</b></span><span class="th-chip">💛 친구 이상 <b>${S.npcs.filter(n => (n.affinity || 0) >= 50).length}</b></span>`;
+  }
+  body.innerHTML = '';
+  const news = (th && th.news) || [];
+  if (!news.length) body.innerHTML = '<p class="muted">아직 마을 소식이 없어요.</p>';
+  for (const n of news) {
+    const row = document.createElement('div');
+    row.className = 'th-news-row type-' + (n.type || 'etc');
+    let tstr = '';
+    if (n.at) {
+      const w = new Date(n.at);
+      tstr = `${String(w.getMonth() + 1).padStart(2, '0')}/${String(w.getDate()).padStart(2, '0')} ${String(w.getHours()).padStart(2, '0')}:${String(w.getMinutes()).padStart(2, '0')}`;
+    }
+    row.innerHTML = `<span class="th-emoji">${n.emoji || '📰'}</span><div class="th-txt"><span class="th-text">${escapeHtml(n.text)}</span><small class="th-time">${tstr}</small></div>`;
+    body.appendChild(row);
+  }
+}
+function openTownHall() { renderTownhall(); openModal('#mTownhall'); send({ t: 'townhall' }); }
 
 /* ---------- 부팅 ---------- */
 function boot() {
@@ -3250,6 +3915,54 @@ window.__porong = {
   fit() { fitAll(); },
   setCamera(x, y, z) { if (z) S.zoom = clampZoom(z); S.cam.x = x; S.cam.y = y; clampCamera(); updateZoomUi(); },
   openMission, openGreenhouse, clearBuildTool, renderMission, renderGreenhouse,
+  openShopModal, openTownHall, openMailbox, renderShop, renderTownhall, renderMailbox,
+  get npcs() { return S.npcs; },
+  get buildings() { return T.buildings; },
+  get giftList() { return GIFT_LIST; },
+  get shopTab() { return shopTab; },
+  get npcModal() { return S.npcModal; },
+  npcPoint(id) {
+    const n = S.npcs.find(x => x.id === id);
+    if (!n) return null;
+    const rp = npcVisualPos(n);
+    const { sx, sy } = tileScreen(rp.x, rp.y, 0);
+    const p = worldToClient(sx, sy - 12);
+    const v = localToViewport(p.x, p.y);
+    return { x: v.x, y: v.y, lx: p.x, ly: p.y };
+  },
+  buildingPoint(id) {
+    const b = T.buildings.find(x => x.id === id || x.kind === id || x.sprite === id);
+    if (!b) return null;
+    const z = T.heights[idxOf(b.x, b.y)] || 0;
+    const { sx, sy } = tileScreen(b.x, b.y, z);
+    const p = worldToClient(sx, sy + 13 - artHeight(b.sprite) * 0.25);
+    const v = localToViewport(p.x, p.y);
+    return { x: v.x, y: v.y, lx: p.x, ly: p.y };
+  },
+  /** 건물 스프라이트 안에서 앞에 가려지지 않은 실제 탭 가능 지점 (검수용) */
+  buildingTapPoint(id) {
+    const b = T.buildings.find(x => x.id === id || x.kind === id || x.sprite === id);
+    if (!b) return null;
+    const z = T.heights[idxOf(b.x, b.y)] || 0;
+    const { sx, sy } = tileScreen(b.x, b.y, z);
+    const gy = sy + 13;
+    const w = artW(b.sprite), h = artHeight(b.sprite);
+    const fracs = [[0, 0.25], [0, 0.4], [0, 0.15], [-0.2, 0.25], [0.2, 0.25], [0, 0.55], [-0.25, 0.4], [0.25, 0.4], [0, 0.7]];
+    for (const [fx, fy] of fracs) {
+      const px = sx + fx * w, py = gy - fy * h;
+      if (!artContains(b.sprite, sx, gy, px, py)) continue;
+      if (npcHitAt(px, py)) continue;
+      if (nodeHitAt(px, py, 30)) continue;
+      const tr = treeHitAt(px, py);
+      if (tr && tr.depth >= b.x + b.y) continue;
+      const bh = buildingHitAt(px, py);
+      if (bh && bh.b.id !== b.id) continue;
+      const p = worldToClient(px, py);
+      const v = localToViewport(p.x, p.y);
+      return { x: v.x, y: v.y, lx: p.x, ly: p.y };
+    }
+    return this.buildingPoint(id);
+  },
   get smoothing() { return ctx.imageSmoothingEnabled; },
   get worldScale() { return RS; },
   get spriteSizes() { return Object.fromEntries(Object.entries(ART).filter(([, a]) => a.ready).map(([k, a]) => [k, [a.img.naturalWidth, a.img.naturalHeight]])); },

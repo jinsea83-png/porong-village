@@ -1240,3 +1240,234 @@ body[data-theme="cbb"] .tab.on { background: linear-gradient(#ffe3d6, #ffc8b2); 
   .mission-row .mini-bar { height: 3px; border-width: 1px; margin-top: 1px; }
   .mission-row .btn { min-height: 30px; padding: 2px 8px; font-size: 11px; }
 }
+
+/* ================= Phase 3 · 48×48 마을 · 주민 NPC · 건물 · 우편함 · 마을회관 ================= */
+.lbl.npc { background: rgba(255, 246, 226, .95); border-color: var(--line2); border-radius: 9px; padding: 0 5px; }
+.lbl.npc.tier-chingu, .lbl.npc.tier-jeolchin { background: #fff3cf; border-color: var(--gold2); }
+.lbl.npc.tier-seomeok { opacity: .92; background: #f0e7da; }
+.lbl.bldg { background: rgba(255,250,235,.9); border-width: 1.5px; font-weight: 800; color: var(--ink2); padding: 0 5px; border-radius: 8px; }
+.lbl.bldg.vacant { background: #fff1e6; border-color: var(--danger); color: var(--danger); border-style: dashed; }
+.npc-bubble {
+  position: absolute; transform: translate(-50%, -100%);
+  display: flex; align-items: center; gap: 4px; pointer-events: auto; cursor: pointer;
+  white-space: normal; text-align: left; font-weight: 800; color: var(--ink);
+  background: #fffdf4; border: 2px solid var(--line); border-radius: 12px;
+  padding: 3px 7px 3px 4px; line-height: 1.25;
+  box-shadow: 0 3px 0 var(--line2), 0 6px 14px rgba(40, 26, 12, .2);
+  animation: bubPop .25s ease-out;
+}
+.npc-bubble img { width: 20px; height: 22px; object-fit: contain; flex: none; }
+.npc-bubble::after { content: ''; position: absolute; left: 50%; bottom: -7px; transform: translateX(-50%); border: 6px solid transparent; border-top-color: var(--line); border-bottom: 0; }
+@keyframes bubPop { from { transform: translate(-50%, -88%) scale(.85); opacity: 0; } to { transform: translate(-50%, -100%) scale(1); opacity: 1; } }
+.round-btn.mail-btn { position: relative; }
+.round-btn.mail-btn.ready { background: linear-gradient(#fff4d8, #ffe2a8); border-color: var(--gold2); }
+.round-btn.mail-btn .cnt { position: absolute; top: -4px; right: -4px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 999px; background: #e0432c; color: #fff; font-size: 9px; font-weight: 900; display: grid; place-items: center; border: 1.5px solid #fff8ea; font-style: normal; }
+
+.shop-item.gift-item .gift-emoji { font-size: 17px; }
+.gift-item .muted { font-size: 9.5px; line-height: 1.25; margin: 0; }
+
+/* ---------- 주민 NPC 대화 모달 ---------- */
+.npc-top { display: flex; gap: 10px; align-items: center; }
+.npc-portrait { width: 84px; height: 84px; flex: none; border-radius: 14px; border: 2px solid var(--line); background: radial-gradient(circle at 50% 35%, #e8f6dc, #bfe1ae 75%); display: grid; place-items: center; overflow: hidden; box-shadow: inset 0 0 0 2px rgba(255,255,255,.6); }
+.npc-portrait img { max-width: 92%; max-height: 92%; object-fit: contain; }
+.npc-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.npc-name-row { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.npc-name-row b { font-size: 15px; font-weight: 900; color: var(--line2); }
+.npc-traits { font-size: 10.5px; font-weight: 800; color: var(--ink2); }
+.npc-meta { font-size: 10.5px; color: var(--ink2); font-weight: 700; }
+.npc-likes { font-size: 10.5px; color: var(--ink2); }
+.npc-likes b { color: var(--line2); }
+.npc-aff { display: flex; align-items: center; gap: 6px; margin-top: 3px; flex-wrap: wrap; }
+.npc-tier { font-size: 11px; font-weight: 900; padding: 1px 7px; border-radius: 999px; border: 2px solid var(--line); background: #fff; }
+.npc-tier.tier-seomeok { background: #efe6da; }
+.npc-tier.tier-iut { background: #e9f6e3; }
+.npc-tier.tier-chingu { background: #fff0c8; border-color: var(--gold2); }
+.npc-tier.tier-jeolchin { background: #ffe1ec; border-color: var(--pink); }
+.aff-bar { position: relative; flex: 1; min-width: 110px; height: 12px; border-radius: 8px; border: 2px solid var(--line); background: #ece0cb; overflow: hidden; }
+.aff-bar > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 99px; transition: width .35s ease; }
+.aff-bar > i.neg { background: linear-gradient(#f0a09a, #c2554a); }
+.aff-bar > i.mid { background: linear-gradient(#bfe6a8, #82bf73); }
+.aff-bar > i.pos { background: linear-gradient(#ffe08a, #ecae4d); }
+.aff-bar .aff-zero { position: absolute; left: 42.86%; top: 0; bottom: 0; width: 2px; background: rgba(59,36,22,.5); z-index: 2; }
+.npc-aff-num { font-size: 12px; font-weight: 900; min-width: 30px; text-align: right; }
+.npc-aff-num.neg { color: #b6452f; }
+.npc-aff-num.pos { color: #a0681b; }
+.npc-tier-desc { font-size: 9.5px; color: var(--ink2); font-weight: 700; flex-basis: 100%; }
+.npc-speech { position: relative; margin-top: 6px; border: 2px solid var(--line); border-radius: 14px; background: linear-gradient(#fffef8, #fbf2dc); padding: 7px 10px; min-height: 34px; display: flex; align-items: flex-start; gap: 8px; }
+.npc-speech::before { content: '💬'; font-size: 14px; }
+.npc-line { flex: 1; font-size: 12.5px; font-weight: 700; line-height: 1.4; white-space: pre-wrap; }
+.npc-delta { font-size: 13px; font-weight: 900; padding: 1px 7px; border-radius: 999px; flex: none; }
+.npc-delta.up { color: #1f6b2c; background: #dff5d8; border: 1.5px solid #79b570; }
+.npc-delta.down { color: #a12f1c; background: #ffe1db; border: 1.5px solid #d38a7c; }
+.npc-delta.pop { animation: deltaPop .45s ease-out; }
+@keyframes deltaPop { 0% { transform: scale(.7) translateY(4px); opacity: 0; } 60% { transform: scale(1.15); opacity: 1; } 100% { transform: scale(1); } }
+.npc-question { margin-top: 5px; font-size: 11.5px; font-weight: 800; color: var(--line2); background: #fff7e2; border-left: 4px solid var(--gold); border-radius: 0 8px 8px 0; padding: 4px 8px; }
+.npc-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 6px; }
+.npc-choice { display: flex; align-items: center; gap: 5px; text-align: left; border: 2px solid var(--line); border-radius: 11px; background: var(--panel); padding: 5px 7px; min-height: 36px; font-size: 11px; font-weight: 800; line-height: 1.25; }
+.npc-choice .nc-emoji { font-size: 15px; flex: none; }
+.npc-choice .nc-text { flex: 1; min-width: 0; }
+.npc-choice .nc-tag { font-size: 8.5px; font-weight: 900; color: var(--ink2); white-space: nowrap; background: rgba(255,255,255,.6); border-radius: 6px; padding: 1px 4px; flex: none; }
+.npc-choice.tone-warm { background: linear-gradient(#f2fce9, #dcf2cf); }
+.npc-choice.tone-playful { background: linear-gradient(#fff8e0, #ffedb8); }
+.npc-choice.tone-neutral { background: linear-gradient(#fbf7ee, #efe6d6); }
+.npc-choice.tone-rude { background: linear-gradient(#ffefe9, #f8d7cd); }
+.npc-closed, .npc-movedout { grid-column: 1 / -1; font-size: 11.5px; font-weight: 800; color: var(--ink2); padding: 5px 8px; border-radius: 9px; background: #f8f1e2; border: 1.5px dashed var(--line-soft); }
+.npc-movedout { color: var(--danger); background: #fff1ea; border-color: var(--danger); }
+.npc-gift-row { display: flex; align-items: center; gap: 8px; margin-top: 7px; flex-wrap: wrap; }
+.npc-gifts { margin-top: 6px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.npc-gift-item { display: flex; align-items: center; gap: 4px; border: 2px solid var(--line); border-radius: 10px; background: var(--panel); padding: 4px 6px; }
+.npc-gift-item.fav { border-color: var(--gold2); background: linear-gradient(#fffaea, #fff0c8); }
+.npc-gift-item .g-emoji { font-size: 17px; }
+.npc-gift-item b { font-size: 10.5px; }
+.npc-gift-item small { font-size: 9px; color: var(--ink2); font-weight: 700; }
+.npc-gift-item .btn { margin-left: auto; min-height: 30px; padding: 2px 7px; font-size: 10.5px; }
+
+/* ---------- 마을회관 모달 ---------- */
+.th-party { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border: 2px solid var(--line); border-radius: 13px; background: linear-gradient(#fff7e3, #ffecc6); padding: 7px 9px; margin-bottom: 7px; }
+.th-party-txt { flex: 1; min-width: 120px; display: flex; flex-direction: column; }
+.th-party-txt b { font-size: 13px; }
+.th-party-txt small { font-size: 10px; color: var(--ink2); font-weight: 700; }
+.th-cost { font-size: 11px; font-weight: 900; color: var(--line2); background: #fffaf0; border: 1.5px solid var(--line-soft); border-radius: 8px; padding: 3px 7px; }
+.th-summary { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 6px; }
+.th-chip { font-size: 10.5px; font-weight: 800; color: var(--ink2); background: #fffaf0; border: 1.5px solid var(--line-soft); border-radius: 999px; padding: 2px 8px; }
+.th-chip b { color: var(--line2); }
+.th-news { display: flex; flex-direction: column; gap: 4px; }
+.th-news-row { display: flex; gap: 6px; align-items: flex-start; border: 1.5px solid var(--line-soft); border-radius: 10px; background: var(--panel); padding: 4px 7px; }
+.th-news-row.type-moveout { border-color: var(--danger); background: #fff2ec; }
+.th-news-row.type-party { border-color: var(--gold2); background: #fff7de; }
+.th-emoji { font-size: 15px; flex: none; }
+.th-txt { display: flex; flex-direction: column; min-width: 0; }
+.th-text { font-size: 11px; font-weight: 700; line-height: 1.35; }
+.th-time { font-size: 9px; color: var(--ink2); font-weight: 700; }
+
+/* ---------- 우편함 모달 ---------- */
+.mail-row { display: flex; align-items: center; gap: 8px; border: 2px solid var(--line); border-radius: 12px; background: var(--panel); padding: 6px 8px; margin-bottom: 6px; }
+.mail-portrait { width: 40px; height: 44px; object-fit: contain; flex: none; }
+.mail-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.mail-txt b { font-size: 12.5px; }
+.mail-line { font-size: 10.5px; color: var(--ink2); font-weight: 700; }
+.mail-items { font-size: 11.5px; font-weight: 900; color: var(--line2); }
+
+/* ---------- 미션 · 20일 출석 아기자기 개편 ---------- */
+.mission-row .mi-badge { width: 40px; height: 40px; flex: none; border-radius: 13px; border: 2px solid var(--line); display: grid; place-items: center; background: radial-gradient(circle at 35% 25%, #fff7e0, #ffd98e 85%); box-shadow: inset 0 0 0 2px rgba(255,255,255,.55), 0 2px 0 rgba(59,36,22,.18); }
+.mission-row .mi-badge .mi-emoji { font-size: 21px; line-height: 1; }
+.mission-row:nth-child(2n) .mi-badge { background: radial-gradient(circle at 35% 25%, #eefbe3, #b6e2a1 85%); }
+.mission-row .mtxt { gap: 3px; }
+.mission-row .mtitle { display: flex; align-items: baseline; gap: 6px; }
+.mission-row .mtitle b { flex: 1; }
+.mission-row .mprog { font-size: 10px; font-weight: 900; color: var(--ink2); background: #fffaf0; border: 1.5px solid var(--line-soft); border-radius: 999px; padding: 0 6px; }
+.mission-row .mreward { display: flex; gap: 4px; flex-wrap: wrap; }
+.rw-chip { display: inline-flex; align-items: center; gap: 2px; font-size: 10px; font-weight: 900; color: var(--line2); background: #fffaf0; border: 1.5px solid var(--line-soft); border-radius: 999px; padding: 0 5px; line-height: 1.45; white-space: nowrap; }
+.rw-chip .rw-ic { font-size: 10.5px; }
+.mission-row .mini-bar { height: 9px; border-radius: 6px; background: #ece0cb; position: relative; }
+.mission-row .mini-bar > i { background: linear-gradient(#b8e8b9, #6fbf7d); border-radius: 98px; }
+.mission-row.ready .mini-bar > i { background: linear-gradient(#ffe28c, #f3b340); }
+.mission-row.done .mini-bar > i { background: linear-gradient(#cfe7c0, #9fcb93); }
+.attend-head .ah-emoji { font-size: 16px; }
+.attend-head .ah-count { margin-left: auto; font-size: 11.5px; font-weight: 900; color: var(--line2); background: #fffaf0; border: 1.5px solid var(--line-soft); border-radius: 999px; padding: 1px 9px; }
+.attend-grid { grid-template-columns: repeat(5, 1fr); gap: 5px; }
+.attend-cell { min-height: 48px; padding: 3px 4px 2px; justify-content: flex-start; gap: 1px; overflow: hidden; background: linear-gradient(#fffdf6, #f3e8d2); }
+.attend-cell .ad { position: absolute; left: 4px; top: 2px; font-size: 8.5px; font-weight: 900; color: var(--ink2); background: rgba(255,255,255,.75); border-radius: 6px; padding: 0 3px; }
+.attend-cell .aspecial { position: absolute; right: 3px; top: 1px; font-size: 12px; line-height: 1; filter: drop-shadow(0 1px 0 rgba(59,36,22,.25)); }
+.attend-cell .areward { display: flex; flex-wrap: wrap; justify-content: center; gap: 1px 3px; margin-top: 7px; }
+.attend-cell .areward .rw-chip { font-size: 8.5px; padding: 0 3px; border-width: 1px; background: rgba(255,255,255,.72); }
+.attend-cell.special { border-color: var(--gold2); background: linear-gradient(#fff6d8, #ffe4a0); box-shadow: inset 0 0 0 2px rgba(255,255,255,.55); }
+.attend-cell.special::before { content: ''; position: absolute; inset: 0; border-radius: 9px; background: repeating-linear-gradient(135deg, rgba(255,255,255,.28) 0 6px, rgba(255,255,255,0) 6px 12px); pointer-events: none; }
+.attend-cell.on { background: linear-gradient(#e6f8df, #c3ebb9); border-color: var(--green3); }
+.attend-cell.on .areward { opacity: .55; }
+.attend-cell .astamp { position: absolute; right: 3px; bottom: 1px; font-size: 20px; line-height: 1; transform: rotate(-14deg); filter: drop-shadow(0 1px 1px rgba(40,60,20,.35)); animation: stampIn .28s ease-out; }
+@keyframes stampIn { 0% { transform: rotate(-30deg) scale(2.2); opacity: 0; } 100% { transform: rotate(-14deg) scale(1); opacity: 1; } }
+.attend-cell.next { animation: nextGlow 1.6s ease-in-out infinite; }
+@keyframes nextGlow { 0%,100% { box-shadow: 0 0 0 3px rgba(240, 184, 74, .45) inset; } 50% { box-shadow: 0 0 0 4px rgba(255, 190, 70, .85) inset; } }
+
+@media (orientation: landscape) and (max-height: 600px), (orientation: portrait) and (max-width: 600px) {
+  .mission-row .mi-badge { width: 32px; height: 32px; border-radius: 10px; }
+  .mission-row .mi-badge .mi-emoji { font-size: 17px; }
+  .mission-row .mreward { gap: 2px; }
+  .rw-chip { font-size: 8.5px; padding: 0 4px; }
+  .mission-row .mini-bar { height: 6px; }
+  .attend-grid { grid-template-columns: repeat(5, 1fr); gap: 4px; }
+  .attend-cell { min-height: 40px; padding: 2px 3px 1px; }
+  .attend-cell .ad { font-size: 8px; }
+  .attend-cell .areward { margin-top: 6px; gap: 1px 2px; }
+  .attend-cell .areward .rw-chip { font-size: 8px; }
+  .attend-cell .astamp { font-size: 17px; }
+  .attend-cell .aspecial { font-size: 10px; }
+  .npc-portrait { width: 64px; height: 64px; }
+  .npc-card .mbody { padding: 8px 10px; }
+  .npc-line { font-size: 11.5px; }
+  .npc-choice { min-height: 32px; padding: 4px 6px; font-size: 10.5px; }
+}
+@media (orientation: landscape) and (max-height: 400px), (orientation: portrait) and (max-width: 400px) {
+  .attend-cell { min-height: 34px; }
+  .attend-cell .areward .rw-chip { font-size: 7.5px; }
+  .npc-top { gap: 7px; }
+  .npc-portrait { width: 54px; height: 54px; }
+  .npc-meta, .npc-likes { font-size: 9.5px; }
+  .npc-choice { min-height: 30px; padding: 3px 6px; font-size: 10px; }
+  .npc-choice .nc-tag { display: none; }
+}
+
+/* ---------- Phase 3 컴팩트 보정: 강제 가로(폰·태블릿)에서 미션·출석·NPC 모달이 넘침 없이 한 화면에 ---------- */
+.aff-bar { background: linear-gradient(90deg, #f6d2c9 0 42.86%, #e2f2d8 42.86% 100%); }
+@media (orientation: landscape) and (max-height: 600px), (orientation: portrait) and (max-width: 600px) {
+  .mhead { padding: 6px 46px 6px 10px; }
+  .mhead b { font-size: 14px; }
+  .mfoot { padding: 6px 10px; }
+  .mfoot .btn { min-height: 34px; padding: 4px 12px; font-size: 12px; }
+  .x { width: 34px; height: 34px; right: 7px; top: 6px; font-size: 13px; }
+  #mMission .mbody { padding: 7px 9px; }
+  #missionTabs { margin-bottom: 5px; gap: 4px; }
+  #missionTabs .tab { min-height: 30px; padding: 3px 9px; font-size: 11px; }
+  .mission-list { gap: 4px; }
+  .mission-row { padding: 3px 8px; gap: 6px; }
+  .mission-row .mi-badge { width: 28px; height: 28px; border-radius: 9px; border-width: 1.5px; }
+  .mission-row .mi-badge .mi-emoji { font-size: 15px; }
+  .mission-row .mtxt { gap: 1px; }
+  .mission-row .mtitle b { font-size: 11px; line-height: 1.25; }
+  .mission-row .mprog { font-size: 8.5px; padding: 0 5px; }
+  .mission-row .mini-bar { height: 5px; border-width: 1px; margin-top: 0; }
+  .mission-row .mreward { gap: 2px; }
+  .mission-row .mreward .rw-chip { font-size: 8.5px; padding: 0 4px; line-height: 1.35; }
+  .mission-row .btn { min-height: 28px; padding: 2px 8px; font-size: 10.5px; }
+  .attend-head { margin-bottom: 3px; gap: 6px; }
+  .attend-head .muted { display: none; }
+  .attend-head .ah-count { font-size: 10px; padding: 0 7px; }
+  .attend-grid { margin-bottom: 5px; gap: 3px; }
+  .attend-cell { min-height: 32px; padding: 1px 3px; border-radius: 8px; border-width: 1.5px; }
+  .attend-cell .ad { font-size: 7.5px; top: 1px; left: 3px; padding: 0 2px; }
+  .attend-cell .areward { margin-top: 5px; gap: 0 2px; }
+  .attend-cell .areward .rw-chip { font-size: 7.5px; padding: 0 2px; }
+  .attend-cell .astamp { font-size: 15px; right: 2px; bottom: 0; }
+  .attend-cell .aspecial { font-size: 9px; right: 2px; top: 0; }
+  #attendBtn { min-height: 34px; font-size: 12.5px; padding: 4px 10px; }
+  /* NPC 모달 컴팩트 */
+  .npc-card .mbody { padding: 7px 9px; }
+  .npc-portrait { width: 58px; height: 58px; border-radius: 12px; }
+  .npc-name-row b { font-size: 13.5px; }
+  .npc-meta, .npc-likes, .npc-traits { font-size: 9.5px; line-height: 1.3; }
+  .npc-aff { margin-top: 2px; gap: 5px; }
+  .npc-tier { font-size: 10px; padding: 0 6px; }
+  .npc-tier-desc { display: none; }
+  .npc-speech { margin-top: 4px; padding: 5px 8px; min-height: 30px; border-radius: 12px; }
+  .npc-line { font-size: 11px; line-height: 1.35; }
+  .npc-question { margin-top: 4px; font-size: 10.5px; padding: 3px 7px; }
+  .npc-choices { gap: 4px; margin-top: 4px; }
+  .npc-choice { min-height: 30px; padding: 3px 6px; font-size: 10px; border-radius: 9px; }
+  .npc-choice .nc-emoji { font-size: 13px; }
+  .npc-gift-row { margin-top: 4px; }
+  .npc-gift-row .btn { min-height: 30px; padding: 2px 9px; font-size: 11px; }
+  .npc-gifts { gap: 4px; margin-top: 4px; }
+  .npc-gift-item { padding: 3px 5px; }
+  #mTownhall .mbody, #mMailbox .mbody { padding: 8px 10px; }
+  .th-party { padding: 5px 8px; margin-bottom: 5px; gap: 6px; }
+  .th-news-row { padding: 3px 6px; }
+  .th-text { font-size: 10.5px; }
+  .th-time { display: none; }
+}
+@media (orientation: landscape) and (max-height: 600px), (orientation: portrait) and (max-width: 600px) {
+  .mission-list { gap: 3px; }
+  .mission-row { padding: 2px 7px; }
+  .mission-row .mreward .rw-chip { line-height: 1.22; }
+  #mMission .modal-card .mbody { padding-top: 5px; padding-bottom: 5px; }
+}

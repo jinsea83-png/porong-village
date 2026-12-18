@@ -122,6 +122,9 @@
     <button class="round-btn mission-btn" id="btnMission" aria-label="미션" title="미션 · 출석">
       📋<i id="missionDot" class="reddot hidden"></i>
     </button>
+    <button class="round-btn mail-btn" id="btnMail" aria-label="우편함" title="우편함 · 이웃 선물">
+      📬<i id="mailDot" class="cnt hidden">0</i>
+    </button>
     <button class="round-btn" id="btnPeople" aria-label="참여자" title="참여자" aria-pressed="false">
       👥<i id="peopleCount" class="cnt">1</i>
     </button>
@@ -251,6 +254,7 @@
         <button class="tab on" data-tab="gem">✦ 별빛 충전</button>
         <button class="tab" data-tab="coin">🪙 코인 교환</button>
         <button class="tab" data-tab="mat">🌿 자재 구매</button>
+        <button class="tab" data-tab="gift">🎁 선물</button>
         <button class="tab" data-tab="coupon">🎟 쿠폰</button>
       </div>
       <div id="shopBody"></div>
@@ -294,9 +298,9 @@
     <button class="x" data-close>✕</button>
     <div class="mbody">
       <div class="tabs" id="missionTabs">
-        <button class="tab on" data-mtab="daily">데일리</button>
-        <button class="tab" data-mtab="weekly">위클리</button>
-        <button class="tab" data-mtab="attend">출석 (20일)</button>
+        <button class="tab on" data-mtab="daily">🌾 데일리</button>
+        <button class="tab" data-mtab="weekly">🗓️ 위클리</button>
+        <button class="tab" data-mtab="attend">🎁 출석 (20일)</button>
       </div>
       <div id="missionBody"></div>
     </div>
@@ -320,6 +324,83 @@
     </div>
     <div class="mfoot">
       <span class="muted left" id="ghFoot">💧 물 주기: 남은 성장 시간 25% 단축 (화분당 2회)</span>
+      <button class="btn ghost" data-close>닫기</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 모달: 주민 NPC 대화 ================= -->
+<div class="modal" id="mNpc">
+  <div class="modal-card wide npc-card">
+    <div class="mhead"><b id="npcTitle">주민</b><span class="sub" id="npcSub"></span></div>
+    <button class="x" data-close>✕</button>
+    <div class="mbody">
+      <div class="npc-top">
+        <div class="npc-portrait"><img id="npcPortrait" alt=""></div>
+        <div class="npc-info">
+          <div class="npc-name-row"><b id="npcName">—</b><span class="npc-traits" id="npcTraits"></span></div>
+          <div class="npc-meta" id="npcMeta"></div>
+          <div class="npc-likes" id="npcLikes"></div>
+          <div class="npc-aff">
+            <span class="npc-tier" id="npcTier">🙂 이웃</span>
+            <div class="aff-bar"><span class="aff-zero"></span><i id="npcAffBar"></i></div>
+            <b class="npc-aff-num" id="npcAffNum">0</b>
+            <span class="npc-tier-desc" id="npcTierDesc"></span>
+          </div>
+        </div>
+      </div>
+      <div class="npc-speech">
+        <span class="npc-line" id="npcLine"></span>
+        <span class="npc-delta hidden" id="npcDelta"></span>
+      </div>
+      <div class="npc-question hidden" id="npcQuestion"></div>
+      <div class="npc-choices" id="npcChoices"></div>
+      <div class="npc-gift-row">
+        <button class="btn small" id="npcGiftToggle" type="button">🎁 선물 주기</button>
+        <span class="muted">좋아하는 선물이면 호감도가 크게 올라요!</span>
+      </div>
+      <div class="npc-gifts hidden" id="npcGifts"></div>
+    </div>
+    <div class="mfoot">
+      <span class="muted left" id="npcFoot">말을 자주 걸거나 선물하면 호감도가 올라요 · +50부터 먼저 선물을 보내요 · −100이면 이사!</span>
+      <button class="btn ghost" data-close>닫기</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 모달: 마을회관 ================= -->
+<div class="modal" id="mTownhall">
+  <div class="modal-card wide th-card">
+    <div class="mhead"><b>🏛 마을회관</b><span class="sub">마을 소식 · 파티 이벤트 · 이사 기록</span></div>
+    <button class="x" data-close>✕</button>
+    <div class="mbody">
+      <div class="th-party">
+        <div class="th-party-txt">
+          <b>🎉 마을 파티 열기</b>
+          <small id="thPartySub">모든 이웃의 호감도가 +12 올라요!</small>
+        </div>
+        <div class="th-cost" id="thCost">🪙120 · 🪵15 · 🌸15 · 🪨15</div>
+        <button class="btn green" id="thPartyBtn" type="button">🎉 파티 열기</button>
+      </div>
+      <div class="th-summary" id="thSummary"></div>
+      <div class="sec-title">📰 마을 소식 · 이사 기록</div>
+      <div class="th-news" id="thNews"></div>
+    </div>
+    <div class="mfoot">
+      <span class="muted left">호감도 −100 이하가 되면 이웃이 이사를 가고, 다음 날 새 이웃이 빈집에 이사 와요.</span>
+      <button class="btn ghost" data-close>닫기</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 모달: 우편함 (이웃 선물) ================= -->
+<div class="modal" id="mMailbox">
+  <div class="modal-card wide mail-card">
+    <div class="mhead"><b>📬 우편함</b><span class="sub">호감도 +50 이상 이웃이 보내온 선물</span></div>
+    <button class="x" data-close>✕</button>
+    <div class="mbody" id="mailBody"></div>
+    <div class="mfoot">
+      <span class="muted left">받기를 누르면 코인·자재·별빛 보석이 바로 들어와요.</span>
       <button class="btn ghost" data-close>닫기</button>
     </div>
   </div>

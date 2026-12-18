@@ -1,4 +1,4 @@
-"""포롱 온실 마을 — 상점·공사·설정·재접속·토큰만료 플로우 검수"""
+"""포롱 온실 마을 — 상점(선물)·마을회관·NPC 대화·공사·설정·재접속·토큰만료 플로우 검수 (48×48)"""
 import os, sys, json
 from playwright.sync_api import sync_playwright
 
@@ -71,6 +71,47 @@ def main():
         ok("쿠폰 사용 (+200 코인)", coin3 == coin2 + 200, f"{coin2} → {coin3}")
         pg.click("#mShop .mfoot .btn.ghost"); pg.wait_for_timeout(300)
 
+        # 1-2) 상점 🎁 선물 탭 → 선물 구매
+        pg.click("#gemChip"); pg.wait_for_timeout(300)
+        pg.click('#shopTabs .tab[data-tab="gift"]'); pg.wait_for_timeout(300)
+        ok("상점 🎁 선물 탭 · 선물 6종", pg.locator("#giftGrid .gift-item").count() == 6, str(pg.locator("#giftGrid .gift-item").count()))
+        cake0 = pg.evaluate("(window.__porong.S.me.gifts && window.__porong.S.me.gifts.carrot_cake) || 0")
+        pg.click('#giftGrid .gift-item:nth-child(1) .btn'); pg.wait_for_timeout(700)
+        cake1 = pg.evaluate("(window.__porong.S.me.gifts && window.__porong.S.me.gifts.carrot_cake) || 0")
+        ok("당근 케이크 선물 구매 (+1 · 🪙40)", cake1 == cake0 + 1, f"{cake0} → {cake1}")
+        pg.screenshot(path=os.path.join(OUT, "flow-shop-gift.png"))
+        pg.click("#mShop .x"); pg.wait_for_timeout(250)
+
+        # 1-3) 🏛 마을회관 모달 · 🙂 주민 NPC 대화 · 🎁 선물 주기 · 📬 우편함
+        pg.evaluate("window.__porong.openTownHall()"); pg.wait_for_timeout(400)
+        ok("🏛 마을회관 모달(마을 소식 · 파티 버튼)", pg.is_visible("#thPartyBtn") and pg.locator("#thNews .th-news-row").count() >= 8,
+           str(pg.locator("#thNews .th-news-row").count()))
+        pg.screenshot(path=os.path.join(OUT, "flow-townhall.png"))
+        pg.click("#mTownhall .x"); pg.wait_for_timeout(200)
+
+        pg.evaluate("""() => {
+          const P = window.__porong; const n = P.npcs[0];
+          P.S.pos.x = n.x + 0.5; P.S.pos.y = n.y + 0.5; P.sendMove(true);
+          P.S.ws.send(JSON.stringify({ t: 'npc_talk', npcId: n.id }));
+        }""")
+        pg.wait_for_selector("#mNpc.open", timeout=5000); pg.wait_for_timeout(300)
+        ok("주민 NPC 대화 모달(선택지 4 · 호감도 0)", pg.locator("#npcChoices .npc-choice").count() == 4 and pg.inner_text("#npcAffNum").strip() == "0",
+           pg.inner_text("#npcTitle"))
+        pg.click('#npcChoices .npc-choice[data-choice="warm"]'); pg.wait_for_timeout(700)
+        aff1 = pg.inner_text("#npcAffNum").strip()
+        ok("다정한 대답 → 호감도 상승(+8~15)", aff1 not in ("0", "") and pg.is_visible("#npcDelta"), aff1)
+        pg.click("#npcGiftToggle"); pg.wait_for_timeout(250)
+        ok("🎁 선물 주기 목록에 보유 선물 표시", pg.locator("#npcGifts .npc-gift-item").count() >= 1,
+           str(pg.locator("#npcGifts .npc-gift-item").count()))
+        pg.click("#npcGifts .npc-gift-item .btn"); pg.wait_for_timeout(800)
+        aff2 = pg.inner_text("#npcAffNum").strip()
+        ok("NPC에게 선물 주기 → 호감도 추가 상승", aff2 != aff1, f"{aff1} → {aff2}")
+        pg.screenshot(path=os.path.join(OUT, "flow-npc-dialogue.png"))
+        pg.click("#mNpc .x"); pg.wait_for_timeout(200)
+        pg.evaluate("window.__porong.openMailbox()"); pg.wait_for_timeout(300)
+        ok("📬 우편함 모달 열림(선물 없을 때 안내)", "선물" in pg.inner_text("#mailBody"), pg.inner_text("#mailBody")[:40])
+        pg.click("#mMailbox .x"); pg.wait_for_timeout(200)
+
         # 2) 테라포밍: 🛠 버튼 → 공사 드로어 → 도구 → 블록 선택 → 공사 실행
         ok("공사 드로어 기본 닫힘", not pg.evaluate("document.getElementById('buildDrawer').classList.contains('open')"))
         pg.click("#btnBuild"); pg.wait_for_timeout(300)
@@ -82,9 +123,9 @@ def main():
         vis = pg.evaluate("""() => {
           const P = window.__porong; const r = document.getElementById('world').getBoundingClientRect();
           const N = P.MAP_N;
-          const lm = [[11,11],[12,11],[11,12],[12,12],[10,11],[13,11],[10,12],[13,12],[11,10],[12,10],[11,13],[12,13]];
+          const lm = [[23,23],[24,23],[23,24],[24,24],[22,23],[25,23],[22,24],[25,24],[23,22],[24,22],[23,25],[24,25]];
           const protectedBlock = (bx, by) => lm.some(([x, y]) => Math.floor(x / 3) === bx && Math.floor(y / 3) === by);
-          const hasHouse = (bx, by) => P.T.decs.some(d => (d.type === 'house1' || d.type === 'house2') && Math.floor(d.x / 3) === bx && Math.floor(d.y / 3) === by);
+          const hasHouse = (bx, by) => P.T.buildings.some(b => (Math.floor(b.x / 3) === bx && Math.floor(b.y / 3) === by) || (Math.floor(b.door.x / 3) === bx && Math.floor(b.door.y / 3) === by));
           const hasChange = (bx, by) => {
             for (let y = by * 3; y < by * 3 + 3; y++) for (let x = bx * 3; x < bx * 3 + 3; x++) {
               const t = P.T.tiles[y * N + x]; if (t === 'g' || t === 's' || t === 'w') return true;
@@ -92,7 +133,7 @@ def main():
             return false;
           };
           const cands = [];
-          for (let ty = 4; ty < 20; ty++) for (let tx = 4; tx < 20; tx++) {
+          for (let ty = 16; ty < 34; ty++) for (let tx = 16; tx < 34; tx++) {
             const bx = Math.floor(tx / 3), by = Math.floor(ty / 3);
             if (protectedBlock(bx, by) || hasHouse(bx, by) || !hasChange(bx, by)) continue;
             const c = P.centerOf(tx, ty);

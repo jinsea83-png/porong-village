@@ -12,7 +12,8 @@ import {
   profile, publicPlayers, CONFIG, PRESETS, PRESET_ORDER, OPS, MAT_INFO,
   STYLE_INFO, STYLE_ORDER, NICK_SUGGESTIONS, JOB_POOL,
   claimMission, checkIn, missionsView, gardenView, plantCrop, tendCrop, harvestCrop,
-  bumpMission, CROPS, ATTEND_DAYS, GARDEN_PLOTS
+  bumpMission, CROPS, ATTEND_DAYS, GARDEN_PLOTS,
+  talkNpc, chooseNpc, giftNpc, claimGift, party, advanceNpcDay, npcMeta, townhallView
 } from './src/world.js';
 import { START_POS, MAP_N, MAP_TILES, blockCount } from './src/terrain.js';
 
@@ -61,6 +62,7 @@ app.get('/api/meta', (req, res) => {
     gardenPlots: GARDEN_PLOTS,
     attendDays: ATTEND_DAYS,
     nickSuggestions: NICK_SUGGESTIONS,
+    npcs: npcMeta(),
     config: {
       dispatchCost: CONFIG.dispatchCost,
       dispatchDurationMs: CONFIG.dispatchDurationMs,
@@ -385,6 +387,47 @@ wss.on('connection', (ws, req) => {
 
         case 'garden': {
           return send(ws, { t: 'garden', garden: gardenView(p) });
+        }
+
+        case 'npc_talk': {
+          const out = talkNpc(p, r, String(msg.npcId || ''), prs ? { x: prs.x, y: prs.y } : null);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'npc_choice': {
+          const out = chooseNpc(p, r, String(msg.npcId || ''), String(msg.choice || ''));
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'npc_gift': {
+          const out = giftNpc(p, r, String(msg.npcId || ''), String(msg.item || ''), prs ? { x: prs.x, y: prs.y } : null);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'npc_claim': {
+          const out = claimGift(p, r, String(msg.id || ''));
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'party': {
+          const out = party(p, r);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'townhall': {
+          return send(ws, { t: 'townhall', townhall: townhallView(p) });
+        }
+
+        case 'npc_day': {
+          // 테스트 훅: NPC_TEST_HOOKS=1 일 때만 날짜를 넘겨 다음 날 이사를 바로 확인한다
+          if (!CONFIG.npcTestHooks) return send(ws, { t: 'error', error: '알 수 없는 요청이에요.' });
+          const out = advanceNpcDay(p, r, Number(msg.days) || 1);
+          return dispatchEvents(out.events, r.code);
         }
 
         case 'missions': {

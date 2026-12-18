@@ -9,6 +9,12 @@ import {
   PRESETS, PRESET_ORDER, OPS, MAT_INFO, generateVillage, waterRatio, countWater, idxOf, inMap, GH, hash2
 } from './terrain.js';
 import { checkChat, translate, LANGS } from './filter.js';
+import {
+  GIFT_ITEMS, GIFT_ORDER, NPC_TEMPLATES, TIERS, PARTY_COST, PARTY_BOOST,
+  AFFINITY_MIN, AFFINITY_MAX, FRIEND_AT, MOVE_OUT_AT,
+  ensureNpcState, npcPublicList, townhallView, talkToNpc, chooseNpcReply, giveNpcGift,
+  claimNpcGift, hostParty, tickNpcs, advanceNpcDays
+} from './npc.js';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data');
@@ -28,7 +34,11 @@ export const CONFIG = {
   dailyDispatchCoin: 75,
   gemPerCoin: 100,
   matPriceCoins: 60,
-  matPerPurchase: 30
+  matPerPurchase: 30,
+  /* 호감도 +50 이상 이웃이 먼저 말 걸고 선물을 보내는 주기 (기본 2분, 테스트에서 단축) */
+  npcProactiveMs: Number(process.env.NPC_PROACTIVE_SEC || 120) * 1000,
+  /* E2E 테스트용 날짜 넘기기 훅 (NPC_TEST_HOOKS=1 일 때만 허용) */
+  npcTestHooks: process.env.NPC_TEST_HOOKS === '1'
 };
 
 /* 캐릭터 외형(스타일) — 누구나 자유롭게 고르는 스프라이트. 가족 역할과 무관하다. */
@@ -152,6 +162,26 @@ function migrateState(state) {
       if (!p.garden) p.garden = { plots: new Array(6).fill(null) };
       delete p.relationship;
       delete p.role;
+      // 24×24 시절 저장 지도는 48×48 새 세계로 다시 만든다 (온실·건물·NPC 포함)
+      if (!p.map || !Array.isArray(p.map.tiles) || p.map.tiles.length !== MAP_TILES || !Array.isArray(p.map.buildings)) {
+        const seed = p.seed || newSeed();
+        p.seed = seed;
+        p.map = generateVillage(p.preset || 'river', seed);
+        p.npcs = undefined;
+        p.townhall = undefined;
+        p.mailbox = [];
+        p.treeCd = {};
+        p.harvestAt = 0;
+        p.terra = { undo: null };
+      }
+      ensureNpcState(p);
+      // 빈집·주민 집 주인 id 를 서로 맞춘다
+      for (const b of p.map.buildings || []) {
+        if (b.kind !== 'house') continue;
+        const npc = (p.npcs || []).find(n => n.houseId === b.id);
+        b.npcId = npc ? npc.id : null;
+        if (!b.door) b.door = { x: b.x, y: b.y + 1 };
+      }
     }
   }
 }
@@ -205,7 +235,7 @@ function freshPlayer({ id, nick, style, avatar }) {
   const seed = newSeed();
   const preset = PRESET_ORDER[crypto.randomInt(0, PRESET_ORDER.length)];
   const map = generateVillage(preset, seed);
-  return {
+  const p = {
     id,
     token: crypto.randomUUID(),
     nick,
@@ -236,6 +266,8 @@ function freshPlayer({ id, nick, style, avatar }) {
     createdAt: new Date().toISOString(),
     lastSeen: Date.now()
   };
+  ensureNpcState(p); // 주민 NPC 8명 · 마을회관 소식 · 우편함 · 선물 주머니 초기화
+  return p;
 }
 
 /**
@@ -332,6 +364,9 @@ export function meView(p) {
     canUndo: !!p.terra.undo,
     missions: missionsView(p),
     garden: gardenView(p),
+    mailbox: p.mailbox || [],
+    gifts: p.gifts || {},
+    townhall: townhallView(p),
     harvestCooldownMs: CONFIG.harvestCooldownMs
   };
 }
@@ -366,6 +401,9 @@ export function villageView(r, ownerId) {
     seed: p.seed,
     water: Number(waterRatio(p.map.tiles).toFixed(3)),
     map: p.map,
+    buildings: p.map.buildings || [],
+    npcs: npcPublicList(p),
+    townhall: townhallView(p),
     scouts,
     blocks: blockCount
   };
@@ -476,6 +514,8 @@ function walkableTile(map, x, y) {
   const i = idxOf(x, y);
   if (map.tiles[i] === 'w') return false;
   if (GH.some(([gx, gy]) => gx === x && gy === y)) return false;
+  // 건물(집·상점·마을회관) 발자리는 막고, 그 앞마당(door)은 걸어갈 수 있다
+  if ((map.buildings || []).some(b => b.x === x && b.y === y)) return false;
   return true;
 }
 
@@ -642,8 +682,9 @@ export function terraform(p, r, opKey, bx, by) {
     return { ok: false, error: '공사할 블록을 먼저 골라 주세요.' };
   }
   const tiles = blockTiles(bx, by);
-  const hasHouse = tiles.some(([x, y]) => p.map.decs.some(d => d.x === x && d.y === y && (d.type === 'house1' || d.type === 'house2')));
-  if (hasHouse) return { ok: false, error: '주민 집이 있는 블록은 공사할 수 없어요.' };
+  // 건물(집·상점·마을회관)이나 그 앞마당이 걸린 블록은 공사할 수 없다
+  const hasBuilding = tiles.some(([x, y]) => (p.map.buildings || []).some(b => (b.x === x && b.y === y) || (b.door && b.door.x === x && b.door.y === y)));
+  if (hasBuilding) return { ok: false, error: '건물(집·상점·마을회관)이 있는 블록은 공사할 수 없어요.' };
 
   if (p.coins < op.coins) return { ok: false, error: `온실 코인이 부족해요. (필요 🪙${op.coins})` };
   if ((p.mats[op.mat] || 0) < op.matN) return { ok: false, error: `${MAT_INFO[op.mat].name}이(가) 부족해요. (필요 ${op.matN})` };
@@ -726,15 +767,15 @@ export const ATTEND_DAYS = 20;
 
 const DAILY_MISSIONS = [
   { id: 'harvest', icon: '🌾', label: '온실 작물 수확 1회', goal: 1, counts: ['harvest'], reward: { coins: 40, mats: { wood: 5 } } },
-  { id: 'gather', icon: '🪵', label: '나무·자재 채집 3회', goal: 3, counts: ['gather', 'tree'], reward: { coins: 50, mats: { seed: 5 } } },
-  { id: 'terra', icon: '🛠', label: '3×3 지형 공사 1회', goal: 1, counts: ['terra'], reward: { coins: 60, mats: { stone: 5 } } },
+  { id: 'gather', icon: '🪓', label: '나무·자재 채집 3회', goal: 3, counts: ['gather', 'tree'], reward: { coins: 50, mats: { seed: 5 } } },
+  { id: 'terra', icon: '🛠️', label: '3×3 지형 공사 1회', goal: 1, counts: ['terra'], reward: { coins: 60, mats: { stone: 5 } } },
   { id: 'social', icon: '💬', label: '감정 표현 또는 채팅 1회', goal: 1, counts: ['social'], reward: { coins: 30, mats: {} } }
 ];
 
 const WEEKLY_MISSIONS = [
   { id: 'harvest15', icon: '🧺', label: '총 수확·채집 15회', goal: 15, counts: ['harvest', 'gather', 'tree'], reward: { coins: 200, mats: { wood: 20 } } },
   { id: 'terra5', icon: '🚧', label: '지형 공사 5회', goal: 5, counts: ['terra'], reward: { coins: 250, mats: { stone: 20 } } },
-  { id: 'dispatch3', icon: '✉️', label: '소식꾼 파견 3회', goal: 3, counts: ['dispatch'], reward: { coins: 200, gems: 5 } },
+  { id: 'dispatch3', icon: '🕊️', label: '소식꾼 파견 3회', goal: 3, counts: ['dispatch'], reward: { coins: 200, gems: 5 } },
   { id: 'visit2', icon: '🏡', label: '다른 이웃 마을 방문 2회', goal: 2, counts: ['visit'], reward: { coins: 150, mats: { seed: 15 } } },
   { id: 'plant3', icon: '🌱', label: '온실 화단에 씨앗 심기 3회', goal: 3, counts: ['plant'], reward: { coins: 150, mats: { seed: 10 } } }
 ];
@@ -838,6 +879,7 @@ export function missionsView(p, now = new Date()) {
       day,
       stamped: day <= att.count,
       special: !!ATTEND_SPECIAL[day],
+      reward: r,
       rewardText: rewardText(r)
     });
   }
@@ -1070,6 +1112,21 @@ export function shop(p, r, action, arg) {
       ]
     };
   }
+  if (action === 'gift') {
+    const item = GIFT_ITEMS[arg];
+    if (!item) return { ok: false, error: '알 수 없는 선물이에요.' };
+    if (p.coins < item.price) return { ok: false, error: `온실 코인이 부족해요. (필요 🪙${item.price})` };
+    p.coins -= item.price;
+    p.gifts = p.gifts || {};
+    p.gifts[item.id] = (p.gifts[item.id] || 0) + 1;
+    saveSoon();
+    return {
+      ok: true, events: [
+        { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
+        { toPlayer: p.id, msg: { t: 'toast', text: `🎁 ${item.emoji} ${item.name} 구매! (-🪙${item.price}) 주민에게 선물해 보세요.`, kind: 'good' } }
+      ]
+    };
+  }
   if (action === 'coupon') {
     const code = String(arg || '').trim().toUpperCase();
     p.coupons = p.coupons || {};
@@ -1171,6 +1228,83 @@ export function greet(p, r, fromId) {
   };
 }
 
+/* ---------- 주민 NPC: 대화 · 선물 · 파티 · 이사 ---------- */
+function fixNpcEvent(ev, r, ownerId) {
+  const msg = ev && ev.msg;
+  if (msg && (msg.t === 'villageRef' || (msg.t === 'village' && !msg.village))) {
+    const oid = ownerId || ev.toPlace || msg.ownerId || ev.toPlayer;
+    return { ...ev, toPlace: oid, msg: { t: 'village', village: villageView(r, oid) } };
+  }
+  return ev;
+}
+function fixNpcEvents(events, r, ownerId) {
+  return (events || []).map(ev => fixNpcEvent(ev, r, ownerId));
+}
+
+export function talkNpc(p, r, npcId, pos) {
+  const out = talkToNpc(p, r, npcId, pos, meView, CONFIG);
+  if (out.ok) {
+    bumpMission(p, 'social');
+    out.events = fixNpcEvents(out.events, r, p.id);
+    saveSoon();
+  }
+  return out;
+}
+
+export function chooseNpc(p, r, npcId, choiceKey) {
+  const out = chooseNpcReply(p, r, npcId, choiceKey, meView, CONFIG);
+  if (out.ok) {
+    bumpMission(p, 'social');
+    out.events = fixNpcEvents(out.events, r, p.id);
+    saveSoon();
+  }
+  return out;
+}
+
+export function giftNpc(p, r, npcId, itemId, pos) {
+  const out = giveNpcGift(p, r, npcId, itemId, pos, meView, CONFIG);
+  if (out.ok) {
+    out.events = fixNpcEvents(out.events, r, p.id);
+    saveSoon();
+  }
+  return out;
+}
+
+export function claimGift(p, r, giftId) {
+  const out = claimNpcGift(p, r, giftId, meView);
+  if (out.ok) {
+    out.events = fixNpcEvents(out.events, r, p.id);
+    saveSoon();
+  }
+  return out;
+}
+
+export function party(p, r) {
+  const out = hostParty(p, r, meView, CONFIG);
+  if (out.ok) {
+    out.events = fixNpcEvents(out.events, r, p.id);
+    saveSoon();
+  }
+  return out;
+}
+
+export function advanceNpcDay(p, r, days = 1) {
+  const events = advanceNpcDays(p, r, days, meView, Date.now());
+  saveSoon();
+  return { ok: true, events: fixNpcEvents(events, r, p.id) };
+}
+
+export function npcMeta() {
+  return {
+    giftItems: GIFT_ORDER.map(id => GIFT_ITEMS[id]),
+    partyCost: PARTY_COST, partyBoost: PARTY_BOOST, templateCount: NPC_TEMPLATES.length,
+    tiers: TIERS, affinityMin: AFFINITY_MIN, affinityMax: AFFINITY_MAX,
+    friendAt: FRIEND_AT, moveOutAt: MOVE_OUT_AT
+  };
+}
+
+export { townhallView };
+
 /* ---------- 시간 경과 처리(도착·귀환·노드 리스폰) ---------- */
 export function tick() {
   const now = Date.now();
@@ -1253,6 +1387,10 @@ export function tick() {
         events.push({ room: r.code, toPlace: ownerId, msg: { t: 'nodes', ownerId, nodes: owner.map.nodes } });
       }
     }
+
+    // 주민 NPC: 호감도 +50 선 proactive 대화·선물, 다음 날 빈집 이사 오기
+    const npcEvents = tickNpcs(r, now, meView, CONFIG);
+    for (const ev of npcEvents) events.push(fixNpcEvent(ev, r, null));
   }
   return events;
 }

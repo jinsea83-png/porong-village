@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """포롱 온실 마을 — 배포된 원격 서버 스모크 테스트 (HTTPS + WSS)
-방 코드·닉네임·캐릭터 외형(관계 태그 없음) · 24×24(576타일) · 만료 토큰 거부 · 나가기 정리
+방 코드·닉네임·캐릭터 외형(관계 태그 없음) · 48×48(2,304타일) · 건물 10채 · 주민 NPC 8명 · 만료 토큰 거부 · 나가기 정리
 강제 가로모드(회전 무대·스플래시·PWA manifest) · 나무 수확 · 걸어가서만 수확(물 건너 금지)
 사용법: python3 test/remote_smoke.py https://porong-village.onrender.com
 """
@@ -11,8 +11,9 @@ import websockets
 BASE = sys.argv[1] if len(sys.argv) > 1 else "https://porong-village.onrender.com"
 WS = BASE.replace("http", "ws", 1) + "/ws"
 ROOM = "PORONG-HOME"
-N = 24
-GH = {(11, 11), (12, 11), (11, 12), (12, 12)}
+N = 48
+GH = {(23, 23), (24, 23), (23, 24), (24, 24)}
+EXTRA_BLOCKED = set()  # 건물 발자리 (스냅샷에서 채움)
 
 results = []
 passed = failed = 0
@@ -59,7 +60,7 @@ def walkable(tiles, x, y):
         return False
     if tiles[y * N + x] == "w":
         return False
-    if (x, y) in GH:
+    if (x, y) in GH or (x, y) in EXTRA_BLOCKED:
         return False
     return True
 
@@ -95,7 +96,7 @@ async def main():
     check("/api/health 200 OK", r.status_code == 200 and h.get("ok") is True, json.dumps(h, ensure_ascii=False))
     results.append(f"       (health {int((time.time()-t0)*1000)}ms, online={h.get('online')}, rooms={h.get('rooms')})")
     m = h.get("map") or {}
-    check("24×24 = 576타일 · 8×8 블록", m.get("n") == 24 and m.get("tiles") == 576 and m.get("blocks") == 8, str(m))
+    check("48×48 = 2,304타일 · 16×16 블록", m.get("n") == 48 and m.get("tiles") == 2304 and m.get("blocks") == 16, str(m))
 
     meta = requests.get(f"{BASE}/api/meta", timeout=60).json()
     check("지형 프리셋 5종", len(meta.get("presets", [])) == 5, str([p["name"] for p in meta.get("presets", [])]))
@@ -109,6 +110,10 @@ async def main():
     check("랜덤 직업(칭호) 풀", isinstance(meta.get("jobs"), list) and len(meta["jobs"]) >= 8, str(meta.get("jobs")))
     check("온실 작물 4종 · 화분 6칸 · 출석 20일", len(meta.get("crops") or []) == 4 and meta.get("gardenPlots") == 6 and meta.get("attendDays") == 20,
           json.dumps({k: meta.get(k) for k in ("gardenPlots", "attendDays")}, ensure_ascii=False))
+    npcs_meta = meta.get("npcs") or {}
+    check("NPC 메타: 선물 6종 · 템플릿 14종 이상 · 파티 비용 · 호감도 범위", len(npcs_meta.get("giftItems") or []) == 6 and npcs_meta.get("templateCount", 0) >= 14
+          and (npcs_meta.get("partyCost") or {}).get("coins") == 120 and npcs_meta.get("affinityMin") == -150 and npcs_meta.get("affinityMax") == 200,
+          json.dumps({k: npcs_meta.get(k) for k in ("templateCount", "affinityMin", "affinityMax")}, ensure_ascii=False))
 
     # 강제 가로모드·스플래시·PWA manifest 서빙
     html = requests.get(BASE + "/", timeout=60).text
@@ -129,16 +134,20 @@ async def main():
     for asset in ("/assets/splash-bg.png", "/assets/icon-192.png", "/assets/icon-512.png"):
         rr = requests.get(BASE + asset, timeout=60)
         check(f"에셋 서빙 {asset}", rr.status_code == 200 and len(rr.content) > 1000, f"{rr.status_code} {len(rr.content)}")
-    sprites = ["/assets/greenhouse.png", "/assets/house1.png", "/assets/house2.png", "/assets/tree-apple.png",
+    sprites = ["/assets/greenhouse.png", "/assets/house1.png", "/assets/house2.png", "/assets/house3.png", "/assets/house4.png",
+               "/assets/shop.png", "/assets/townhall.png", "/assets/tree-apple.png",
                "/assets/tree-oak.png", "/assets/bush-flower.png", "/assets/rock.png", "/assets/log.png", "/assets/seeds.png",
                "/assets/char_gardener.png", "/assets/char_florist.png", "/assets/char_traveler.png", "/assets/char_leaf.png",
-               "/assets/char_slime.png", "/assets/char_mushroom.png", "/assets/char_fox.png"]
+               "/assets/char_slime.png", "/assets/char_mushroom.png", "/assets/char_fox.png",
+               "/assets/npc_rabbit.png", "/assets/npc_cat.png", "/assets/npc_corgi.png", "/assets/npc_raccoon.png",
+               "/assets/npc_deer.png", "/assets/npc_otter.png", "/assets/npc_swan.png", "/assets/npc_bear.png",
+               "/assets/npc_owl.png", "/assets/npc_frog.png", "/assets/npc_sheep.png", "/assets/npc_squirrel.png", "/assets/npc_hedgehog.png"]
     small = []
     for asset in sprites:
         rr = requests.get(BASE + asset, timeout=60)
         if rr.status_code != 200 or len(rr.content) < 8000:
             small.append((asset, rr.status_code, len(rr.content)))
-    check("3D 미니어처 스프라이트 16종 서빙(고해상도 PNG)", not small, json.dumps(small))
+    check("3D 미니어처 스프라이트 33종 서빙(고해상도 PNG · 건물 10채·NPC 13종 포함)", not small, json.dumps(small))
 
     before = requests.get(f"{BASE}/api/room/{ROOM}", timeout=30).json()
     n_before = len(before.get("players", []))
@@ -172,9 +181,26 @@ async def main():
     nodes = map_a.get("nodes", {})
     decs = map_a.get("decs", [])
     trees = [d for d in decs if isinstance(d, dict) and d.get("type") == "tree"]
-    check("마을 576타일 · 물 20~60% · 노드 16개", len(tiles) == 576 and 0.2 <= water <= 0.6 and len(nodes) == 16,
+    check("마을 2,304타일 · 물 20~60% · 노드 64개", len(tiles) == 2304 and 0.2 <= water <= 0.6 and len(nodes) == 64,
           f"tiles={len(tiles)} water={water} nodes={len(nodes)}")
     check("마을에 나무(수확 가능한 tree dec) 존재", len(trees) > 0, str(len(trees)))
+    bldgs = village_a.get("buildings") or []
+    houses = [b for b in bldgs if b.get("kind") == "house"]
+    check("건물 10채: 집 8 + 상점 1 + 마을회관 1 (겹침 없음 · 집 모양 4종)",
+          len(bldgs) == 10 and len(houses) == 8 and len([b for b in bldgs if b.get("kind") == "shop"]) == 1
+          and len([b for b in bldgs if b.get("kind") == "townhall"]) == 1
+          and len({(b["x"], b["y"]) for b in bldgs}) == 10
+          and all(any(h.get("sprite") == sp for h in houses) for sp in ("house1", "house2", "house3", "house4")),
+          json.dumps([(b.get("id"), b.get("kind")) for b in bldgs], ensure_ascii=False))
+    check("건물 앞마당(door) 비어 있음", all(tiles[b["door"]["y"] * N + b["door"]["x"]] != "w" for b in bldgs))
+    for bl in bldgs:
+        EXTRA_BLOCKED.add((bl["x"], bl["y"]))
+    npcs_a = village_a.get("npcs") or []
+    check("초기 주민 NPC 8명 (집 8채 · 템플릿 8종 · 호감도 0 이웃)",
+          len(npcs_a) == 8 and len({n.get("templateId") for n in npcs_a}) == 8
+          and all(n.get("name") and n.get("species") and n.get("personality") and n.get("speechStyle") and n.get("favoriteGifts") for n in npcs_a)
+          and all(n.get("affinity") == 0 and (n.get("tier") or {}).get("label") == "이웃" for n in npcs_a),
+          json.dumps([n.get("name") for n in npcs_a], ensure_ascii=False))
 
     try:
         async with websockets.connect(f"{WS}?token={a['token']}&room={ROOM}", max_size=None) as w1, \
@@ -199,9 +225,42 @@ async def main():
             check("마을 방문(goto)", pl.get("village", {}).get("ownerId") == a["playerId"],
                   str(pl.get("village", {}).get("ownerId")))
             await asyncio.sleep(0.3)
-            await w1.send(json.dumps({"t": "move", "x": 10.5, "y": 12.5, "dir": "right", "moving": True}))
+            await w1.send(json.dumps({"t": "move", "x": 22.5, "y": 24.5, "dir": "right", "moving": True}))
             mv = await wait_for(w2, "move", lambda m: m.get("id") == a["playerId"])
-            check("이동 동기화(24×24 좌표)", abs(mv.get("x", 0) - 10.5) < 0.05, json.dumps(mv, ensure_ascii=False))
+            check("이동 동기화(48×48 좌표)", abs(mv.get("x", 0) - 22.5) < 0.05, json.dumps(mv, ensure_ascii=False))
+
+            # ---- 주민 NPC 대화 · 호감도 · 선물 · 마을회관 파티 (원격) ----
+            await w2.send(json.dumps({"t": "goto", "place": b["playerId"]}))
+            await wait_for(w2, "place")
+            await w1.send(json.dumps({"t": "goto", "place": a["playerId"]}))
+            await wait_for(w1, "place")
+            await asyncio.sleep(0.3)
+            npc0 = npcs_a[0]
+            await w1.send(json.dumps({"t": "move", "x": npc0["x"] + 0.5, "y": npc0["y"] + 0.5, "dir": "down", "moving": False}))
+            await asyncio.sleep(0.2)
+            await w1.send(json.dumps({"t": "npc_talk", "npcId": npc0["id"]}))
+            dlg = await wait_for(w1, "npc-dialogue")
+            check("NPC 대화 시작(인사 + 선택지 4 · 호감도 0)",
+                  dlg.get("phase") == "open" and len(dlg.get("choices") or []) == 4 and dlg.get("npc", {}).get("affinity") == 0,
+                  json.dumps(dlg.get("npc", {}).get("name"), ensure_ascii=False))
+            await w1.send(json.dumps({"t": "npc_choice", "npcId": npc0["id"], "choice": "warm"}))
+            dlg2 = await wait_for(w1, "npc-dialogue")
+            check("다정한 대답 → 호감도 상승(+8~15) + 2턴 질문", 8 <= dlg2.get("delta", 0) <= 15 and dlg2.get("question") and len(dlg2.get("choices") or []) == 4,
+                  json.dumps({"delta": dlg2.get("delta"), "aff": dlg2.get("npc", {}).get("affinity")}))
+            await w1.send(json.dumps({"t": "npc_choice", "npcId": npc0["id"], "choice": "warm"}))
+            dlg3 = await wait_for(w1, "npc-dialogue")
+            check("2턴 대화 마무리(closed) + 호감도 추가 상승", dlg3.get("closed") is True and dlg3.get("npc", {}).get("affinity", 0) > dlg2.get("npc", {}).get("affinity", 0),
+                  json.dumps({"aff": dlg3.get("npc", {}).get("affinity")}))
+            await w1.send(json.dumps({"t": "shop", "action": "gift", "arg": "carrot_cake"}))
+            buy = await wait_for(w1, "you", lambda m: (m.get("me", {}).get("gifts", {}) or {}).get("carrot_cake", 0) >= 1, timeout=10)
+            check("상점에서 NPC 선물 구매(당근 케이크)", buy["me"]["gifts"]["carrot_cake"] == 1)
+            await w1.send(json.dumps({"t": "npc_gift", "npcId": npc0["id"], "item": "carrot_cake"}))
+            gf = await wait_for(w1, "npc-gift")
+            check("NPC에게 선물 주기 → 호감도 상승", gf.get("delta", 0) >= 5, json.dumps({"delta": gf.get("delta"), "fav": gf.get("favorite")}))
+            await w2.send(json.dumps({"t": "party"}))
+            pty = await wait_for(w2, "townhall", lambda m: any(n.get("type") == "party" for n in (m.get("townhall", {}).get("news") or [])), timeout=10)
+            check("마을회관 파티 열기 → 소식 기록", any(n.get("type") == "party" for n in pty["townhall"]["news"]))
+            await asyncio.sleep(0.2)
 
             # ---- 데일리 미션 · 출석 · 온실 화단 (원격) ----
             await w1.send(json.dumps({"t": "missions"}))
@@ -227,7 +286,7 @@ async def main():
             ci2 = await wait_for(w1, "toast", lambda m: m.get("kind") == "bad", timeout=10)
             check("같은 날 두 번째 출석 거부", "이미" in ci2.get("text", ""), ci2.get("text", ""))
 
-            await w1.send(json.dumps({"t": "move", "x": 10.5, "y": 13.5, "dir": "down", "moving": False}))
+            await w1.send(json.dumps({"t": "move", "x": 22.5, "y": 25.5, "dir": "down", "moving": False}))
             await asyncio.sleep(0.2)
             await w1.send(json.dumps({"t": "plant", "plot": 0, "crop": "basil"}))
             gd = await wait_for(w1, "garden", lambda m: (m.get("garden", {}).get("plots") or [{}])[0].get("crop") == "basil", timeout=25)
@@ -237,20 +296,20 @@ async def main():
             check("화분에 물 주기(원격)", gt["garden"]["plots"][0]["waters"] == 1)
 
 
-            # ---- 걸어가서만 수확: 시작 위치(10.5, 13.5)에서 먼 노드는 원격 거부 ----
-            await w1.send(json.dumps({"t": "move", "x": 10.5, "y": 13.5, "dir": "down", "moving": False}))
+            # ---- 걸어가서만 수확: 시작 위치(22.5, 25.5)에서 먼 노드는 원격 거부 ----
+            await w1.send(json.dumps({"t": "move", "x": 22.5, "y": 25.5, "dir": "down", "moving": False}))
             await asyncio.sleep(0.2)
-            start = (10.5, 13.5)
+            start = (22.5, 25.5)
             reach_nodes = []
             for k in nodes:
                 i = int(k); nx, ny = i % N, i // N
                 if near(start, nx, ny):
                     continue
-                if reachable(tiles, 10, 13, nx, ny):
+                if reachable(tiles, 22, 25, nx, ny):
                     stand = None
                     for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
                         sx, sy = nx + dx, ny + dy
-                        if walkable(tiles, sx, sy) and reachable(tiles, 10, 13, sx, sy):
+                        if walkable(tiles, sx, sy) and reachable(tiles, 22, 25, sx, sy):
                             stand = (sx, sy); break
                     if stand:
                         reach_nodes.append((i, nx, ny, stand))
@@ -282,7 +341,7 @@ async def main():
                     stand = None
                     for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
                         sx, sy = tx + dx, ty + dy
-                        if walkable(tiles, sx, sy) and reachable(tiles, 10, 13, sx, sy):
+                        if walkable(tiles, sx, sy) and reachable(tiles, 22, 25, sx, sy):
                             stand = (sx, sy); break
                 if stand:
                     reach_trees.append((ty * N + tx, stand))
@@ -350,6 +409,8 @@ async def main():
 try:
     asyncio.run(main())
 except Exception as e:
+    import traceback
+    traceback.print_exc()
     failed += 1
     results.append(f"  FAIL 예외: {type(e).__name__}: {e}")
     print(f"=== {BASE} 원격 스모크 테스트 ===")
