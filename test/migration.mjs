@@ -87,7 +87,7 @@ const run = async () => {
     const pid = Object.keys(room.players)[0];
     const p = room.players[pid];
     const keep = { coins: p.coins, mats: { ...p.mats }, seed: p.seed, nick: p.nick, friendCode: p.friendCode };
-    for (const k of ['fishing', 'creatures', 'rep', 'decor', 'landmark', 'mural', 'beat', 'beatWeek', 'souvenirs', 'title', 'market', 'festival', 'pets']) delete p[k];
+    for (const k of ['fishing', 'creatures', 'rep', 'decor', 'landmark', 'mural', 'beat', 'beatWeek', 'souvenirs', 'title', 'market', 'festival', 'pets', 'cooking', 'post', 'flea']) delete p[k];
     p.map.v = 3;   // 집 밭 확장 이전 지도 버전
     // 예전 지도처럼 집 앞마당 밭('d')을 지우고 farm 도 되돌린다 (대표 밭 16칸만 남김)
     const houses = p.map.buildings.filter(b => b.kind === 'house');
@@ -129,10 +129,25 @@ const run = async () => {
       me.pets?.pets?.length === 3 && me.pets.owned.length === 0 && me.pets.equipped === null && me.marketDaily?.sellLimit > 0 && me.marketDaily.listUsed === 0
       && w.market?.items?.length === 50 && w.market.boosted.length >= 2
       && Array.isArray(w.village.stall?.listings) && w.village.stall.site.x === 27 && !!w.village.festival && w.village.festival.loopSec === 28);
+    check('③ 마이그레이션: Phase 11 추가 상태 기본값(cooking·post·flea·타임캡슐·주간 플리마켓)',
+      !!me.cooking && me.cooking.totalRecipes === 22 && me.cooking.cookedTotal === 0 && Object.keys(me.cooking.dishes || {}).length === 0 && Array.isArray(me.cooking.activeBuffs)
+      && !!me.post && me.post.unread === 0 && me.post.inboxCount === 0 && me.post.capsuleCount === 0
+      && !!w.village.flea && Array.isArray(w.village.flea.guestSlots) && w.village.flea.guestSlots.length === 3 && typeof w.village.flea.open === 'boolean'
+      && Array.isArray(w.village.postCapsules) && w.village.postCapsules.length === 0,
+      JSON.stringify({ cooking: me.cooking && { total: me.cooking.totalRecipes, buffs: me.cooking.activeBuffs }, post: me.post, flea: w.village.flea && { open: w.village.flea.open, gs: w.village.flea.guestSlots }, caps: w.village.postCapsules }));
     const mkExtra = cl.mark();
     cl.send({ t: 'market_sell', kind: 'crop', key: 'basil', qty: 1 });
     const msell = await cl.waitFor('you', 3000, m => (m.me.marketDaily?.sellUsed || 0) === 1, mkExtra).catch(() => null);
     check('④ 마이그레이션 직후 시세 판매(바질 1개) 동작 — marketDaily 1 · 코인 증가', !!msell && msell.me.coins > keep.coins && !!msell.me.pets && !!msell.me.pets.pets, JSON.stringify(msell?.me?.marketDaily));
+    /* 🍳 Phase 11: 마이그레이션 직후 요리·우체국 동작 */
+    const mkCook = cl.mark();
+    cl.send({ t: 'cook', id: 'lavender_tea' });
+    const mcook = await cl.waitFor('cooking', 3000, m => (m.cooking?.dishes?.lavender_tea || 0) === 1, mkCook).catch(() => null);
+    check('④ 마이그레이션 직후 요리(라벤더 꿀차) 동작 — 도감 등록 · 보관함 1', !!mcook && mcook.cooking.discoveredCount === 1, JSON.stringify(mcook?.cooking?.dishes));
+    const mkPost = cl.mark();
+    cl.send({ t: 'post' });
+    const mpost = await cl.waitFor('post', 3000, m => !!m.post, mkPost).catch(() => null);
+    check('④ 마이그레이션 직후 우체국 열기 동작 — 받은 편지 0 · 하루 한도 포함', !!mpost && Array.isArray(mpost.post.inbox) && mpost.post.daily?.lettersLimit > 0, JSON.stringify(mpost?.post?.daily));
 
     /* ④ 마이그레이션 직후 새 기능 동작 확인 */
     let mk = cl.mark();

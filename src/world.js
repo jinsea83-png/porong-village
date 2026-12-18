@@ -54,7 +54,22 @@ import {
 import {
   BEAT, BEAT_LANES, BEAT_GRADES, BEAT_SCORE, BEAT_PASS, ensureBeatState, freshBeatWeek, beatView, beatMeta, beatStart, beatHit, beatTick, beatFinalize, buildBeatChart
 } from './beat.js';
-import { giveNpcFishGift } from './npc.js';
+import { giveNpcFishGift, templateOf, giveNpcDishGift } from './npc.js';
+/* Phase 11 — 🍳 요리·찻집 · 🛍️ 주간 플리마켓 · ✉️ 마을 우체국·타임캡슐 (독립 모듈) */
+import {
+  COOK_CONFIG, COOK_RECIPES, COOK_BY_ID, COOK_CATEGORIES, COOK_CATEGORY_ORDER, COOK_TIERS, BUFF_TYPES, BUFF_ORDER, SPOT_KINDS, SPOT_RULES,
+  ensureCooking, cookingView, cookingMeta, cookDish, eatDish, findNearbySpot, harvestBuffTick, fishZoneMul, marketBuffMul,
+  dishNpcServeInfo, serveDishFriend, markTreatRead, activeBuffsView, buffPct
+} from './cooking.js';
+import {
+  FLEA, BARTER_ITEMS, BARTER_BY_ID, fleaMeta, fleaView, fleaStatus, fleaTick, fleaCheer, fleaManualStart,
+  barterList as fleaList, barterUnlist as fleaUnlist, barterExchange as fleaExchange,
+  barterView, fleaPublicView, fleaDailyView, ensureFlea, FLEA_NPC_LINES, FLEA_CHEER_LINES
+} from './flea.js';
+import {
+  POST, postMeta, postView, postSummary, postDailyView, sendLetter, readLetter, claimGift as postClaimGift, deleteLetter, capsuleList, capsulePublic,
+  buryCapsule, addCapsuleNote, openCapsule, capsuleReadyCount, capsuleLeftText, ensurePost
+} from './postoffice.js';
 import {
   MARKET, MARKET_KIND_KO, MARKET_ITEMS, MARKET_BY_ID, MARKET_KEYS, dailyTrend, marketPrice, marketView, marketMeta,
   freshMarketState, ensureMarket, marketDailyView, inventoryOf, marketSell, stallList, stallUnlist, stallBuy, stallView
@@ -253,6 +268,9 @@ function ensureFeatureState(p) {
   ensureMarket(p);
   ensureFestival(p);
   ensurePets(p);
+  ensureCooking(p);
+  ensureFlea(p);
+  ensurePost(p);
   if (!Array.isArray(p.souvenirs)) p.souvenirs = [];
   if (typeof p.title !== 'string') p.title = '';
   return p;
@@ -577,6 +595,8 @@ export function meView(p) {
     title: p.title || '',
     pets: petView(p),
     marketDaily: marketDailyView(p),
+    cooking: cookingView(p),
+    post: postSummary(p),
     harvestCooldownMs: CONFIG.harvestCooldownMs
   }; 
 }
@@ -651,6 +671,8 @@ export function villageView(r, ownerId) {
     mural: muralView(p),
     stall: stallView(p),
     festival: festivalStatus(p),
+    flea: fleaPublicView(p),
+    postCapsules: capsuleList(p),
     ownerTitle: p.title || ''
   };
 }
@@ -954,8 +976,9 @@ export function terraform(p, r, opKey, bx, by) {
   const changes = [];
   for (const [x, y] of tiles) {
     if (GH.some(([gx, gy]) => gx === x && gy === y)) continue;  // 온실 발자국은 덮어쓰지 않는다
-    // 랜드마크·벽화가 서는 광장 모서리 자리는 공사로 덮지 않는다
-    if ((x === LANDMARK_SITE.x && y === LANDMARK_SITE.y) || (x === MURAL_SITE.x && y === MURAL_SITE.y)) continue;
+    // 랜드마크·벽화·찻집·우체국이 서는 광장 모서리 자리는 공사로 덮지 않는다
+    if ((x === LANDMARK_SITE.x && y === LANDMARK_SITE.y) || (x === MURAL_SITE.x && y === MURAL_SITE.y)
+      || (x === 27 && y === 22) || (x === 16 && y === 22)) continue;   // 찻집·우체국 자리(Phase 11)
     const i = idxOf(x, y);
     const cur = p.map.tiles[i];
     let next = op.tile;
@@ -1340,22 +1363,27 @@ export function harvestCrop(p, r, plotIdx, pos) {
     rewardTextStr = rewardText(c.reward);
   }
   addCrop(p, c.key, cropCount);
+  /* Phase 11: 🍳 '풍년' 버프 게이지 — 차면 +1 보너스 수확 */
+  const hbCrop = harvestBuffTick(p);
+  if (hbCrop.bonus) addCrop(p, c.key, 1);
+  const totalCrop = cropCount + (hbCrop.bonus ? 1 : 0);
   bumpMission(p, 'harvest');
   bumpMission(p, 'gather');
   repRes = addRep(p, REP_POINTS.harvest_crop, 'harvest_crop');
   saveSoon();
   const pr = GH_PRESETS[c.preferred];
-  const bonusTxt = `${waterBonus ? ' · 물 2회 보너스 💧' : ''}${presetBonus ? ` · ${pr ? pr.emoji + ' ' + pr.name : '온실 환경'} 보너스 ✨` : ''}${coopBonus ? ' · 품앗이 물 보너스 🤝' : ''}`;
+  const bonusTxt = `${waterBonus ? ' · 물 2회 보너스 💧' : ''}${presetBonus ? ` · ${pr ? pr.emoji + ' ' + pr.name : '온실 환경'} 보너스 ✨` : ''}${coopBonus ? ' · 품앗이 물 보너스 🤝' : ''}${hbCrop.bonus ? ' · 🍲 풍년 버프 보너스 +1' : ''}`;
   return {
     ok: true,
     crop: c.key,
-    count: cropCount,
+    count: totalCrop,
     waterBonus: !!waterBonus,
     presetBonus,
+    buffBonus: !!hbCrop.bonus,
     events: [
       { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
       { toPlayer: p.id, msg: { t: 'garden', garden: gardenView(p) } },
-      { toPlayer: p.id, msg: { t: 'toast', text: `${c.emoji} ${c.name} ×${cropCount} 수확!${bonusTxt ? ' (' + bonusTxt.slice(3) + ')' : ''} ${rewardTextStr}`, kind: 'good' } },
+      { toPlayer: p.id, msg: { t: 'toast', text: `${c.emoji} ${c.name} ×${totalCrop} 수확!${bonusTxt ? ' (' + bonusTxt.slice(3) + ')' : ''} ${rewardTextStr}`, kind: 'good' } },
       { toPlace: p.id, msg: { t: 'fx', ownerId: p.id, kind: 'crop', plot: idx, crop: c.key, by: p.nick } },
       ...repEvents(p, repRes)
     ]
@@ -1589,6 +1617,10 @@ export function farmHarvest(p, r, idx, pos, weather, owner) {
   const coopBonus = f.helped ? 1 : 0;
   const count = (rainBonus ? 2 : 1) + coopBonus, coins = rainBonus ? 20 : 15, seed = 1;
   addCrop(p, c.key, count);
+  /* Phase 11: 🍳 '풍년' 버프 게이지 */
+  const hbFarm = harvestBuffTick(p);
+  if (hbFarm.bonus) addCrop(p, c.key, 1);
+  const totalFarmCount = count + (hbFarm.bonus ? 1 : 0);
   p.coins += coins;
   addMats(p, 'seed', seed);
   bumpMission(p, 'harvest');
@@ -1597,12 +1629,12 @@ export function farmHarvest(p, r, idx, pos, weather, owner) {
   farm[idx] = { crop: c.key, at: now, growMs: regrowMs, readyAt: now + regrowMs, planted: false, regrow: true };
   saveSoon();
   return {
-    ok: true, crop: c.key, count, coins, seed, rainBonus, coopBonus: !!coopBonus, byOwner: o.id !== p.id,
+    ok: true, crop: c.key, count: totalFarmCount, coins, seed, rainBonus, coopBonus: !!coopBonus, byOwner: o.id !== p.id, buffBonus: !!hbFarm.bonus,
     events: [
-      { toPlace: o.id, msg: { t: 'fx', ownerId: o.id, kind: 'farm', idx, x, y, crop: c.key, count, coins, seed, rainBonus, by: p.nick } },
+      { toPlace: o.id, msg: { t: 'fx', ownerId: o.id, kind: 'farm', idx, x, y, crop: c.key, count: totalFarmCount, coins, seed, rainBonus, by: p.nick } },
       { toPlace: o.id, msg: { t: 'farm', ownerId: o.id, farm } },
       { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
-      { toPlayer: p.id, msg: { t: 'toast', text: `${c.emoji} 밭 ${c.name} 수확! ${c.emoji}+${count} 🪙+${coins} 🌸+${seed}${rainBonus ? ' · 🌧️ 비 오는 날 물 보너스!' : ''}${coopBonus ? ' · 🤝 품앗이 물 보너스 +1!' : ''}${o.id !== p.id ? ` · 🤝 ${o.nick}님 마을 도와주기` : ''} · 다시 자라요`, kind: 'good' } },
+      { toPlayer: p.id, msg: { t: 'toast', text: `${c.emoji} 밭 ${c.name} 수확! ${c.emoji}+${totalFarmCount} 🪙+${coins} 🌸+${seed}${rainBonus ? ' · 🌧️ 비 오는 날 물 보너스!' : ''}${coopBonus ? ' · 🤝 품앗이 물 보너스 +1!' : ''}${hbFarm.bonus ? ' · 🍲 풍년 버프 보너스 +1!' : ''}${o.id !== p.id ? ` · 🤝 ${o.nick}님 마을 도와주기` : ''} · 다시 자라요`, kind: 'good' } },
       ...repEvents(p, repRes)
     ]
   };
@@ -2100,6 +2132,12 @@ export function rodAction(p, r, action) {
 export function fishCast(p, r, pos, env = {}) {
   const out = fishCastStart(p, pos, env);
   if (!out.ok) return out;
+  /* Phase 11: 🍳 '행운의 낚시' 버프 — 성공 구간 확대 */
+  const zMul = fishZoneMul(p);
+  if (zMul > 1) {
+    out.cast.zoneHalf = Math.min(0.34, Math.round(out.cast.zoneHalf * zMul * 1000) / 1000);
+    if (p.fishing && p.fishing.cast) p.fishing.cast.zoneHalf = out.cast.zoneHalf;
+  }
   saveSoon();
   return {
     ok: true, cast: out.cast,
@@ -2378,6 +2416,9 @@ export function beatFinishTick(owner, occupants, now = Date.now()) {
 export function marketSellMsg(p, r, kind, key, qty) {
   const out = marketSell(p, kind, key, qty);
   if (!out.ok) return out;
+  /* Phase 11: 🍳 '시세 호황' 버프 — 판매 코인 추가 */
+  const buffCoins = Math.round(out.coins * (marketBuffMul(p) - 1));
+  if (buffCoins > 0) { p.coins = (p.coins || 0) + buffCoins; out.coins += buffCoins; out.buffCoins = buffCoins; }
   saveSoon();
   const boostTxt = out.boosted ? ` (오늘의 시세 ×${out.mult})` : '';
   return {
@@ -2385,7 +2426,7 @@ export function marketSellMsg(p, r, kind, key, qty) {
     events: [
       { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
       { toPlayer: p.id, msg: { t: 'market', market: marketView(), daily: marketDailyView(p) } },
-      { toPlayer: p.id, msg: { t: 'toast', text: `🧺 ${out.item.emoji} ${out.item.name} ×${out.count} 시세 판매! 🪙+${out.coins}${boostTxt} (오늘 ${out.sellUsed}/${out.sellLimit})`, kind: 'good' } }
+      { toPlayer: p.id, msg: { t: 'toast', text: `🧺 ${out.item.emoji} ${out.item.name} ×${out.count} 시세 판매! 🪙+${out.coins}${boostTxt}${buffCoins ? ` · 🪙 시세 호황 +${buffCoins}` : ''} (오늘 ${out.sellUsed}/${out.sellLimit})`, kind: 'good' } }
     ]
   };
 }
@@ -2422,14 +2463,17 @@ export function stallUnlistMsg(p, r, id) {
 export function stallBuyMsg(owner, buyer, listingId, qty, ownerRoomCode) {
   const out = stallBuy(owner, buyer, listingId, qty);
   if (!out.ok) return out;
+  /* Phase 11: 🍳 '시세 호황' 버프 — 판매자(가판대 주인) 코인 추가 */
+  const buffCoins = Math.round(out.total * (marketBuffMul(owner) - 1));
+  if (buffCoins > 0) { owner.coins = (owner.coins || 0) + buffCoins; out.total += buffCoins; out.buffCoins = buffCoins; out.sellerCoins = owner.coins; }
   saveSoon();
   const boostTxt = out.boosted ? ` ×${out.mult}` : '';
   const events = [
     { toPlayer: buyer.id, msg: { t: 'you', me: meView(buyer) } },
     { toPlayer: buyer.id, msg: { t: 'market', market: marketView(), daily: marketDailyView(buyer) } },
-    { toPlayer: buyer.id, msg: { t: 'toast', text: `🧺 ${owner.nick}님 가판대에서 ${out.item.emoji} ${out.item.name} ×${out.count} 구매! 🪙-${out.total}${boostTxt}`, kind: 'good' } },
+    { toPlayer: buyer.id, msg: { t: 'toast', text: `🧺 ${owner.nick}님 가판대에서 ${out.item.emoji} ${out.item.name} ×${out.count} 구매! 🪙-${out.total - buffCoins}${boostTxt}`, kind: 'good' } },
     { toPlayer: owner.id, room: ownerRoomCode, msg: { t: 'you', me: meView(owner) } },
-    { toPlayer: owner.id, room: ownerRoomCode, msg: { t: 'toast', text: `🧺 가판대 판매! ${out.buyerNick} 님이 ${out.item.emoji} ${out.item.name} ×${out.count}을(를) 샀어요 · 🪙+${out.total}`, kind: 'good' } }
+    { toPlayer: owner.id, room: ownerRoomCode, msg: { t: 'toast', text: `🧺 가판대 판매! ${out.buyerNick} 님이 ${out.item.emoji} ${out.item.name} ×${out.count}을(를) 샀어요 · 🪙+${out.total}${buffCoins ? ` (시세 호황 +${buffCoins})` : ''}`, kind: 'good' } }
   ];
   return { ok: true, ...out, events };
 }
@@ -2481,3 +2525,319 @@ export function petEquipMsg(p, r, petId) {
   };
 }
 
+
+/* =========================================================
+   Phase 11 — 🍳 포롱 마을 요리·찻집 / 🛍️ 포롱 주간 플리마켓 / ✉️ 마을 우체국·타임캡슐
+   (독립 모듈 cooking.js · flea.js · postoffice.js 를 기존 규칙·이벤트에 연결하는 최소 래퍼)
+   ========================================================= */
+export const TEAHOUSE_SITE = { x: 27, y: 22 };
+export const POST_SITE = { x: 16, y: 22 };
+export {
+  COOK_CONFIG, COOK_RECIPES, COOK_BY_ID, COOK_CATEGORIES, COOK_CATEGORY_ORDER, COOK_TIERS, BUFF_TYPES, BUFF_ORDER, SPOT_KINDS, SPOT_RULES,
+  cookingMeta, cookingView, FLEA, BARTER_ITEMS, fleaMeta, fleaStatus, fleaPublicView, fleaView, fleaTick, fleaCheer, fleaDailyView,
+  POST, postMeta, postView, postSummary, postDailyView, capsuleList, capsuleReadyCount, capsuleLeftText
+};
+
+function v3FindPlayer(id) {
+  const pid = String(id || '');
+  if (!pid) return null;
+  for (const r of Object.values(STATE.rooms || {})) {
+    for (const p of Object.values(r.players || {})) {
+      if (p.id === pid) return { player: p, roomCode: r.code, room: r };
+    }
+  }
+  return null;
+}
+export { v3FindPlayer };
+
+/* ---------- 🍳 요리 · 찻집 ---------- */
+export function cookDishMsg(p, r, id, now = Date.now()) {
+  const out = cookDish(p, id, now);
+  if (!out.ok) return out;
+  const repRes = addRep(p, out.first ? 3 : 1, out.first ? 'cook_new' : 'cook');
+  saveSoon();
+  const rc = out.recipe, bt = BUFF_TYPES[rc.buff.type];
+  const secTxt = Math.max(1, Math.round(rc.buff.ms / 60));
+  return {
+    ok: true, ...out,
+    events: [
+      { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
+      { toPlayer: p.id, msg: { t: 'cooking', cooking: cookingView(p, now) } },
+      { toPlayer: p.id, msg: { t: 'toast', text: `🍳 ${rc.emoji} ${rc.name} 완성!${out.first ? ' 🆕 도감 등록!' : ''} (보관 ${out.count}개 · ${bt.emoji} ${bt.name} +${rc.buff.pct}% ${secTxt}분)`, kind: 'good' } },
+      ...repEvents(p, repRes)
+    ]
+  };
+}
+
+/** 🍳 먹기 — 꾸미기 소품 곁이면 소품 버프, 찻집 부지 근처면 '찻집 자리' 버프 */
+export function eatDishMsg(p, r, id, pos, decor, now = Date.now()) {
+  let spot = findNearbySpot(decor || [], pos);
+  const px = pos && Number.isFinite(Number(pos.x)) ? Number(pos.x) : null;
+  const py = pos && Number.isFinite(Number(pos.y)) ? Number(pos.y) : null;
+  if (px !== null && py !== null) {
+    const d = Math.hypot((TEAHOUSE_SITE.x + 0.5) - px, (TEAHOUSE_SITE.y + 0.5) - py);
+    const th = { ...SPOT_KINDS.table, site: 'teahouse' };
+    if (d <= COOK_CONFIG.spotRangeTiles && (!spot || (th.pctAdd || 0) >= (spot.pctAdd || 0))) spot = th;
+  }
+  const out = eatDish(p, id, spot, now);
+  if (!out.ok) return out;
+  saveSoon();
+  const b = out.buff, bt = BUFF_TYPES[b.type];
+  const secTxt = Math.max(1, Math.round((b.totalMs || 0) / 60000));
+  const parts = [`${bt.emoji} ${bt.name} +${b.pct}% ${secTxt}분`];
+  if (b.type2) parts.push(`${BUFF_TYPES[b.type2].emoji} ${BUFF_TYPES[b.type2].name} +${b.pct2}%`);
+  const spotTxt = out.spot ? ` · ${out.spot.tag} (효과 +${out.spot.pctAdd}% · 지속 ×${out.spot.durMul})` : '';
+  return {
+    ok: true, ...out,
+    events: [
+      { toPlayer: p.id, msg: { t: 'cooking', cooking: cookingView(p, now) } },
+      { toPlayer: p.id, msg: { t: 'toast', text: `😋 ${out.recipe.emoji} ${out.recipe.name} 냠냠! ${parts.join(' · ')}${spotTxt}`, kind: 'good' } },
+      { toPlace: p.id, msg: { t: 'v3-fx', kind: 'taste', byId: p.id, emoji: out.recipe.emoji, x: px, y: py } }
+    ]
+  };
+}
+
+/** 🍳 주민 NPC에게 요리 대접 */
+export function serveNpcDishMsg(p, r, npcId, id, pos, now = Date.now()) {
+  const recipe = COOK_BY_ID[String(id || '')];
+  if (!recipe) return { ok: false, code: 'no-dish', error: '알 수 없는 요리예요.' };
+  const npc = (p.npcs || []).find(n => n.id === String(npcId || ''));
+  if (!npc) return { ok: false, code: 'no-npc', error: '그 주민은 지금 마을에 없어요.' };
+  const tpl = templateOf(npc);
+  const info = dishNpcServeInfo(tpl.id, recipe.id);
+  if (!info) return { ok: false, code: 'no-dish', error: '알 수 없는 요리예요.' };
+  const out = giveNpcDishGift(p, r, npcId, { id: recipe.id, name: recipe.name, emoji: recipe.emoji, delta: info.delta, favorite: info.favorite, line: info.line }, pos, meView, CONFIG, now);
+  if (!out.ok) return out;
+  const repRes = addRep(p, 3, 'serve_npc');
+  saveSoon();
+  out.events.push({ toPlayer: p.id, msg: { t: 'cooking', cooking: cookingView(p, now) } });
+  out.events.push(...repEvents(p, repRes));
+  return out;
+}
+
+/** 🍳 같은 마을 친구에게 요리 대접 */
+export function serveFriendDishMsg(p, target, id, owner, ownerRoomCode, targetRoomCode, now = Date.now()) {
+  const out = serveDishFriend(p, target, id, now);
+  if (!out.ok) return out;
+  addRep(p, COOK_CONFIG.serveFriendRep, 'serve_friend');
+  addRep(target, COOK_CONFIG.serveFriendRep, 'serve_friend');
+  saveSoon();
+  const rc = out.recipe;
+  const ownerPlace = owner ? owner.id : p.id;
+  const tRoom = targetRoomCode ? { room: targetRoomCode } : {};
+  const events = [
+    { toPlayer: p.id, msg: { t: 'cooking', cooking: cookingView(p, now) } },
+    { toPlayer: p.id, msg: { t: 'toast', text: `🍵 ${out.targetNick} 님에게 ${rc.emoji} ${rc.name} 대접! (오늘 ${out.used}/${out.limit})`, kind: 'good' } },
+    { toPlayer: target.id, ...tRoom, msg: { t: 'treat-in', fromId: p.id, fromNick: p.nick, recipeId: rc.id, name: rc.name, emoji: rc.emoji, treat: out.treat } },
+    { toPlayer: target.id, ...tRoom, msg: { t: 'cooking', cooking: cookingView(target, now) } },
+    { toPlayer: target.id, ...tRoom, msg: { t: 'toast', text: `🍽️ ${p.nick} 님이 ${rc.emoji} ${rc.name}을(를) 대접했어요! 보관함에서 먹어 보세요 😋`, kind: 'good' } },
+    { toPlayer: target.id, ...tRoom, msg: { t: 'you', me: meView(target) } },
+    { toPlace: ownerPlace, room: ownerRoomCode, msg: { t: 'v3-fx', kind: 'serve', byId: p.id, toId: target.id, emoji: rc.emoji } }
+  ];
+  return { ok: true, ...out, events };
+}
+
+export function treatReadMsg(p, now = Date.now()) {
+  const n = markTreatRead(p, now);
+  if (!n) return { ok: true, n: 0, events: [] };
+  return { ok: true, n, events: [{ toPlayer: p.id, msg: { t: 'cooking', cooking: cookingView(p, now) } }] };
+}
+
+/* ---------- 🛍️ 주간 플리마켓 ---------- */
+export function fleaListMsg(p, r, kind, key, qty, wantKind, wantKey, wantQty, now = Date.now()) {
+  const out = fleaList(p, kind, key, qty, wantKind, wantKey, wantQty, now);
+  if (!out.ok) return out;
+  saveSoon();
+  const l = out.listing;
+  return {
+    ok: true, ...out,
+    events: [
+      { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
+      { toPlayer: p.id, msg: { t: 'toast', text: `🧺 물물교환 등록! ${l.emoji} ${l.name} ×${l.qty} ↔ ${l.want.emoji} ${l.want.name} ×${l.want.qty} (오늘 ${out.listUsed}/${out.listLimit})`, kind: 'good' } }
+    ]
+  };
+}
+
+export function fleaUnlistMsg(p, r, id) {
+  const out = fleaUnlist(p, id);
+  if (!out.ok) return out;
+  saveSoon();
+  return {
+    ok: true, ...out,
+    events: [
+      { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
+      { toPlayer: p.id, msg: { t: 'toast', text: `🧺 물물교환에서 ${out.item ? out.item.emoji + ' ' + out.item.name : '물건'}을(를) 내렸어요.`, kind: '' } }
+    ]
+  };
+}
+
+export function fleaExchangeMsg(seller, buyer, id, owner, sellerRoomCode, buyerRoomCode, ownerRoomCode, now = Date.now()) {
+  const out = fleaExchange(seller, buyer, id, now);
+  if (!out.ok) return out;
+  const repB = addRep(buyer, FLEA.offerRep, 'flea_exchange');
+  const repS = addRep(seller, FLEA.offerRep, 'flea_exchange');
+  saveSoon();
+  const ownerPlace = owner ? owner.id : seller.id;
+  const sRoom = sellerRoomCode ? { room: sellerRoomCode } : {};
+  const events = [
+    { toPlayer: buyer.id, msg: { t: 'you', me: meView(buyer) } },
+    { toPlayer: buyer.id, msg: { t: 'toast', text: `🧺 물물교환 성사! ${out.gave.emoji} ${out.gave.name} ×${out.gave.qty} ↔ ${out.got.emoji} ${out.got.name} ×${out.got.qty} (${out.ownerNick}님과)`, kind: 'good' } },
+    { toPlayer: seller.id, ...sRoom, msg: { t: 'you', me: meView(seller) } },
+    { toPlayer: seller.id, ...sRoom, msg: { t: 'toast', text: `🧺 물물교환 성사! ${out.buyerNick} 님이 ${out.gave.emoji} ${out.gave.name} ×${out.gave.qty}을(를) 주고 ${out.got.emoji} ${out.got.name} ×${out.got.qty}을(를) 가져갔어요!`, kind: 'good' } },
+    { toPlace: ownerPlace, room: ownerRoomCode, msg: { t: 'flea-fx', kind: 'barter', byNick: buyer.nick, emoji: out.got.emoji, x: FLEA.ownerSlot.x, y: FLEA.ownerSlot.y } },
+    ...repEvents(buyer, repB),
+    ...repEvents(seller, repS).map(ev => (seller.id !== buyer.id && sellerRoomCode ? { ...ev, room: sellerRoomCode } : ev))
+  ];
+  return { ok: true, ...out, events };
+}
+
+/** 🛍️ 플리마켓 가판대(주인 또는 같은 마을 방문객)에서 코인으로 사기 — Phase 9 stallBuy 규칙 재사용 + 시세 호황 버프 */
+export function fleaBuyMsg(seller, buyer, owner, id, qty, sellerRoomCode, buyerRoomCode, ownerRoomCode, now = Date.now()) {
+  const out = stallBuy(seller, buyer, id, qty);
+  if (!out.ok) return out;
+  const paid = out.total;
+  const buffCoins = Math.round(paid * (marketBuffMul(seller, now) - 1));
+  if (buffCoins > 0) { seller.coins = (seller.coins || 0) + buffCoins; out.total = paid + buffCoins; out.buffCoins = buffCoins; out.sellerCoins = seller.coins; }
+  const repS = addRep(seller, FLEA.offerRep, 'flea_sale');
+  saveSoon();
+  const ownerPlace = owner ? owner.id : seller.id;
+  const sRoom = sellerRoomCode ? { room: sellerRoomCode } : {};
+  const events = [
+    { toPlayer: buyer.id, msg: { t: 'you', me: meView(buyer) } },
+    { toPlayer: buyer.id, msg: { t: 'market', market: marketView(), daily: marketDailyView(buyer) } },
+    { toPlayer: buyer.id, msg: { t: 'toast', text: `🧺 ${seller.nick}님 가판대에서 ${out.item.emoji} ${out.item.name} ×${out.count} 구매! 🪙-${paid}`, kind: 'good' } },
+    { toPlayer: seller.id, ...sRoom, msg: { t: 'you', me: meView(seller) } },
+    { toPlayer: seller.id, ...sRoom, msg: { t: 'toast', text: `🧺 가판대 판매! ${out.buyerNick} 님이 ${out.item.emoji} ${out.item.name} ×${out.count}을(를) 샀어요 · 🪙+${out.total}${buffCoins ? ` (시세 호황 +${buffCoins})` : ''}`, kind: 'good' } },
+    { toPlace: ownerPlace, room: ownerRoomCode, msg: { t: 'flea-fx', kind: 'sold', byNick: buyer.nick, emoji: out.item.emoji, x: FLEA.ownerSlot.x, y: FLEA.ownerSlot.y } },
+    ...repEvents(seller, repS).map(ev => (seller.id !== buyer.id && sellerRoomCode ? { ...ev, room: sellerRoomCode } : ev))
+  ];
+  return { ok: true, ...out, events };
+}
+
+export function fleaManualStartMsg(owner, actor, now = Date.now()) {
+  const out = fleaManualStart(owner, actor, now);
+  if (!out.ok) return out;
+  addNews(owner, 'flea', '🎪', `${actor.nick} 님이 주간 플리마켓을 열었어요! ${Math.round(FLEA.manualMs / 60000)}분 동안 광장 가판대에서 물물교환·이웃 장터를 즐겨요.`);
+  const repRes = addRep(actor, 3, 'flea_host');
+  saveSoon();
+  return { ok: true, ...out, events: [{ toPlayer: actor.id, msg: { t: 'you', me: meView(actor) } }, ...repEvents(actor, repRes)] };
+}
+
+/* ---------- ✉️ 마을 우체국 · 타임캡슐 ---------- */
+export function postSendMsg(sender, r, recipient, recipientRoomCode, payload, now = Date.now()) {
+  const out = sendLetter(sender, recipient, payload, now);
+  if (!out.ok) return out;
+  saveSoon();
+  const rRoom = recipientRoomCode ? { room: recipientRoomCode } : {};
+  const events = [
+    { toPlayer: sender.id, msg: { t: 'post', post: postView(sender, now), refresh: true } },
+    { toPlayer: sender.id, msg: { t: 'you', me: meView(sender) } },
+    { toPlayer: sender.id, msg: { t: 'toast', text: `📮 ${recipient.nick} 님에게 편지를 보냈어요!${out.hasGift ? ` (${out.entry.gift.emoji} ${out.entry.gift.name} ×${out.entry.gift.qty} 동봉)` : ''}`, kind: 'good' } }
+  ];
+  if (recipient && recipient.id !== sender.id) {
+    events.push({ toPlayer: recipient.id, ...rRoom, msg: { t: 'post-in', entry: out.entry, summary: postSummary(recipient, now), fromNick: sender.nick, hasGift: out.hasGift } });
+    events.push({ toPlayer: recipient.id, ...rRoom, msg: { t: 'you', me: meView(recipient) } });
+    events.push({ toPlayer: recipient.id, ...rRoom, msg: { t: 'toast', text: `💌 ${sender.nick} 님이 편지를 보냈어요!${out.hasGift ? ` ${out.entry.gift.emoji} ${out.entry.gift.name} 선물이 들어 있어요.` : ''}`, kind: 'good' } });
+  }
+  return { ok: true, ...out, events };
+}
+
+export function postReadMsg(p, id, now = Date.now()) {
+  const out = readLetter(p, id, now, (pid) => { const f = v3FindPlayer(pid); return f ? f.player : null; });
+  if (!out.ok) return out;
+  saveSoon();
+  const events = [{ toPlayer: p.id, msg: { t: 'post', post: postView(p, now), refresh: true } }];
+  const f = v3FindPlayer(out.entry.fromId);
+  if (f && f.player.id !== p.id) events.push({ toPlayer: f.player.id, room: f.roomCode, msg: { t: 'post-sent-read', id: out.entry.id, byNick: p.nick } });
+  return { ok: true, ...out, events };
+}
+
+export function postClaimMsg(p, id, now = Date.now()) {
+  const out = postClaimGift(p, id, now);
+  if (!out.ok) return out;
+  const repRes = addRep(p, POST.repGiftClaim, 'post_gift');
+  saveSoon();
+  return {
+    ok: true, ...out,
+    events: [
+      { toPlayer: p.id, msg: { t: 'post', post: postView(p, now), refresh: true } },
+      { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
+      { toPlayer: p.id, msg: { t: 'toast', text: `🎁 편지에 담긴 ${out.gift.emoji} ${out.gift.name} ×${out.gift.qty}을(를) 받았어요!`, kind: 'good' } },
+      ...repEvents(p, repRes)
+    ]
+  };
+}
+
+export function postDeleteMsg(p, id) {
+  const out = deleteLetter(p, id);
+  if (!out.ok) return out;
+  saveSoon();
+  return {
+    ok: true, ...out,
+    events: [
+      { toPlayer: p.id, msg: { t: 'post', post: postView(p) } },
+      { toPlayer: p.id, msg: { t: 'toast', text: '🗑 편지를 정리했어요.', kind: '' } }
+    ]
+  };
+}
+
+export function capsuleBuryMsg(owner, actor, payload, ownerRoomCode, now = Date.now()) {
+  const out = buryCapsule(owner, actor, payload, now);
+  if (!out.ok) return out;
+  const repRes = addRep(actor, POST.repBury, 'capsule_bury');
+  addNews(owner, 'post', '⏳', `${actor.nick} 님이 타임캡슐 '${out.capsule.title}'을(를) 묻었어요! ${capsuleLeftText(out.capsule.remainingMs)} 뒤에 함께 열어 봐요.`);
+  saveSoon();
+  return {
+    ok: true, ...out,
+    events: [
+      { toPlace: owner.id, room: ownerRoomCode, msg: { t: 'toast', text: `⏳ 타임캡슐 '${out.capsule.title}'을(를) 묻었어요! ${capsuleLeftText(out.capsule.remainingMs)} 뒤에 열려요. 함께 있는 친구는 한 줄 쪽지를 더할 수 있어요!`, kind: 'good' } },
+      { toPlayer: actor.id, msg: { t: 'you', me: meView(actor) } },
+      ...repEvents(actor, repRes)
+    ]
+  };
+}
+
+export function capsuleNoteMsg(owner, actor, id, text, ownerRoomCode, now = Date.now()) {
+  const out = addCapsuleNote(owner, actor, id, text, now);
+  if (!out.ok) return out;
+  saveSoon();
+  return {
+    ok: true, ...out,
+    events: [
+      { toPlace: owner.id, room: ownerRoomCode, msg: { t: 'toast', text: `✍️ ${actor.nick} 님이 타임캡슐 '${out.capsule.title}'에 한 줄을 더했어요!`, kind: 'good' } },
+      { toPlayer: actor.id, msg: { t: 'you', me: meView(actor) } }
+    ]
+  };
+}
+
+export function capsuleOpenMsg(owner, actor, id, ownerRoomCode, now = Date.now()) {
+  const out = openCapsule(owner, actor, id, (pid) => { const f = v3FindPlayer(pid); return f ? f.player : null; }, now);
+  if (!out.ok) return out;
+  if (out.already) return { ok: true, ...out, events: [] };
+  const events = [];
+  for (const pt of out.participants) {
+    const f = v3FindPlayer(pt.id);
+    if (!f) continue;
+    const repRes = addRep(f.player, POST.repOpen, 'capsule_open');
+    const isActor = f.player.id === actor.id;
+    if (!isActor) {
+      events.push({ toPlayer: f.player.id, room: f.roomCode, msg: { t: 'post-in', entry: { id: 'cp_' + out.capsule.id, kind: 'capsule', fromNick: actor.nick, text: out.line, capsuleId: out.capsule.id }, summary: postSummary(f.player, now), fromNick: actor.nick, silent: true, capsule: true } });
+      events.push({ toPlayer: f.player.id, room: f.roomCode, msg: { t: 'you', me: meView(f.player) } });
+      events.push({ toPlayer: f.player.id, room: f.roomCode, msg: { t: 'toast', text: `⏳ 타임캡슐 '${out.capsule.title}'이(가) 열렸어요! 우편함에서 함께 확인해 보세요 💌`, kind: 'good' } });
+    }
+    const reps = repEvents(f.player, repRes);
+    events.push(...reps.map(ev => (isActor ? ev : { ...ev, room: f.roomCode })));
+  }
+  ensureCoopState(owner);
+  owner.coop.guestbook.push({
+    id: 'gb_' + crypto.randomUUID().slice(0, 8), at: now, date: kstDate(), nick: actor.nick, playerId: actor.id, stamp: '⏳',
+    msg: `⏳ 타임캡슐 '${out.capsule.title}' 열림! (${out.participants.map(x => x.nick).join(' · ')})`
+  });
+  if (owner.coop.guestbook.length > 60) owner.coop.guestbook.splice(0, owner.coop.guestbook.length - 60);
+  addNews(owner, 'post', '⏳', `타임캡슐 '${out.capsule.title}'이(가) 열렸어요! ${actor.nick} 님이 봉인을 풀었어요. "${out.capsule.text}"`);
+  saveSoon();
+  events.push({ toPlace: owner.id, room: ownerRoomCode, msg: { t: 'coop-guestbook', villageKey: null, guestbook: guestbookView(owner) } });
+  events.push({ toPlace: owner.id, room: ownerRoomCode, msg: { t: 'toast', text: `⏳ 타임캡슐 '${out.capsule.title}'이(가) 열렸어요! "${out.capsule.text}"`, kind: 'good' } });
+  events.push({ toPlayer: actor.id, msg: { t: 'you', me: meView(actor) } });
+  return { ok: true, ...out, events };
+}

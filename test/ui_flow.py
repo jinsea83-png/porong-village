@@ -520,7 +520,7 @@ def main():
         # 마을회관 → 시세·가판대 → 시세 팔기 → 가판대 진열
         p9.evaluate("window.__porong.openTownHall()"); p9.wait_for_timeout(400)
         th9 = p9.evaluate("({card: document.getElementById('thFest').innerText, mbtn: document.getElementById('thMarketBtn').innerText})")
-        ok("Phase9: 마을회관에 🎆 주말 축제 카드와 [🧺 시세·가판대] 버튼", "주말 축제" in th9["card"] and "28초" in th9["card"] and "시세" in th9["mbtn"], json.dumps(th9, ensure_ascii=False))
+        ok("Phase9: 마을회관에 🎆 주말 축제 카드와 [🧺 시세·가판대] 버튼", "주말 축제" in th9["card"] and ("28초" in th9["card"] or "주말 저녁" in th9["card"]) and "시세" in th9["mbtn"], json.dumps(th9, ensure_ascii=False))   # 비축제 시간대에는 '준비 중 · 주말 저녁에 자동으로 열려요' 문구(28초 루프 문구는 축제 중 표시)
         p9.click("#thMarketBtn"); p9.wait_for_timeout(500)
         m9 = p9.evaluate("({open: document.getElementById('mMarket').classList.contains('open'), cards: document.querySelectorAll('#marketTrend .mt-card').length, tab: window.__porong.marketTab})")
         ok("Phase9: [🧺 시세·가판대] → 오늘의 시세 모달(오른 품목 카드 2~3개)", m9["open"] and 2 <= m9["cards"] <= 3 and m9["tab"] == "prices", json.dumps(m9))
