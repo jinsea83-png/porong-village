@@ -243,6 +243,7 @@
         <button type="button" class="btn tiny" id="btnCoopPhoto">📸 기념사진</button>
         <button type="button" class="btn tiny" id="btnCoopTreasure">💎 보물찾기</button>
       </div>
+      <div class="coop-treasure-cool hidden" id="coopTreasureCool" aria-live="polite"></div>
     </div>
     <div class="divider"></div>
     <div id="peopleList" class="fam-list"></div>
@@ -550,6 +551,7 @@
     </div>
     <div class="mfoot">
       <span class="muted left" id="giftFoot">받는 친구 화면에 실시간 토스트 + 효과음으로 도착을 알려요!</span>
+      <span class="gift-limit" id="giftLimitInfo">🎁 오늘 선물 0/10 · 이 친구에게 0/5</span>
       <button class="btn ghost" data-close>닫기</button>
     </div>
   </div>
@@ -626,7 +628,7 @@
 <!-- ================= 모달: 설정 ================= -->
 <div class="modal" id="mSettings">
   <div class="modal-card wide">
-    <div class="mhead"><b><img class="ui-ic h" src="/assets/ui_settings.png" alt=""> 설정</b><span class="sub">프로필 · 친구 코드 · 화면 테마 · UI 색감 · 날씨 · 음악 · 언어</span></div>
+    <div class="mhead"><b><img class="ui-ic h" src="/assets/ui_settings.png" alt=""> 설정</b><span class="sub">프로필 · 친구 코드 · 화면 테마 · 화풍 · UI 색감 · 날씨 · 음악 · 언어</span></div>
     <button class="x" data-close>✕</button>
     <div class="mbody">
       <div class="friend-code-box">
@@ -705,6 +707,19 @@
         <button class="ui-theme-card" data-ui-theme="dark" type="button">
           <span class="swatches"><i style="background:#4d3826"></i><i style="background:#5d422a"></i><i style="background:#2e2519"></i><i style="background:#ffe9c2"></i></span>
           <b>아늑한 밤나무</b><small>다크 톤 · 밤나무 프레임</small>
+        </button>
+      </div>
+
+      <div class="divider"></div>
+      <div class="sec-title">🖼️ 화풍 (비주얼 스타일)</div>
+      <div class="art-style-grid" id="artStyleGrid">
+        <button class="art-style-card on" data-art-style="diorama" type="button">
+          <span class="swatches"><i style="background:#f0d9a8"></i><i style="background:#a2ae4e"></i><i style="background:#5aa8b4"></i><i style="background:#fff3dc"></i></span>
+          <b>3D 디오라마</b><small>기본 · 부드러운 3D 미니어처 클레이 입체감</small>
+        </button>
+        <button class="art-style-card" data-art-style="cartoon" type="button">
+          <span class="swatches"><i style="background:#1d160f"></i><i style="background:#8fd24f"></i><i style="background:#56b6e3"></i><i style="background:#fff6e0"></i></span>
+          <b>모던 카툰 벡터</b><small>선명한 검은 윤곽선 · 깔끔한 셀 채색 아이소메트릭</small>
         </button>
       </div>
 

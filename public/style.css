@@ -3095,6 +3095,14 @@ body[data-ui-theme="dark"] .mail-row.letter-mail { background: linear-gradient(#
 .amt-chip.on { border-color: #a36a1f; background: linear-gradient(#ffe9a8, #ffcf6e); box-shadow: 0 2px 0 #a36a1f; }
 .gift-picked { flex: 1; min-width: 90px; font-size: 11.5px; font-weight: 800; color: #4a2f17; text-align: right; }
 
+/* 🎁 선물 일일 한도 안내 · 💎 보물찾기 쿨다운 안내 */
+.gift-limit { font-size: 10.5px; font-weight: 800; color: #6a4a2e; background: #fff3d9; border: 1.5px solid #d9b98a; border-radius: 999px; padding: 3px 9px; white-space: nowrap; }
+.gift-limit.full { color: #8a2f1d; background: #ffe1d6; border-color: #c0573c; }
+.coop-treasure-cool { margin-top: 4px; font-size: 10px; font-weight: 800; color: #7a5430; background: #fff3d9; border: 1.5px dashed #d9b98a; border-radius: 9px; padding: 2px 7px; line-height: 1.3; }
+.coop-treasure-cool.hidden { display: none; }
+body[data-art-style="cartoon"] .gift-limit,
+body[data-art-style="cartoon"] .coop-treasure-cool { border-color: #1d160f; box-shadow: 0 2px 0 rgba(29, 22, 15, .45); }
+
 /* 🌿 품앗이 물주기 모달 */
 #mCoopWater .modal-card { width: min(500px, calc(var(--sw) * 0.88)); }
 .coop-water-list { display: flex; flex-direction: column; gap: 6px; }
@@ -3178,4 +3186,155 @@ body[data-ui-theme="dark"] .mail-row.letter-mail { background: linear-gradient(#
   .coop-bar .cb-title { max-width: 150px; }
   .photo-frame img { max-height: calc(var(--sh) * 0.5); }
   .tut-reward { font-size: 11px; padding: 2px 6px; }
+}
+
+/* =====================================================================
+   🖼️ 화풍: 모던 카툰 벡터 (body[data-art-style="cartoon"])
+   참고 이미지의 선명한 짙은 윤곽선 · 깔끔한 셀 채색 · 밝은 하늘빛 배경을
+   UI 크롬에도 일관되게 적용한다. 기본(3D 디오라마)에는 전혀 영향 없음.
+   ===================================================================== */
+.art-style-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.art-style-card {
+  text-align: left;
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  padding: 8px 10px;
+  display: flex; flex-direction: column; gap: 4px;
+  min-height: 64px;
+  color: var(--ink);
+}
+.art-style-card .swatches { display: flex; gap: 4px; }
+.art-style-card .swatches i { width: 22px; height: 12px; border-radius: 3px; border: 1.5px solid var(--line); }
+.art-style-card b { font-size: 13px; font-weight: 900; }
+.art-style-card small { font-size: 10px; color: var(--ink2); font-weight: 700; line-height: 1.3; }
+.art-style-card.on { box-shadow: 0 0 0 3px var(--gold2) inset; }
+
+/* UI 색감 테마(밝은 톤) 위에 덧씌우는 카툰 벡터 크림·하늘빛 팔레트 — 다크(Arctic night) 테마는 그대로 둔다 */
+body[data-art-style="cartoon"]:not([data-ui-theme="dark"]) {
+  --line: #1d160f;
+  --line2: #1d160f;
+  --line-soft: #5a4632;
+  --ink: #221810;
+  --ink2: #5b4632;
+  --panel: #fff8e6;
+  --panel2: #ffefc9;
+  --panel3: #fffbea;
+  --glass: #fff8e4;
+  --ui-frame1: #fff6dc;
+  --ui-frame2: #ffe9b8;
+  --ui-frame3: #ffd890;
+  --ui-frame-edge: #1d160f;
+  --ui-frame-shadow: 0 7px 0 #1d160f, 0 20px 36px rgba(29, 22, 15, .28);
+  --ui-stripe: rgba(29, 22, 15, .03);
+  --ui-head1: #fffae8;
+  --ui-head2: #ffeab8;
+  --ui-head-edge: #1d160f;
+  --ui-head-ink: #221810;
+  --ui-head-sub: #6a5236;
+  --ui-head-shadow: 0 3px 0 #1d160f;
+  --ui-x1: #fffdf2; --ui-x2: #fff1cc; --ui-x3: #ffdf9c; --ui-x-ink: #221810;
+  --ui-x-shadow: 0 3px 0 #1d160f;
+  --ui-card1: #fffdf5; --ui-card2: #fff4d9;
+  --ui-stitch: #d8b97e;
+  --ui-card-inset: #fff6e2;
+  --ui-card-shadow: inset 0 2px 0 rgba(29, 22, 15, .05);
+  --ui-foot-ink: #221810;
+  --ui-btn1: #fffaf0; --ui-btn2: #ffe9be; --ui-btn-ink: #221810;
+  --ui-ghost1: #ffffff; --ui-ghost2: #fff0cc;
+  --ui-green1: #a8ea72; --ui-green2: #6fd04c; --ui-green3: #45b437;
+  --ui-green-edge: #1d160f; --ui-green-ink: #ffffff;
+  --ui-input-bg: #ffffff; --ui-input-ink: #221810;
+  --ui-round1: #fffaf0; --ui-round2: #ffe8b8; --ui-round3: #ffd086;
+  --ui-drawer1: #fffdf4; --ui-drawer2: #fff0cc;
+  --ui-lbl-bg: #fffdf2; --ui-lbl-ink: #221810; --ui-lbl-edge: #1d160f;
+  --ui-lbl-me: #e2fbe0; --ui-lbl-scout: #fff2cf;
+  --ui-scrim: rgba(29, 22, 15, .46);
+  --ui-tab-on1: #e8fbdc; --ui-tab-on2: #c8f2b8; --ui-tab-on-edge: #1d160f;
+  --ui-game-bg: radial-gradient(120% 95% at 50% 0%, #dff3f9 0%, #b4e0ee 42%, #84c4dc 100%);
+}
+body[data-art-style="cartoon"]:not([data-ui-theme="dark"])[data-theme="cba"] {
+  --ui-game-bg: radial-gradient(120% 95% at 50% 0%, #e2f3fa 0%, #b3dcec 42%, #86c2dd 100%);
+}
+body[data-art-style="cartoon"]:not([data-ui-theme="dark"])[data-theme="cbb"] {
+  --ui-game-bg: radial-gradient(120% 95% at 50% 0%, #ffe9d8 0%, #f3b89c 42%, #d68d6e 100%);
+}
+body[data-art-style="cartoon"] .game { background: var(--ui-game-bg); }
+
+/* 굵고 선명한 짙은 잉크 윤곽선 · 도톰한 하드 섀도 — 카툰 벡터 UI의 핵심 */
+body[data-art-style="cartoon"] .modal-card {
+  border-width: 3px; border-color: #1d160f;
+  box-shadow: 0 7px 0 #1d160f, 0 22px 40px rgba(29, 22, 15, .34);
+}
+body[data-art-style="cartoon"] .drawer {
+  border-width: 3px; border-color: #1d160f;
+  box-shadow: 0 5px 0 #1d160f, 0 16px 28px rgba(29, 22, 15, .26);
+}
+body[data-art-style="cartoon"] .hud-pill {
+  border-width: 3px; border-color: #1d160f;
+  box-shadow: 0 3px 0 #1d160f, 0 10px 18px rgba(29, 22, 15, .16);
+}
+body[data-art-style="cartoon"] .round-btn {
+  border-width: 3px; border-color: #1d160f;
+  box-shadow: 0 3px 0 #1d160f;
+}
+body[data-art-style="cartoon"] .round-btn.on {
+  border-color: #1d160f;
+  box-shadow: 0 3px 0 #1d160f;
+}
+body[data-art-style="cartoon"] .btn {
+  border-width: 2.5px; border-color: #1d160f;
+  box-shadow: 0 3px 0 #1d160f;
+}
+body[data-art-style="cartoon"] .btn:active { box-shadow: 0 1px 0 #1d160f; }
+body[data-art-style="cartoon"] .chip {
+  border-width: 2px; border-color: #1d160f;
+  box-shadow: 0 2px 0 #1d160f;
+}
+body[data-art-style="cartoon"] .lbl {
+  border-width: 2px; border-color: #1d160f;
+  box-shadow: 0 2px 0 rgba(29, 22, 15, .38);
+}
+body[data-art-style="cartoon"] .toast {
+  border-width: 2.5px; border-color: #1d160f;
+  box-shadow: 0 4px 0 #1d160f;
+}
+body[data-art-style="cartoon"] .join-card {
+  border-width: 3px; border-color: #1d160f;
+  box-shadow: 0 8px 0 #1d160f, 0 26px 50px rgba(29, 22, 15, .35);
+}
+body[data-art-style="cartoon"] .sec-title { color: #221810; }
+body[data-art-style="cartoon"] .theme-card,
+body[data-art-style="cartoon"] .ui-theme-card,
+body[data-art-style="cartoon"] .art-style-card {
+  border-width: 2.5px; border-color: #1d160f;
+  box-shadow: 0 3px 0 rgba(29, 22, 15, .55);
+}
+body[data-art-style="cartoon"] .theme-card.on,
+body[data-art-style="cartoon"] .ui-theme-card.on,
+body[data-art-style="cartoon"] .art-style-card.on {
+  box-shadow: 0 0 0 3px var(--gold2) inset, 0 3px 0 rgba(29, 22, 15, .55);
+}
+
+/* 카툰 벡터 화풍일 때 아이콘·초상화·캐릭터 이미지도 채도↑ + 잉크 외곽선(drop-shadow)로 통일 */
+body[data-art-style="cartoon"] .ui-ic,
+body[data-art-style="cartoon"] .round-btn img,
+body[data-art-style="cartoon"] .chip img,
+body[data-art-style="cartoon"] .brand-mini .logo img {
+  filter: saturate(1.3) contrast(1.08) drop-shadow(1px 0 0 #1d160f) drop-shadow(-1px 0 0 #1d160f) drop-shadow(0 1px 0 #1d160f) drop-shadow(0 -1px 0 #1d160f);
+}
+body[data-art-style="cartoon"] .style-card img,
+body[data-art-style="cartoon"] .npc-portrait,
+body[data-art-style="cartoon"] #npcPortrait,
+body[data-art-style="cartoon"] .tut-npc img,
+body[data-art-style="cartoon"] .family-card img,
+body[data-art-style="cartoon"] .gh-card img {
+  filter: saturate(1.32) contrast(1.08) drop-shadow(1.5px 0 0 #1d160f) drop-shadow(-1.5px 0 0 #1d160f) drop-shadow(0 1.5px 0 #1d160f) drop-shadow(0 -1.5px 0 #1d160f);
+}
+body[data-art-style="cartoon"] .splash-bg {
+  filter: saturate(1.35) contrast(1.08) brightness(1.04);
+}
+body[data-art-style="cartoon"] .splash-title,
+body[data-art-style="cartoon"] .join-head h1 {
+  text-shadow: 0 3px 0 #1d160f;
 }

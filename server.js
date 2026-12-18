@@ -911,10 +911,10 @@ wss.on('connection', (ws, req) => {
           const tl = occupantsOfVkey(v.vkey).find(o => o.id === toId);
           if (!tl) return send(ws, { t: 'toast', text: '같은 마을에 있는 친구에게만 선물을 보낼 수 있어요.', kind: 'bad', code: 'not-here' });
           const out = giftApply(p, tl.player, msg);
-          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code, remaining: out.remaining ?? null, targetRemaining: out.targetRemaining ?? null });
           const label = `${out.emoji} ${out.label} ×${out.amount}`;
           sendToPlayer(v.homeRoomCode, p.id, { t: 'you', me: meView(p) });
-          sendToPlayer(v.homeRoomCode, p.id, { t: 'toast', text: `🎁 ${tl.nick} 님에게 ${label} 선물을 보냈어요!`, kind: 'good' });
+          sendToPlayer(v.homeRoomCode, p.id, { t: 'toast', text: `🎁 ${tl.nick} 님에게 ${label} 선물을 보냈어요! (오늘 선물 ${out.giftGiven}/${out.giftLimit} · 이 친구에게 ${out.targetGiven}/${out.targetLimit})`, kind: 'good' });
           sendToPlayer(tl.homeRoomCode, tl.id, {
             t: 'coop-gift-in', fromId: p.id, fromNick: p.nick, kind: out.kind, key: out.key,
             label: out.label, emoji: out.emoji, amount: out.amount
@@ -944,7 +944,7 @@ wss.on('connection', (ws, req) => {
           const v = resolveSocketVillage(ws);
           if (!v) return send(ws, { t: 'toast', text: '지금 마을을 확인할 수 없어요.', kind: 'bad' });
           const res = treasureStart(v.owner, occupantsOfVkey(v.vkey), Date.now());
-          if (!res.ok) return send(ws, { t: 'toast', text: res.error, kind: 'bad', code: res.code });
+          if (!res.ok) return send(ws, { t: 'toast', text: res.error, kind: 'bad', code: res.code, remainingMs: res.remainingMs ?? null, nextAt: res.nextAt ?? null });
           sendToVillage(v.vkey, { t: 'coop-treasure', treasure: res.view, villageKey: v.vkey, started: true });
           sendToVillage(v.vkey, { t: 'toast', text: `💎 광장 보물찾기 시작! 반짝이는 보물상자 ${res.view.chests.length}개를 찾아 열어 보세요!`, kind: 'good' });
           saveSoon();

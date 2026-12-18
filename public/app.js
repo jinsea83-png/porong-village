@@ -55,7 +55,7 @@ const GH_TILES = [[23, 23], [24, 23], [23, 24], [24, 24]];
 const GH_CX = 23.5, GH_CY = 23.5;
 const START = { x: 22.5, y: 25.5 };
 const ZOOM = { min: 0.2, max: 2.5, defMobile: 1.7 };
-const STORAGE = { token: 'porong_token', theme: 'porong_theme', room: 'porong_room', profile: 'porong_profile', uiTheme: 'porong_ui_theme', tutorial: 'porong_tutorial_done' };
+const STORAGE = { token: 'porong_token', theme: 'porong_theme', room: 'porong_room', profile: 'porong_profile', uiTheme: 'porong_ui_theme', tutorial: 'porong_tutorial_done', artStyle: 'porong_art_style' };
 const STYLE_GLYPH = { gardener: '🌿', florist: '🌸', traveler: '🧢', leaf: '🍃', slime: '💚', mushroom: '🍄', fox: '🦊' };
 const STYLE_SPRITE = { gardener: 'char_gardener', florist: 'char_florist', traveler: 'char_traveler', leaf: 'char_leaf', slime: 'char_slime', mushroom: 'char_mushroom', fox: 'char_fox' };
 const STYLE_LABEL = { gardener: '정원사', florist: '꽃지기', traveler: '나그네', leaf: '잎새', slime: '새싹 슬라임', mushroom: '버섯 요정', fox: '아기 여우' };
@@ -65,7 +65,7 @@ const NICK_SUGGESTIONS = ['포롱이', '민들레', '해바라기', '구름', '�
 const S = {
   token: null, me: null, room: null, players: [], place: null, village: null,
   chats: [], presence: [], tool: null, blockSel: null, pending: null,
-  theme: 'default', uiTheme: 'warm', auto: true, lang: 'ko',
+  theme: 'default', uiTheme: 'warm', artStyle: 'diorama', auto: true, lang: 'ko',
   pos: { x: START.x, y: START.y }, dir: 'down', path: [], moving: false, lastMove: 0,
   anim: { phase: 0, facing: 1, idle: 0, dustAt: 0 }, dust: [],
   remotes: new Map(), emotes: new Map(), scoutPos: new Map(),
@@ -206,6 +206,71 @@ const PALETTES = {
 };
 let PAL = PALETTES.default;
 
+/* ---------- 🖼️ 화풍(비주얼 스타일) 팔레트 — 모던 카툰 벡터 ----------
+   참고 이미지(porong-style-2-vector.png)처럼 밝고 선명한 잔디·하늘빛 개울·크림 돌길,
+   짙은 잉크(#1d160f) 윤곽선의 깔끔한 셀 채색을 위한 타일 색.
+   기존 3D 디오라마 팔레트(PALETTES)는 손대지 않고, 화풍이 cartoon 일 때만 이 팔레트를 쓴다. */
+const CARTOON_INK = '#1d160f';
+const CARTOON_SOIL = { lip: '#8fd24f', lip2: '#c0eb7c', soil1: '#b98145', soil2: '#915d31', soil3: '#6a3f1f', soilEdge: '#2b1a0d', pebble: '#e0bf7c' };
+const PALETTES_CARTOON = {
+  default: {
+    edge: 'rgba(29,22,15,.58)', outline: CARTOON_INK, patternAlpha: 0.6, cartoon: true,
+    kinds: {
+      g: Object.assign({
+        top: '#8fd24f', top2: '#b8e772', bot: '#75bd40', dark: '#5da836', deep: '#43872c',
+        blade: '#c9f083', flower: '#ff8ab3', flower2: '#fff4c2', flowerDark: '#e4588a', clover: '#4a9833'
+      }, CARTOON_SOIL),
+      s: Object.assign({
+        top: '#d9cfb2', top2: '#f1e8cf', bot: '#c3b592', dark: '#a99976', deep: '#8c7c5a', pebble: '#dccca6'
+      }, CARTOON_SOIL, { lip: '#8fd24f', lip2: '#c0eb7c' }),
+      p: Object.assign({
+        top: '#d9a05c', top2: '#f3c283', bot: '#bb8243', seam: '#2b1c10', nail: '#1d160f', dark: '#a46f38', deep: '#7d5127'
+      }, CARTOON_SOIL, { lip: '#8fd24f', lip2: '#c0eb7c' }),
+      f: Object.assign({
+        top: '#b4763c', top2: '#d09354', bot: '#985d2d', furrow: '#5f3417', leaf: '#56b53b',
+        flower: '#ff5f96', flower2: '#ffd24a', flower3: '#fff8e4', dark: '#8d5a30', deep: '#6b4020'
+      }, CARTOON_SOIL, { lip: '#8fd24f', lip2: '#c0eb7c' }),
+      d: Object.assign({
+        top: '#a96d39', top2: '#c68c50', bot: '#8a5428', furrow: '#573014', leaf: '#56b53b',
+        flower: '#ffd24a', flower2: '#ff9a3d', flower3: '#fff8e4', dark: '#7d4f27', deep: '#5c391a'
+      }, CARTOON_SOIL, { lip: '#8fd24f', lip2: '#c0eb7c' }),
+      w: Object.assign({
+        top: '#56b6e3', top2: '#8ed8f4', bot: '#3ba1d0', dark: '#2a88bb', deep: '#1e6ea0', foam: '#eefaff'
+      }, CARTOON_SOIL, { lip: '#79c7e8', lip2: '#c4ecf8', soil1: '#8a6240', soil2: '#6b4628', soil3: '#4c2f18' })
+    }
+  }
+};
+const _cartoonPaletteCache = {};
+function cartoonPalette(theme) {
+  if (PALETTES_CARTOON[theme]) return PALETTES_CARTOON[theme];
+  if (_cartoonPaletteCache[theme]) return _cartoonPaletteCache[theme];
+  // 색각 배려 테마(cba·cbb)는 원래 팔레트의 색상 의도를 살리면서 채도·밝기만 카툰 톤으로 올린다
+  const base = PALETTES[theme] || PALETTES.default;
+  const kinds = {};
+  for (const [kind, kp] of Object.entries(base.kinds)) {
+    const o = {};
+    for (const [ck, cv] of Object.entries(kp)) {
+      if (typeof cv === 'string' && cv[0] === '#') {
+        const [r, g, b] = hexRgb(cv);
+        const [h, s, l] = rgb2hsl(r, g, b);
+        const bump = 0.055 * (1 - Math.abs(l - 0.5) * 2);
+        const [r2, g2, b2] = hsl2rgb(h, Math.min(1, s * 1.24), clamp(l + bump, 0, 1));
+        o[ck] = '#' + [r2, g2, b2].map(v => v.toString(16).padStart(2, '0')).join('');
+      } else o[ck] = cv;
+    }
+    if (!o.seam) o.seam = '#2b1c10';
+    o.nail = '#1d160f';
+    if (!o.foam) o.foam = '#eefaff';
+    kinds[kind] = o;
+  }
+  const pal = { edge: 'rgba(29,22,15,.58)', outline: CARTOON_INK, patternAlpha: 0.6, cartoon: true, kinds };
+  _cartoonPaletteCache[theme] = pal;
+  return pal;
+}
+function effectivePalette() {
+  return S.artStyle === 'cartoon' ? cartoonPalette(S.theme) : (PALETTES[S.theme] || PALETTES.default);
+}
+
 /* ---------- 유틸 ---------- */
 function mulberry32(a) {
   return function () {
@@ -316,20 +381,23 @@ let TOP = {};
 const TILE_VARIANTS = 5;
 let PAD_SPR = null, DUCK_SPR = null;
 function buildWaterProps() {
+  const cart = isCartoon();
   /* 물 위 연잎 */
   PAD_SPR = mk(64, 40, (g, w, h) => {
     g.fillStyle = 'rgba(30,70,60,.16)';
     g.beginPath(); g.ellipse(w / 2, h * 0.66, w * 0.36, h * 0.2, 0, 0, Math.PI * 2); g.fill();
     const grd = g.createRadialGradient(w * 0.42, h * 0.34, 1, w / 2, h * 0.5, w * 0.46);
-    grd.addColorStop(0, '#9fe07c');
-    grd.addColorStop(1, '#5da84b');
+    grd.addColorStop(0, cart ? '#b4ef86' : '#9fe07c');
+    grd.addColorStop(1, cart ? '#4f9f3c' : '#5da84b');
     g.fillStyle = grd;
     g.beginPath(); g.ellipse(w / 2, h * 0.42, w * 0.36, h * 0.26, 0, 0, Math.PI * 2); g.fill();
+    if (cart) { g.strokeStyle = CARTOON_INK; g.lineWidth = 2.6; g.stroke(); }
     g.strokeStyle = 'rgba(255,255,255,.35)';
     g.lineWidth = 1.2;
     g.beginPath(); g.moveTo(w / 2, h * 0.42); g.lineTo(w * 0.82, h * 0.3); g.stroke();
     g.fillStyle = '#f7a8c4';
     g.beginPath(); g.arc(w * 0.63, h * 0.3, 2.4, 0, Math.PI * 2); g.fill();
+    if (cart) { g.strokeStyle = CARTOON_INK; g.lineWidth = 1.4; g.stroke(); }
     g.fillStyle = '#fff3d6';
     g.beginPath(); g.arc(w * 0.62, h * 0.28, 1.1, 0, Math.PI * 2); g.fill();
   });
@@ -342,7 +410,9 @@ function buildWaterProps() {
     body.addColorStop(1, '#e9dfc8');
     g.fillStyle = body;
     g.beginPath(); g.ellipse(w * 0.46, h * 0.6, w * 0.28, h * 0.22, 0, 0, Math.PI * 2); g.fill();
+    if (cart) { g.strokeStyle = CARTOON_INK; g.lineWidth = 2.4; g.stroke(); }
     g.beginPath(); g.arc(w * 0.68, h * 0.38, h * 0.16, 0, Math.PI * 2); g.fill();
+    if (cart) g.stroke();
     g.fillStyle = '#f4b942';
     g.beginPath(); g.ellipse(w * 0.84, h * 0.4, w * 0.09, h * 0.05, -0.2, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#2b1d14';
@@ -356,10 +426,11 @@ function buildWaterProps() {
 function buildTiles() {
   buildWaterProps();
   TOP = {};
+  const cart = isCartoon();
   ['g', 's', 'p', 'f', 'w', 'd'].forEach(kind => {
     const p = PAL.kinds[kind];
     for (let v = 0; v < TILE_VARIANTS; v++) {
-      TOP[kind + v] = mk(TW * TS, TH * TS, x => paintTop(x, kind, p, v));
+      TOP[kind + v] = mk(TW * TS, TH * TS, x => cart ? paintTopCartoon(x, kind, p, v) : paintTop(x, kind, p, v));
     }
   });
 }
@@ -562,6 +633,133 @@ function paintTop(g, kind, p, v) {
   }
 }
 
+/* ---------- 🖼️ 모던 카툰 벡터 타일 (96×48) ----------
+   참고 이미지처럼 깔끔한 셀 채색 + 짙은 잉크 윤곽선. 3D 디오라마 타일(paintTop)과 완전히 분리된 함수다. */
+function cartoonFlower(g, x, y, r, petal, heart, lw) {
+  g.save();
+  g.fillStyle = petal;
+  g.strokeStyle = CARTOON_INK;
+  g.lineWidth = lw || 1.35;
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2 - Math.PI / 2;
+    g.beginPath();
+    g.ellipse(x + Math.cos(a) * r * 0.78, y + Math.sin(a) * r * 0.78, r * 0.66, r * 0.54, a, 0, Math.PI * 2);
+    g.fill(); g.stroke();
+  }
+  g.fillStyle = heart || '#fff4c2';
+  g.beginPath(); g.arc(x, y, r * 0.46, 0, Math.PI * 2); g.fill(); g.stroke();
+  g.restore();
+}
+
+function paintTopCartoon(g, kind, p, v) {
+  const W = TW * TS, H = TH * TS;
+  const rnd = mulberry32(kind.charCodeAt(0) * 733 + v * 977 + 17);
+  g.clearRect(0, 0, W, H);
+  g.save();
+  diamondPath(g, W, H, 0.075);
+  g.clip();
+
+  if (kind === 'w') {
+    /* 맑은 하늘빛 개울 — 깔끔한 단색 + 또렷한 흰 물결 */
+    g.fillStyle = p.top;
+    g.fillRect(0, 0, W, H);
+    if (v === 0) softBlob(g, W * 0.4, H * 0.45, W * 0.55, H * 0.5, p.top2, 0.26);
+    if (v === 3) softBlob(g, W * 0.62, H * 0.55, W * 0.5, H * 0.45, p.deep, 0.16);
+    g.lineCap = 'round';
+    if (v === 1 || v === 4) {
+      const y = H * (0.34 + rnd() * 0.3), x0 = W * (0.16 + rnd() * 0.28);
+      g.strokeStyle = 'rgba(255,255,255,.78)'; g.lineWidth = 3.2;
+      g.beginPath(); g.moveTo(x0, y); g.quadraticCurveTo(x0 + W * 0.1, y - H * 0.07, x0 + W * 0.24, y + 0.5); g.stroke();
+      g.strokeStyle = 'rgba(255,255,255,.45)'; g.lineWidth = 2.2;
+      g.beginPath(); g.moveTo(x0 + W * 0.08, y + 5.5); g.quadraticCurveTo(x0 + W * 0.16, y + 1.5, x0 + W * 0.28, y + 5.5); g.stroke();
+    }
+    if (v === 2) {
+      g.fillStyle = 'rgba(255,255,255,.66)';
+      g.beginPath(); g.ellipse(W * (0.32 + rnd() * 0.36), H * (0.36 + rnd() * 0.28), 3.6, 1.8, 0, 0, Math.PI * 2); g.fill();
+    }
+  } else if (kind === 's') {
+    /* 조약돌 길 — 크림빛 둥근 돌 + 짙은 잉크 윤곽선 */
+    g.fillStyle = p.bot;
+    g.fillRect(0, 0, W, H);
+    const cols = 4, rows = 3;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const jx = (rnd() - 0.5) * 6, jy = (rnd() - 0.5) * 3;
+        const x = W * (0.16 + c * 0.23) + jx + (r % 2 ? W * 0.09 : 0);
+        const y = H * (0.28 + r * 0.24) + jy;
+        const rx = W * (0.105 + rnd() * 0.02), ry = H * (0.15 + rnd() * 0.03);
+        g.fillStyle = p.top2;
+        g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); g.fill();
+        g.fillStyle = p.top;
+        g.beginPath(); g.ellipse(x + rx * 0.08, y + ry * 0.3, rx * 0.7, ry * 0.44, 0, 0, Math.PI); g.fill();
+        g.strokeStyle = 'rgba(29,22,15,.56)'; g.lineWidth = 1.7;
+        g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); g.stroke();
+      }
+    }
+  } else if (kind === 'p') {
+    /* 나무 다리 — 판자 결을 짙은 잉크 선으로 */
+    g.save();
+    g.translate(W / 2, H / 2);
+    g.rotate(-0.4636);
+    const L = W * 1.25, T = H * 1.25;
+    g.fillStyle = p.top;
+    g.fillRect(-L / 2, -T / 2, L, T);
+    for (let i = 0; i < 5; i++) {
+      const y = -T / 2 + (i / 5) * T;
+      g.fillStyle = i % 2 ? p.top2 : p.bot;
+      g.fillRect(-L / 2, y + 2.2, L, T / 5 - 2.2);
+      g.strokeStyle = CARTOON_INK; g.lineWidth = 2.4;
+      g.beginPath(); g.moveTo(-L / 2, y); g.lineTo(L / 2, y); g.stroke();
+      for (let k = 0; k < 3; k++) {
+        const x = -L / 2 + ((k + 0.5) / 3) * L + (rnd() - 0.5) * 6;
+        g.fillStyle = p.nail;
+        g.beginPath(); g.arc(x, y + 8, 1.9, 0, Math.PI * 2); g.fill();
+      }
+    }
+    g.restore();
+  } else if (kind === 'd' || kind === 'f') {
+    /* 밭 흙 · 꽃밭 — 두둑 골을 또렷한 잉크 라인으로, 꽃밭은 윤곽 있는 꽃 */
+    g.fillStyle = p.top;
+    g.fillRect(0, 0, W, H);
+    g.fillStyle = p.top2;
+    g.fillRect(0, 0, W, H * 0.36);
+    g.lineCap = 'round';
+    const rowsN = kind === 'f' ? 3 : 4;
+    for (let i = 0; i < rowsN; i++) {
+      const y = H * (kind === 'f' ? 0.3 + i * 0.2 : 0.24 + i * 0.17);
+      g.strokeStyle = p.furrow || CARTOON_INK; g.lineWidth = 4.2;
+      g.beginPath(); g.moveTo(W * 0.08, y + H * 0.05); g.quadraticCurveTo(W * 0.5, y - H * 0.09, W * 0.92, y + H * 0.05); g.stroke();
+      g.strokeStyle = p.top2; g.lineWidth = 2.4;
+      g.beginPath(); g.moveTo(W * 0.1, y + H * 0.05 - 5); g.quadraticCurveTo(W * 0.5, y - H * 0.09 - 5, W * 0.9, y + H * 0.05 - 5); g.stroke();
+    }
+    if (kind === 'f') {
+      const flowerCols = [p.flower, p.flower2, p.flower3, p.flower, p.flower2, p.flower3, p.flower];
+      for (let i = 0; i < 6; i++) {
+        const x = W * (0.18 + rnd() * 0.64), y = H * (0.22 + rnd() * 0.56);
+        g.strokeStyle = CARTOON_INK; g.lineWidth = 2.4;
+        g.beginPath(); g.moveTo(x, y + 5); g.lineTo(x, y + 1); g.stroke();
+        cartoonFlower(g, x, y, 5.4, flowerCols[(i + v) % flowerCols.length], p.flower3);
+      }
+    }
+  } else {
+    /* 풀밭 — 참고 이미지처럼 밝고 고른 잔디판 + 성긴 풀결 + 띄엄띄엄 윤곽 있는 꽃 */
+    g.fillStyle = p.top;
+    g.fillRect(0, 0, W, H);
+    // 타일 격자가 보이지 않도록 변형 간 밝기 차이를 아주 작게, 위치만 살짝 달리한다
+    if (v === 0) softBlob(g, W * 0.3, H * 0.32, W * 0.42, H * 0.48, p.top2, 0.14);
+    else if (v === 1) softBlob(g, W * 0.68, H * 0.4, W * 0.36, H * 0.4, p.top2, 0.1);
+    else if (v === 3) softBlob(g, W * 0.72, H * 0.7, W * 0.34, H * 0.3, p.dark, 0.08);
+    else if (v === 4) softBlob(g, W * 0.45, H * 0.58, W * 0.32, H * 0.3, p.bot, 0.1);
+    for (let i = 0; i < 5; i++) {
+      const x = W * (0.12 + rnd() * 0.76), y = H * (0.16 + rnd() * 0.68);
+      grassBlade(g, x, y, 4 + rnd() * 5, (rnd() - 0.5) * 5, i % 3 === 0 ? p.deep : p.blade, 1.6 + rnd() * 0.5);
+    }
+    /* 꽃은 타일 텍스처에 박지 않고 buildTerrainLayer 에서 타일 좌표마다 드물게 직접 그린다 —
+       모든 타일에 같은 꽃이 찍혀 규칙적인 물방울무늬처럼 보이지 않게. */
+  }
+  g.restore();
+}
+
 /* ---------- 이미지 스프라이트 에셋 (3D 미니어처 다이오라마) ---------- */
 const ART = {};
 const ART_DEF = {
@@ -642,16 +840,24 @@ const ART_SIZE = {
   crop_goldapple: { w: 32 }
 };
 /* 💎 보물찾기 상자 — UI 아이콘(ui_chest.png)을 월드에 그린다 (ART 고해상도 스프라이트 목록과 분리) */
-const CHEST_ART = { img: new Image(), ready: false };
+const CHEST_ART = { img: new Image(), ready: false, vec: null };
 function loadChestArt() {
-  CHEST_ART.img.onload = () => { CHEST_ART.ready = true; };
+  CHEST_ART.img.onload = () => { CHEST_ART.ready = true; if (isCartoon()) buildChestVec(); };
   CHEST_ART.img.src = '/assets/ui_chest.png';
+}
+function buildChestVec() {
+  if (!CHEST_ART.ready || CHEST_ART.vec) return;
+  CHEST_ART.vec = vectorizeImage(CHEST_ART.img, 4);
 }
 function drawChestArt(sx, sy, lift = 0, scale = 1) {
   if (!CHEST_ART.ready) return false;
-  const w = 46 * scale;
-  const h = w * (CHEST_ART.img.height / CHEST_ART.img.width);
-  ctx.drawImage(CHEST_ART.img, sx - w / 2, sy - h + lift, w, h);
+  const useVec = isCartoon() && (CHEST_ART.vec || (buildChestVec(), CHEST_ART.vec));
+  const src = useVec ? CHEST_ART.vec.canvas : CHEST_ART.img;
+  const sw = src.width, sh = src.height;
+  const pad = useVec ? CHEST_ART.vec.pad : 0;
+  const cw = sw - pad * 2, ch = sh - pad * 2;
+  const k = (46 * scale) / cw;
+  ctx.drawImage(src, sx - (sw * k) / 2, sy + lift - sh * k + pad * k, sw * k, sh * k);
   return true;
 }
 function loadArt() {
@@ -659,16 +865,193 @@ function loadArt() {
   for (const [key, file] of Object.entries(ART_DEF)) {
     const img = new Image();
     img.decoding = 'async';
-    ART[key] = { img, ready: false, topTrim: 0 };
+    ART[key] = { img, ready: false, topTrim: 0, vec: null };
     img.onload = () => {
       // 머리·귀·모자 꼭대기가 실제로 시작하는 높이(위쪽 투명 여백 비율)를 미리 재 둔다
       ART[key].topTrim = measureTopTrim(img);
       ART[key].ready = true;
+      if (isCartoon()) buildVectorSprite(key);
       if (key === 'greenhouse') buildGreenhouseHit();
       if (key.startsWith('char_')) { primeCharSprite(key); refreshCharPreviews(); }
     };
     img.src = '/assets/' + file;
   }
+}
+
+/* =========================================================
+   🖼️ 화풍 엔진 — 모던 카툰 벡터 (런타임 벡터화)
+   기존 3D 미니어처 클레이 PNG 는 그대로 두고, 화풍이 'cartoon' 일 때만
+   다음 세 단계를 적은 캔버스를 만들어 쓴다.
+     ① 채도·대비 보정 + 밝기 6단계 포스터라이즈 → 깔끔한 셀 채색
+     ② 소벨 엣지 → 내부에 짙은 잉크 라인
+     ③ 실루엣 팽창(24방향 스탬프) → 바깥에 굵고 선명한 잉크 윤곽선(패딩 포함)
+   결과물({ canvas, pad, R })은 ART[key].vec 에 캐시한다.
+   ========================================================= */
+const VEC_INK = [29, 22, 15];   // #1d160f — 참고 이미지의 짙은 갈-검정 윤곽선
+function vecGaussMask(mask, w, h, sigma) {
+  // 이진 실루엣 마스크를 가우시안 블러 후 0.5 로 임계 — 팽창 전 가장자리를 매끈하게
+  const rad = Math.max(1, Math.ceil(sigma * 2.5));
+  const k = new Float32Array(rad * 2 + 1);
+  let ks = 0;
+  for (let i = -rad; i <= rad; i++) { const v = Math.exp(-(i * i) / (2 * sigma * sigma)); k[i + rad] = v; ks += v; }
+  for (let i = 0; i < k.length; i++) k[i] /= ks;
+  const tmp = new Float32Array(w * h), out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      let s = 0;
+      for (let i = -rad; i <= rad; i++) { const xx = x + i; if (xx >= 0 && xx < w) s += mask[row + xx] * k[i + rad]; }
+      tmp[row + x] = s;
+    }
+  }
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      let s = 0;
+      for (let i = -rad; i <= rad; i++) { const yy = y + i; if (yy >= 0 && yy < h) s += tmp[yy * w + x] * k[i + rad]; }
+      out[row + x] = s > 0.5 ? 1 : 0;
+    }
+  }
+  return out;
+}
+function vectorizeImage(img, Ropt) {
+  const sw = img.naturalWidth || img.width, sh = img.naturalHeight || img.height;
+  if (!sw || !sh) return null;
+  const R = Ropt || Math.max(3, Math.min(9, Math.round(Math.min(sw, sh) * 0.026)));
+  const pad = R + 2;
+  const srcC = document.createElement('canvas'); srcC.width = sw; srcC.height = sh;
+  const sg = srcC.getContext('2d', { willReadFrequently: true });
+  sg.drawImage(img, 0, 0);
+  let src;
+  try { src = sg.getImageData(0, 0, sw, sh).data; } catch (e) { return null; }
+  const n = sw * sh;
+  const outRgb = new Float32Array(n * 3), lum = new Float32Array(n), maskF = new Float32Array(n);
+  // ① 채색 보정(HSL) + 밝기 포스터라이즈 + ③ 마스크 추출
+  for (let i = 0; i < n; i++) {
+    const p = i * 4;
+    const al = src[p + 3];
+    if (al < 8) continue;
+    const r = src[p] / 255, g = src[p + 1] / 255, b = src[p + 2] / 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    const l = (mx + mn) / 2, d = mx - mn;
+    const s = d < 1e-6 ? 0 : d / (1 - Math.abs(2 * l - 1) + 1e-6);
+    let h = 0;
+    if (d > 1e-6) {
+      if (mx === r) h = ((g - b) / d) % 6; else if (mx === g) h = 2 + (b - r) / d; else h = 4 + (r - g) / d;
+      h = ((h / 6) % 1 + 1) % 1;
+    }
+    const s2 = Math.min(1, s * 1.42);
+    const l2 = clamp((l - 0.5) * 1.10 + 0.5 + 0.03, 0, 1);
+    const q = (Math.floor(l2 * 6) + 0.55) / 6;
+    const l3 = clamp(l2 * 0.5 + q * 0.5, 0, 1);
+    const s3 = Math.min(1, s2 * (1 + 0.08 * (l3 - 0.5)));
+    const c = (1 - Math.abs(2 * l3 - 1)) * s3, hp = h * 6, x = c * (1 - Math.abs(hp % 2 - 1)), m = l3 - c / 2;
+    let rr = 0, gg = 0, bb = 0;
+    if (hp < 1) { rr = c; gg = x; } else if (hp < 2) { rr = x; gg = c; } else if (hp < 3) { gg = c; bb = x; }
+    else if (hp < 4) { gg = x; bb = c; } else if (hp < 5) { rr = x; bb = c; } else { rr = c; bb = x; }
+    const i3 = i * 3;
+    outRgb[i3] = rr + m; outRgb[i3 + 1] = gg + m; outRgb[i3 + 2] = bb + m;
+    lum[i] = 0.299 * outRgb[i3] + 0.587 * outRgb[i3 + 1] + 0.114 * outRgb[i3 + 2];
+    if (al > 89) maskF[i] = 1;              // alpha > 0.35
+  }
+  // ② 내부 윤곽선 — 부드러운 밝기(Sobel) 엣지를 짙은 잉크 라인으로
+  const tmpL = new Float32Array(n), lumS = new Float32Array(n);
+  for (let y = 0; y < sh; y++) {
+    const row = y * sw;
+    for (let x = 0; x < sw; x++) {
+      const a0 = x > 0 ? lum[row + x - 1] : lum[row + x];
+      const a2 = x < sw - 1 ? lum[row + x + 1] : lum[row + x];
+      tmpL[row + x] = 0.22 * a0 + 0.56 * lum[row + x] + 0.22 * a2;
+    }
+  }
+  for (let y = 0; y < sh; y++) {
+    const row = y * sw, r0 = (y > 0 ? y - 1 : y) * sw, r2 = (y < sh - 1 ? y + 1 : y) * sw;
+    for (let x = 0; x < sw; x++) lumS[row + x] = 0.22 * tmpL[r0 + x] + 0.56 * tmpL[row + x] + 0.22 * tmpL[r2 + x];
+  }
+  const edgeT = 0.13, edgeA = 0.82;
+  const inkR = VEC_INK[0] / 255, inkG = VEC_INK[1] / 255, inkB = VEC_INK[2] / 255;
+  for (let y = 0; y < sh; y++) {
+    for (let x = 0; x < sw; x++) {
+      const i = y * sw + x;
+      if (src[i * 4 + 3] < 128) continue;
+      const xm = x > 0 ? x - 1 : x, xp = x < sw - 1 ? x + 1 : x, ym = (y > 0 ? y - 1 : y) * sw, yp = (y < sh - 1 ? y + 1 : y) * sw;
+      const gx = (lumS[ym + xm] + 2 * lumS[y * sw + xm] + lumS[yp + xm]) - (lumS[ym + xp] + 2 * lumS[y * sw + xp] + lumS[yp + xp]);
+      const gy = (lumS[ym + xm] + 2 * lumS[ym + x] + lumS[ym + xp]) - (lumS[yp + xm] + 2 * lumS[yp + x] + lumS[yp + xp]);
+      const mag = Math.sqrt(gx * gx + gy * gy) / 4;
+      const e = clamp((mag - edgeT) / (edgeT * 1.6), 0, 1) * edgeA;
+      if (e > 0.01) {
+        const k = 1 - e, i3 = i * 3;
+        outRgb[i3] = outRgb[i3] * k + inkR * e;
+        outRgb[i3 + 1] = outRgb[i3 + 1] * k + inkG * e;
+        outRgb[i3 + 2] = outRgb[i3 + 2] * k + inkB * e;
+      }
+    }
+  }
+  // 채색 레이어 캔버스
+  const fillC = document.createElement('canvas'); fillC.width = sw; fillC.height = sh;
+  const fg = fillC.getContext('2d');
+  const fimg = fg.createImageData(sw, sh);
+  const fd = fimg.data;
+  for (let i = 0; i < n; i++) {
+    fd[i * 4] = Math.round(clamp(outRgb[i * 3], 0, 1) * 255);
+    fd[i * 4 + 1] = Math.round(clamp(outRgb[i * 3 + 1], 0, 1) * 255);
+    fd[i * 4 + 2] = Math.round(clamp(outRgb[i * 3 + 2], 0, 1) * 255);
+    fd[i * 4 + 3] = src[i * 4 + 3];
+  }
+  fg.putImageData(fimg, 0, 0);
+  // 실루엣 마스크(가우시안 스무딩 → 임계)와 잉크 실루엣
+  const mask = vecGaussMask(maskF, sw, sh, Math.max(0.8, R * 0.30));
+  const maskC = document.createElement('canvas'); maskC.width = sw; maskC.height = sh;
+  const mg = maskC.getContext('2d');
+  const mimg = mg.createImageData(sw, sh);
+  for (let i = 0; i < n; i++) if (mask[i]) mimg.data[i * 4 + 3] = 255;
+  mg.putImageData(mimg, 0, 0);
+  const inkC = document.createElement('canvas'); inkC.width = sw; inkC.height = sh;
+  const ig = inkC.getContext('2d');
+  ig.drawImage(maskC, 0, 0);
+  ig.globalCompositeOperation = 'source-in';
+  ig.fillStyle = `rgb(${VEC_INK[0]},${VEC_INK[1]},${VEC_INK[2]})`;
+  ig.fillRect(0, 0, sw, sh);
+  // 최종 캔버스(패딩 포함) — ③ 바깥 윤곽선 → 채색 → 안쪽 경계 마무리
+  const out = document.createElement('canvas'); out.width = sw + pad * 2; out.height = sh + pad * 2;
+  const og = out.getContext('2d');
+  og.imageSmoothingEnabled = true;
+  og.drawImage(inkC, pad, pad);
+  const STAMPS = 24;
+  for (let k = 0; k < STAMPS; k++) {
+    const th = (k / STAMPS) * Math.PI * 2;
+    og.drawImage(inkC, pad + Math.cos(th) * R, pad + Math.sin(th) * R);
+  }
+  og.drawImage(fillC, pad, pad);
+  // 실루엣 안쪽 경계 1px 를 살짝 어둡게 — 윤곽선이 더 또렷해진다
+  const edgeC = document.createElement('canvas'); edgeC.width = sw; edgeC.height = sh;
+  const eg = edgeC.getContext('2d');
+  eg.drawImage(maskC, 0, 0);
+  eg.globalCompositeOperation = 'destination-out';
+  eg.drawImage(maskC, 1, 0); eg.drawImage(maskC, -1, 0); eg.drawImage(maskC, 0, 1); eg.drawImage(maskC, 0, -1);
+  eg.globalCompositeOperation = 'source-in';
+  eg.fillStyle = `rgb(${VEC_INK[0]},${VEC_INK[1]},${VEC_INK[2]})`;
+  eg.fillRect(0, 0, sw, sh);
+  og.save(); og.globalAlpha = 0.5; og.drawImage(edgeC, pad, pad); og.restore();
+  return { canvas: out, pad, R, w: sw, h: sh, ready: true };
+}
+function buildVectorSprite(key) {
+  const a = ART[key];
+  if (!a || !a.ready) return;
+  if (a.vec && a.vec.ready) return;
+  const v = vectorizeImage(a.img);
+  if (v) a.vec = v;
+}
+function syncVectorSprites() {
+  let n = 0;
+  for (const key of Object.keys(ART)) {
+    if (ART[key] && ART[key].ready) {
+      if (!ART[key].vec || !ART[key].vec.ready) buildVectorSprite(key);
+      if (ART[key].vec && ART[key].vec.ready) n++;
+    }
+  }
+  if (CHEST_ART.ready) buildChestVec();
+  return n;
 }
 /** 이미지 맨 위의 투명 여백 비율(0~1) — 불투명 픽셀이 실제로 시작하는 첫 줄 */
 function measureTopTrim(img) {
@@ -688,7 +1071,12 @@ function measureTopTrim(img) {
   return 0;
 }
 function artTopTrim(key) {
-  return (ART[key] && ART[key].topTrim) || 0;
+  const a = ART[key];
+  if (!a) return 0;
+  const base = a.topTrim || 0;
+  // 카툰 벡터 모드는 바깥 윤곽선(R px)이 머리 위로 더 나오므로 그만큼 위 여백을 줄인다
+  if (isCartoon() && a.vec && a.vec.ready && a.vec.h) return clamp(base - a.vec.R / a.vec.h, 0, 1);
+  return base;
 }
 /** 바닥 기준점(baseY)에 선 스프라이트의 실제 머리 꼭대기(월드 Y) — drawWalkSprite 의 상체는 baseY - h + 0.9 에서 시작한다 */
 const WALK_TOP_PAD = 0.9;
@@ -696,25 +1084,36 @@ function walkerHeadTop(h, baseY, trim) {
   return baseY - (h || 0) * (1 - (trim || 0)) + WALK_TOP_PAD;
 }
 function artReady(key) { return !!(ART[key] && ART[key].ready); }
-function artAspect(key) {
+/** 화풍별 스프라이트 그리기 정보 — 3D 디오라마: 원본 PNG · 모던 카툰 벡터: 벡터화 캔버스(윤곽선 패딩 포함)
+ *  w/h = 패딩 포함 전체 그리기 크기 · baseDy = 패딩만큼 내려간 바닥 보정 · contentH = 원본(내용) 높이 */
+function artDrawInfo(key, scale = 1) {
+  const size = ART_SIZE[key] || { w: 40 };
+  const contentW = size.w * scale;
   const a = ART[key];
-  return a && a.ready ? a.img.height / a.img.width : 1.2;
+  if (!a || !a.ready) return null;
+  if (isCartoon() && a.vec && a.vec.ready) {
+    const sw = a.vec.canvas.width, sh = a.vec.canvas.height, pad = a.vec.pad;
+    const cw = sw - pad * 2, ch = sh - pad * 2;
+    const k = contentW / cw;
+    return { src: a.vec.canvas, w: sw * k, h: sh * k, baseDy: pad * k, contentH: ch * k, aspect: ch / cw };
+  }
+  const aspect = a.img.height / a.img.width;
+  return { src: a.img, w: contentW, h: contentW * aspect, baseDy: 0, contentH: contentW * aspect, aspect };
+}
+function artAspect(key) {
+  const info = artDrawInfo(key, 1);
+  return info ? info.aspect : 1.2;
 }
 /** 에셋을 바닥 기준점(sx, sy)에 그린다. lift = 바닥에서 띄울 픽셀 */
 function drawArt(key, sx, sy, lift = 0, scale = 1) {
-  const a = ART[key];
-  if (!a || !a.ready) return false;
-  const size = ART_SIZE[key] || { w: 40 };
-  const w = size.w * scale;
-  const h = w * (a.img.height / a.img.width);
-  ctx.drawImage(a.img, sx - w / 2, sy - h + lift, w, h);
+  const info = artDrawInfo(key, scale);
+  if (!info) return false;
+  ctx.drawImage(info.src, sx - info.w / 2, sy - info.h + info.baseDy + lift, info.w, info.h);
   return true;
 }
 function artHeight(key, scale = 1) {
-  const a = ART[key];
-  if (!a || !a.ready) return 34;
-  const size = ART_SIZE[key] || { w: 40 };
-  return size.w * scale * (a.img.height / a.img.width);
+  const info = artDrawInfo(key, scale);
+  return info ? info.contentH : 34;
 }
 
 /** 바닥 접지 그림자 — 부드러운 타원 (다이오라마 느낌). g 를 주면 그 캔버스에 그린다(기본: 현재 장면 ctx) */
@@ -819,14 +1218,18 @@ function hueDist(a, b) {
 function primeCharSprite(name) {
   const a = ART[name];
   if (!a || !a.ready || CHAR_PRIME[name]) return;
+  // 모던 카툰 벡터 모드에서는 벡터화 캔버스(윤곽선 포함)를 작업 원본으로 쓴다
+  const useVec = isCartoon() && a.vec && a.vec.ready;
+  const base = useVec ? a.vec.canvas : a.img;
+  const bw = useVec ? a.vec.canvas.width : a.img.width, bh = useVec ? a.vec.canvas.height : a.img.height;
   const h = CHAR_WORK_H;
-  const w = Math.max(1, Math.round(h * a.img.width / a.img.height));
+  const w = Math.max(1, Math.round(h * bw / bh));
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   const g = c.getContext('2d');
   g.imageSmoothingEnabled = true;
   if ('imageSmoothingQuality' in g) g.imageSmoothingQuality = 'high';
-  g.drawImage(a.img, 0, 0, w, h);
+  g.drawImage(base, 0, 0, w, h);
   const data = g.getImageData(0, 0, w, h);
   // 윤곽·그림자를 뺀 ‘몸 색’ 대표 색조 찾기 (불투명 픽셀만)
   const bins = new Array(24).fill(0);
@@ -844,6 +1247,16 @@ function primeCharSprite(name) {
   let best = 0, bestN = -1;
   bins.forEach((n, i) => { if (n > bestN) { bestN = n; best = i; } });
   CHAR_PRIME[name] = { canvas: c, data, bodyHue: best * 15 + 7 };
+}
+
+/** 화풍이 바뀌면 캐릭터 작업 캐시를 새 화풍으로 다시 만든다 (미리보기 포함) */
+function resetCharSprites() {
+  for (const k of Object.keys(CHAR_PRIME)) delete CHAR_PRIME[k];
+  CHAR_CACHE.clear();
+  for (const key of Object.keys(ART)) {
+    if (key.startsWith('char_') && ART[key] && ART[key].ready) primeCharSprite(key);
+  }
+  refreshCharPreviews();
 }
 
 function charSprite(style, cfg) {
@@ -1252,8 +1665,50 @@ function drawTileSide(g, dir, sx, sy, D, p, seed) {
   g.restore();
 }
 
-/** 지형 경계(종류가 바뀌는 곳) 부드러운 선 */
+/** 카툰 벡터용 절벽 옆면 — 두 단 셀 채색(위 흙·아래 그늘) + 잔디 립 + 짙은 잉크 아래 윤곽선 */
+function drawTileSideCartoon(g, dir, sx, sy, D, p, seed) {
+  if (D <= 0) return;
+  const x0 = dir === 'se' ? sx : sx - 16, y0 = dir === 'se' ? sy + 16 : sy + 8;
+  const x1 = dir === 'se' ? sx + 16 : sx, y1 = dir === 'se' ? sy + 8 : sy + 16;
+  const ymin = Math.min(y0, y1), ymax = Math.max(y0, y1);
+  const lip = clamp(D * 0.26, 3.5, 8);
+  g.save();
+  g.beginPath();
+  g.moveTo(x0, y0); g.lineTo(x1, y1); g.lineTo(x1, y1 + D); g.lineTo(x0, y0 + D); g.closePath();
+  g.clip();
+  // 흙 벽면 — 위는 밝은 흙, 아래는 그늘 흙 (깔끔한 셀 채색)
+  g.fillStyle = p.soil1;
+  g.fillRect(Math.min(x0, x1) - 1, ymin - 1, Math.abs(x1 - x0) + 2, ymax - ymin + D + 2);
+  g.fillStyle = p.soil2;
+  g.beginPath();
+  g.moveTo(x0, y0 + D * 0.56); g.lineTo(x1, y1 + D * 0.56);
+  g.lineTo(x1, y1 + D + 2); g.lineTo(x0, y0 + D + 2); g.closePath();
+  g.fill();
+  // 잔디 립 — 잎이 흙 위로 살짝 내려온 모양
+  g.fillStyle = p.lip;
+  g.beginPath();
+  g.moveTo(x0, y0 - 1); g.lineTo(x1, y1 - 1);
+  for (let i = 8; i >= 0; i--) {
+    const k = i / 8, x = x0 + (x1 - x0) * k;
+    const yy = y0 + (y1 - y0) * k + lip + (i % 2 ? 1.7 : -1.3);
+    g.lineTo(x, yy);
+  }
+  g.closePath(); g.fill();
+  g.restore();
+  // 윤곽선 — 아래 변과 잡디 립 경계를 짙은 잉크로
+  g.save();
+  g.strokeStyle = CARTOON_INK; g.lineWidth = 1.8; g.lineCap = 'round'; g.lineJoin = 'round';
+  g.beginPath(); g.moveTo(x0, y0 + D); g.lineTo(x1, y1 + D); g.stroke();
+  g.strokeStyle = 'rgba(29,22,15,.55)'; g.lineWidth = 1.4;
+  g.beginPath();
+  g.moveTo(x0, y0 + lip); g.lineTo(x1, y1 + lip);
+  g.stroke();
+  g.restore();
+}
+
+/** 지형 경계(종류가 바뀌는 곳) — 3D 디오라마: 부드러운 선 · 모던 카툰 벡터: 짙은 잉크/흰 물거품 선 */
 function drawTileSeams() {
+  const cart = isCartoon();
   const line = (x1, y1, x2, y2) => {
     ctx.beginPath();
     ctx.moveTo(x1, y1 + 0.5);
@@ -1261,8 +1716,9 @@ function drawTileSeams() {
     ctx.stroke();
   };
   ctx.save();
-  ctx.lineWidth = 1;
+  ctx.lineWidth = cart ? 1.8 : 1;
   ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
   for (let y = 0; y < MAP_N; y++) {
     for (let x = 0; x < MAP_N; x++) {
       const i = idxOf(x, y);
@@ -1278,7 +1734,13 @@ function drawTileSeams() {
           const backEdge = ny < 0 || nx < 0;
           const frontEdge = nx >= MAP_N || ny >= MAP_N;
           if (backEdge && !frontEdge) {
-            ctx.strokeStyle = 'rgba(74,51,40,.22)';
+            if (cart) {
+              ctx.strokeStyle = 'rgba(29,22,15,.72)';
+              ctx.lineWidth = 2;
+            } else {
+              ctx.strokeStyle = 'rgba(74,51,40,.22)';
+              ctx.lineWidth = 1;
+            }
             line(seg[0], seg[1], seg[2], seg[3]);
           }
           continue;
@@ -1287,6 +1749,19 @@ function drawTileSeams() {
         if ((T.tiles[j] || 'g') === kind) continue;
         if ((T.heights[j] || 0) !== z) continue;
         const nk = T.tiles[j] || 'g';
+        if (cart) {
+          if (kind === 'w' || nk === 'w') {
+            // 개울 가장자리 — 또렷한 흰 물거품 선 + 옅은 잉크 테두리
+            ctx.strokeStyle = 'rgba(29,22,15,.38)'; ctx.lineWidth = 2.6;
+            line(seg[0], seg[1] + 1.2, seg[2], seg[3] + 1.2);
+            ctx.strokeStyle = 'rgba(255,255,255,.88)'; ctx.lineWidth = 2.1;
+            line(seg[0], seg[1], seg[2], seg[3]);
+          } else {
+            ctx.strokeStyle = 'rgba(29,22,15,.50)'; ctx.lineWidth = 1.7;
+            line(seg[0], seg[1], seg[2], seg[3]);
+          }
+          continue;
+        }
         if (kind === 'w') {
           ctx.strokeStyle = 'rgba(236,253,255,.55)';
           line(seg[0], seg[1], seg[2], seg[3]);
@@ -1395,6 +1870,7 @@ function drawGreenhouseCrops(sx, sy) {
     ctx.beginPath(); ctx.ellipse(x, y + r * 0.7, r * 0.9, r * 0.42, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = info.c;
     ctx.beginPath(); ctx.ellipse(x, y, r * 0.78, r, 0, 0, Math.PI * 2); ctx.fill();
+    if (isCartoon()) { ctx.save(); ctx.strokeStyle = CARTOON_INK; ctx.lineWidth = 1.1; ctx.stroke(); ctx.restore(); }
     ctx.fillStyle = 'rgba(255,255,255,.4)';
     ctx.beginPath(); ctx.ellipse(x - r * 0.25, y - r * 0.3, r * 0.3, r * 0.35, -0.4, 0, Math.PI * 2); ctx.fill();
   }
@@ -1412,6 +1888,8 @@ const FENCE_INFO = { houses: [], farms: [], segments: 0, gaps: 0, drawn: [] };
 function drawFenceSeg(g, ax, ay, bx, by, style, seed) {
   const len = Math.hypot(bx - ax, by - ay);
   if (len < 1) return;
+  const cart = isCartoon();
+  const inkStroke = cart ? CARTOON_INK : null;
   const P = (t, up) => [ax + (bx - ax) * t, ay + (by - ay) * t - (up || 0)];
   g.save();
   g.lineCap = 'round';
@@ -1431,9 +1909,9 @@ function drawFenceSeg(g, ax, ay, bx, by, style, seed) {
     for (let k = 0; k < 3; k++) {
       const [px, py] = P(0.2 + k * 0.3, 0);
       const h = 8.4 + (k === 1 ? 0.8 : 0);
-      g.fillStyle = '#fff6e2';
-      g.strokeStyle = '#7a5630';
-      g.lineWidth = 1.05;
+      g.fillStyle = cart ? '#fffaf0' : '#fff6e2';
+      g.strokeStyle = inkStroke || '#7a5630';
+      g.lineWidth = cart ? 1.35 : 1.05;
       g.beginPath();
       if (g.roundRect) g.roundRect(px - 1.5, py - h, 3.0, h, 1.1); else g.rect(px - 1.5, py - h, 3.0, h);
       g.fill(); g.stroke();
@@ -1443,9 +1921,9 @@ function drawFenceSeg(g, ax, ay, bx, by, style, seed) {
     // 양 끝 나무 기둥 + 둥근 기둥머리
     for (const t of [0, 1]) {
       const [px, py] = P(t, 0);
-      g.fillStyle = '#b07a45';
-      g.strokeStyle = '#5c3a1e';
-      g.lineWidth = 1.1;
+      g.fillStyle = cart ? '#c98d52' : '#b07a45';
+      g.strokeStyle = inkStroke || '#5c3a1e';
+      g.lineWidth = cart ? 1.4 : 1.1;
       g.beginPath();
       if (g.roundRect) g.roundRect(px - 2.1, py - 10.4, 4.2, 10.4, 1.4); else g.rect(px - 2.1, py - 10.4, 4.2, 10.4);
       g.fill(); g.stroke();
@@ -1457,9 +1935,9 @@ function drawFenceSeg(g, ax, ay, bx, by, style, seed) {
   } else {
     // 통나무 가로 레일 2줄
     for (const [up, th] of [[4.3, 2.5], [8.0, 2.3]]) {
-      g.strokeStyle = '#4f3219'; g.lineWidth = th + 1.4;
+      g.strokeStyle = inkStroke || '#4f3219'; g.lineWidth = cart ? th + 2.0 : th + 1.4;
       g.beginPath(); g.moveTo(...P(0, up)); g.lineTo(...P(1, up)); g.stroke();
-      g.strokeStyle = '#bd8550'; g.lineWidth = th;
+      g.strokeStyle = cart ? '#d99a5e' : '#bd8550'; g.lineWidth = th;
       g.beginPath(); g.moveTo(...P(0, up)); g.lineTo(...P(1, up)); g.stroke();
       g.strokeStyle = 'rgba(255,232,190,.62)'; g.lineWidth = 0.9;
       g.beginPath(); g.moveTo(...P(0, up - th * 0.32)); g.lineTo(...P(1, up - th * 0.32)); g.stroke();
@@ -1468,9 +1946,9 @@ function drawFenceSeg(g, ax, ay, bx, by, style, seed) {
     for (const t of [0, 1]) {
       const [px, py] = P(t, 0);
       const hh = (Math.floor(hash2(Math.round(px), Math.round(py), seed + 5) * 3) === 0) ? 1.1 : 0;
-      g.fillStyle = '#a56f3f';
-      g.strokeStyle = '#4a2f18';
-      g.lineWidth = 1.1;
+      g.fillStyle = cart ? '#c98d52' : '#a56f3f';
+      g.strokeStyle = inkStroke || '#4a2f18';
+      g.lineWidth = cart ? 1.4 : 1.1;
       g.beginPath();
       if (g.roundRect) g.roundRect(px - 2.4, py - 11.2 - hh, 4.8, 11.2 + hh, 1.5); else g.rect(px - 2.4, py - 11.2 - hh, 4.8, 11.2 + hh);
       g.fill(); g.stroke();
@@ -1597,6 +2075,7 @@ function buildTerrainLayer() {
   const prev = ctx;
   ctx = g;
   const ts = 0;
+  const cart = isCartoon();
   drawIslandShadow();
   // 타일 (뒤 → 앞)
   for (let d = 0; d <= 2 * (MAP_N - 1); d++) {
@@ -1612,12 +2091,21 @@ function buildTerrainLayer() {
       const zSE = x + 1 >= MAP_N ? -(CLIFF / ZS) : (T.heights[idxOf(x + 1, y)] || 0);
       const dSW = Math.round((z - zSW) * ZS);
       const dSE = Math.round((z - zSE) * ZS);
-      if (dSW > 0) drawTileSide(ctx, 'sw', sx, sy, Math.min(dSW, 64), p, x * 31 + y * 17);
-      if (dSE > 0) drawTileSide(ctx, 'se', sx, sy, Math.min(dSE, 64), p, x * 13 + y * 29);
+      const sideFn = isCartoon() ? drawTileSideCartoon : drawTileSide;
+      if (dSW > 0) sideFn(ctx, 'sw', sx, sy, Math.min(dSW, 64), p, x * 31 + y * 17);
+      if (dSE > 0) sideFn(ctx, 'se', sx, sy, Math.min(dSE, 64), p, x * 13 + y * 29);
       const hsh = hash2(x, y, 3);
       const v = hsh > 0.93 ? 4 : hsh > 0.72 ? 3 : hsh > 0.5 ? 2 : hsh > 0.28 ? 1 : 0;
       const top = TOP[kind + v];
       if (top) ctx.drawImage(top, sx - 16.75, sy - 0.38, 33.5, 16.75);
+      if (cart && kind === 'g' && hash2(x, y, 131) > 0.9) {
+        // 카툰 벡터 풀밭 — 드물고 자연스럽게 흩어진 윤곽 있는 꽃 (타일 좌표 시드로 위치·색·크기가 다르다)
+        const fx = sx + (hash2(x, y, 211) - 0.5) * 18, fy = sy + 8 + (hash2(x, y, 233) - 0.5) * 7;
+        const fc = hash2(x, y, 173);
+        const petal = fc > 0.62 ? p.flower : fc > 0.28 ? p.flower2 : p.flower;
+        cartoonFlower(ctx, fx, fy, 3.9 + hash2(x, y, 251) * 1.4, petal, p.flower3 || '#fff7e0', 0.85);
+        if (hash2(x, y, 293) > 0.965) cartoonFlower(ctx, fx + 8, fy + 3.4, 3.1, p.flower, p.flower3 || '#fff7e0', 0.7);
+      }
       if (kind === 'w') {
         const hp = hash2(x, y, 71);
         if (hp > 0.965) ctx.drawImage(PAD_SPR, sx - 8.5, sy + 2.5, 17, 10.6);
@@ -1966,10 +2454,10 @@ function drawScene(ts) {
       const rp = S.npcRoam.get(n.id) || {};
       const moving = !!rp.moving;
       const phase = rp.phase || 0;
-      const nArt = ART[n.sprite];
-      const nImg = (nArt && nArt.ready) ? nArt.img : null;
+      const nInfo = artDrawInfo(n.sprite);
+      const nImg = nInfo ? nInfo.src : null;
       // 주민도 같은 걷기 방식 — 상체(위 72%) + 좌우 다리(아래 28%) 번갈아 내딛기, 통째로 뜨지 않는다
-      drawWalkSprite(ctx, nImg, artW(n.sprite), artHeight(n.sprite), o.sx, o.sy + 12, {
+      drawWalkSprite(ctx, nImg, nInfo ? nInfo.w : artW(n.sprite), nInfo ? nInfo.h : artHeight(n.sprite), o.sx, o.sy + 12 + (nInfo ? nInfo.baseDy : 0), {
         moving, phase, flip: (rp.facing || 1) < 0,
         idle: ts / 992 + n.x * 1.1
       });
@@ -2945,6 +3433,7 @@ function handle(m) {
       if (!S.village) break;
       if (!S.village.coop) S.village.coop = {};
       S.village.coop.treasure = m.treasure;
+      updateCoopTreasureCool();
       if (m.started) sfxPlay('fanfare');
       if (m.opened) sfxPlay('claim');
       break;
@@ -3914,12 +4403,29 @@ function dockCloseButtons() {
 /* ---------- 테마 ---------- */
 function setTheme(name, announce) {
   S.theme = PALETTES[name] ? name : 'default';
-  PAL = PALETTES[S.theme];
+  PAL = effectivePalette();
   document.body.dataset.theme = S.theme;
   localStorage.setItem(STORAGE.theme, S.theme);
   buildTiles();
+  S.terrainDirty = true;
   $$('#themeGrid .theme-card').forEach(b => b.classList.toggle('on', b.dataset.theme === S.theme));
   if (announce) toast(S.theme === 'default' ? '기본 테마' : S.theme === 'cba' ? '색각 배려 A · 적록' : '색각 배경 B · 청황', 'good');
+}
+
+/* ---------- 🖼️ 화풍(비주얼 스타일): 3D 디오라마 ↔ 모던 카툰 벡터 ---------- */
+const ART_STYLES = { diorama: '3D 디오라마', cartoon: '모던 카툰 벡터' };
+function isCartoon() { return S.artStyle === 'cartoon'; }
+function setArtStyle(name, announce) {
+  S.artStyle = ART_STYLES[name] ? name : 'diorama';
+  document.body.dataset.artStyle = S.artStyle;
+  try { localStorage.setItem(STORAGE.artStyle, S.artStyle); } catch (e) { /* 저장 금지 모드 */ }
+  if (isCartoon()) syncVectorSprites();
+  PAL = effectivePalette();
+  buildTiles();
+  S.terrainDirty = true;
+  resetCharSprites();          // 캐릭터 작업 캐시를 새 화풍(원본 ↔ 벡터)으로 다시 만든다
+  $$('#artStyleGrid .art-style-card').forEach(b => b.classList.toggle('on', b.dataset.artStyle === S.artStyle));
+  if (announce) toast(isCartoon() ? '🖼️ 화풍 · 모던 카툰 벡터' : '\uD83E\uDDF8 화풍 · 3D 디오라마', 'good');
 }
 
 /* ---------- 지형 공사 툴 ---------- */
@@ -5161,6 +5667,9 @@ function initGame() {
   $$('#uiThemeGrid .ui-theme-card').forEach(b => {
     b.onclick = () => setUiTheme(b.dataset.uiTheme, true);
   });
+  $$('#artStyleGrid .art-style-card').forEach(b => {
+    b.onclick = () => { if (b.dataset.artStyle !== S.artStyle) setArtStyle(b.dataset.artStyle, true); };
+  });
   initCoopUi();
 
   document.addEventListener('pointerdown', e => {
@@ -5192,6 +5701,7 @@ function openSettings() {
   PREVIEW_HOOKS = [preview];
   $$('#themeGrid .theme-card').forEach(b => b.classList.toggle('on', b.dataset.theme === S.theme));
   $$('#uiThemeGrid .ui-theme-card').forEach(b => b.classList.toggle('on', b.dataset.uiTheme === S.uiTheme));
+  $$('#artStyleGrid .art-style-card').forEach(b => b.classList.toggle('on', b.dataset.artStyle === S.artStyle));
   envSyncUi();
   audioUpdateUi();
   openModal('#mSettings');
@@ -5623,6 +6133,7 @@ function renderCoopBar() {
   bar.classList.toggle('done', m.progress >= m.goal);
 }
 function tickCoopUi() {
+  updateCoopTreasureCool();
   const bar = $('#coopMissionBar');
   if (!bar || bar.classList.contains('hidden')) return;
   const m = coopViewNow()?.mission;
@@ -5630,7 +6141,26 @@ function tickCoopUi() {
   const pr = $('#coopMissionProg'); if (pr) pr.textContent = `${m.progress}/${m.goal}`;
   const tm = $('#coopMissionTime'); if (tm) tm.textContent = fmtCoopTime(m.endsAt - serverNow());
 }
+/** 💎 보물찾기 쿨다운 남은 시간 안내 (참여자 드로어) */
+function treasureCooldownLeft() {
+  const tr = coopViewNow()?.treasure;
+  if (!tr || tr.active || !tr.nextAt) return 0;
+  return Math.max(0, tr.nextAt - serverNow());
+}
+function updateCoopTreasureCool() {
+  const el = $('#coopTreasureCool');
+  if (!el) return;
+  const left = treasureCooldownLeft();
+  if (left > 0) {
+    el.textContent = `💎 보물찾기 쿨다운 · ${fmtCoopTime(left)} 남음`;
+    el.classList.remove('hidden');
+  } else if (!el.classList.contains('hidden')) {
+    el.textContent = '';
+    el.classList.add('hidden');
+  }
+}
 function renderCoopHere() {
+  updateCoopTreasureCool();
   const box = $('#coopHere');
   if (!box || !S.me) return;
   const occ = coopOccupants();
@@ -5739,11 +6269,34 @@ function renderGiftModal() {
   $$('#mGift .amt-chip').forEach(b => b.classList.toggle('on', Number(b.dataset.amt) === giftState.amount));
   const picked = $('#giftPicked');
   if (picked) picked.textContent = giftState.key ? `${giftState.emoji} ${giftState.label} ×${giftState.amount}` : '보낼 아이템을 골라 주세요';
+  // 🎁 일일 선물 한도 안내 — 서버 권위 규칙(하루 총 10회 · 같은 대상 5회 · 1회 최대 10개)을 미리 보여 준다
+  const cd = S.me?.coopDaily || {};
+  const gTotal = cd.giftGiven || 0, gLimit = cd.giftLimit || 10;
+  const gTargetLimit = cd.giftSameTargetLimit || 5, gMax = cd.giftMaxAmount || 10;
+  const gTarget = giftState.toId ? ((cd.giftByTarget || {})[giftState.toId] || 0) : 0;
+  const totalFull = gTotal >= gLimit;
+  const targetFull = gTarget >= gTargetLimit;
+  const limitEl = $('#giftLimitInfo');
+  if (limitEl) {
+    limitEl.textContent = totalFull
+      ? `🎁 오늘 선물 ${gTotal}/${gLimit} · 한도 도달 (내일 다시)`
+      : targetFull
+        ? `🎁 이 친구에게 ${gTarget}/${gTargetLimit} · 한도 도달 (내일 다시)`
+        : `🎁 오늘 선물 ${gTotal}/${gLimit} · 이 친구에게 ${gTarget}/${gTargetLimit} · 1회 최대 ${gMax}개`;
+    limitEl.classList.toggle('full', totalFull || targetFull);
+  }
   const sendBtn = $('#giftSendBtn');
-  if (sendBtn) sendBtn.disabled = !giftState.key || !giftState.toId;
+  if (sendBtn) sendBtn.disabled = !giftState.key || !giftState.toId || totalFull || targetFull || giftState.amount > gMax;
 }
 function sendGift() {
   if (!giftState.key || !giftState.toId) return;
+  const cd = S.me?.coopDaily || {};
+  const gTotal = cd.giftGiven || 0, gLimit = cd.giftLimit || 10;
+  const gTargetLimit = cd.giftSameTargetLimit || 5, gMax = cd.giftMaxAmount || 10;
+  const gTarget = (cd.giftByTarget || {})[giftState.toId] || 0;
+  if (gTotal >= gLimit) { toast(`🎁 오늘 보낸 선물이 ${gLimit}회로 가득 찼어요! 내일 다시 선물해 주세요.`, 'bad'); return; }
+  if (gTarget >= gTargetLimit) { toast(`🎁 오늘 이 친구에게는 선물을 ${gTargetLimit}번까지 보낼 수 있어요. 내일 또 선물해 주세요!`, 'bad'); return; }
+  if (giftState.amount > gMax) { toast(`보낼 수량은 1~${gMax}개 사이로 정해 주세요.`, 'bad'); return; }
   send({ t: 'coop_gift', toId: giftState.toId, kind: giftState.kind, key: giftState.itemKey, amount: giftState.amount });
   sfxPlay('click');
   closeModal('#mGift');
@@ -5798,6 +6351,8 @@ function waterPlot(t) {
 /* ---------- 💎 광장 보물찾기 · 📸 기념사진 ---------- */
 function startCoopTreasure() {
   if (coopOccupants().length < 2) { toast('💎 보물찾기는 같은 마을에 2명 이상 모였을 때 시작할 수 있어요! 친구 코드로 놀러 와 보세요.', 'bad'); return; }
+  const left = treasureCooldownLeft();
+  if (left > 0) { toast(`💎 보물상자가 다시 나타나려면 ${fmtCoopTime(left)} 남았어요!`, 'bad'); return; }
   send({ t: 'coop_treasure_start' });
 }
 function buildPhotoPostcard() {
@@ -7105,6 +7660,11 @@ function initRoomParam() {
 
 /* ---------- 부팅 ---------- */
 function boot() {
+  // 화풍(비주얼 스타일)을 먼저 복원 — 타일 팔레트·벡터 스프라이트가 이 값으로 만들어진다
+  let savedArt = 'diorama';
+  try { savedArt = localStorage.getItem(STORAGE.artStyle) || 'diorama'; } catch (e) { savedArt = 'diorama'; }
+  S.artStyle = ART_STYLES[savedArt] ? savedArt : 'diorama';
+  document.body.dataset.artStyle = S.artStyle;
   loadArt();
   const savedTheme = localStorage.getItem(STORAGE.theme) || 'default';
   setTheme(savedTheme, false);
@@ -7237,7 +7797,10 @@ window.__porong = {
     const v = localToViewport(p.x, p.y);
     return { x: v.x, y: v.y, lx: p.x, ly: p.y };
   },
-  setUiTheme, setTheme,
+  setUiTheme, setTheme, setArtStyle, isCartoon,
+  get artStyle() { return S.artStyle; },
+  get vecReady() { return Object.keys(ART).filter(k => ART[k] && ART[k].vec && ART[k].vec.ready).length; },
+  vectorizeImage, syncVectorSprites,
   get uiTheme() { return S.uiTheme; },
   openShopModal, openTownHall, openMailbox, renderShop, renderTownhall, renderMailbox,
   get npcs() { return S.npcs; },
@@ -7311,6 +7874,7 @@ window.__porong = {
   maybeStartTutorial, tutorialNext, tutorialSkip, renderCoopBar, renderCoopHere, renderGuestbook,
   openGiftModal, renderGiftModal, sendGift, openCoopWater, renderCoopWater, waterPlot,
   startCoopTreasure, takeGroupPhoto, buildPhotoPostcard, downloadPhoto, openNpcAsk, renderTutorial,
+  treasureCooldownLeft, updateCoopTreasureCool,
   buildPhotoPostcardUrl() { try { return buildPhotoPostcard().toDataURL('image/png'); } catch (e) { return null; } },
   /* 🌦️ 날씨·시간대 & 🎵 오디오 검수 훅 */
   get fences() { return FENCE_INFO; },

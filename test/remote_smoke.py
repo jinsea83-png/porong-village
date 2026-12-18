@@ -736,12 +736,14 @@ async def main():
         # 🤝 Phase 8 — 개인 고유 마을 자동 생성 · 협동 5종 · NPC 선제 접근 · 첫 시작 튜토리얼 (원격)
         # =====================================================================
         cm8 = meta.get("coop") or {}
-        check("🆕 Phase8 /api/meta coop — 미션 300초 · 보물 120초 · 물주기 하루 5회(🪙10🌸2) · NPC 선제 접근 75초 · 보물상자 3개 · 튜토리얼 4단계",
+        check("🆕 Phase8 /api/meta coop — 미션 300초 · 보물 120초 · 물주기 하루 5회(🪙10🌸2) · NPC 선제 접근 75초 · 보물상자 3개 · 튜토리얼 4단계 · 어뷰징 방지(쿨다운 180초·선물 10/5/10)",
               cm8.get("missionSec") == 300 and cm8.get("treasureSec") == 120 and cm8.get("waterDailyLimit") == 5
               and (cm8.get("waterReward") or {}).get("coins") == 10 and (cm8.get("waterReward") or {}).get("seed") == 2
               and cm8.get("npcApproachSec") == 75 and cm8.get("treasureCount") == 3 and len(cm8.get("tutorialSteps") or []) == 4
-              and cm8.get("tutorialRewardText") == "🪙+100 · 🪵+20 · 🌸+15 · 🌰+1",
-              json.dumps({k: cm8.get(k) for k in ("missionSec", "treasureSec", "waterDailyLimit", "npcApproachSec", "treasureCount")}, ensure_ascii=False))
+              and cm8.get("tutorialRewardText") == "🪙+100 · 🪵+20 · 🌸+15 · 🌰+1"
+              and cm8.get("treasureCooldownSec") == 180 and cm8.get("giftDailyLimit") == 10
+              and cm8.get("giftSameTargetDailyLimit") == 5 and cm8.get("giftMaxAmount") == 10,
+              json.dumps({k: cm8.get(k) for k in ("missionSec", "treasureSec", "waterDailyLimit", "npcApproachSec", "treasureCount", "treasureCooldownSec", "giftDailyLimit", "giftSameTargetDailyLimit", "giftMaxAmount")}, ensure_ascii=False))
 
         stA, JA = join_personal("스모크개인A", "gardener")
         stB, JB = join_personal("스모크개인B", "fox")
@@ -847,6 +849,23 @@ async def main():
                   and "스모크개인A" in toastG8.get("text", "") and "목재 ×3" in toastG8.get("text", ""),
                   json.dumps({"gIn": gIn, "toast": toastG8.get("text"), "yGA_wood": yGA["me"]["mats"]["wood"]}, ensure_ascii=False)[:300])
 
+            # 🎁 선물 어뷰징 방지(원격) — 같은 대상 하루 5회 · 6회째 거절 · 하루 총 10회 상한
+            lim_ok = 0
+            for i in range(4):
+                mk = wA.mark()
+                await wA.send({"t": "coop_gift", "toId": JB.get("playerId"), "kind": "mat", "key": "wood", "amount": 1})
+                try:
+                    await wA.wait("toast", lambda m: "선물을 보냈어요" in (m.get("text") or "") and "이 친구에게" in (m.get("text") or ""), timeout=8, frm=mk)
+                    lim_ok += 1
+                except (TimeoutError, asyncio.TimeoutError):
+                    pass
+            mkG6 = wA.mark()
+            await wA.send({"t": "coop_gift", "toId": JB.get("playerId"), "kind": "mat", "key": "wood", "amount": 1})
+            g6 = await wA.wait("toast", lambda m: m.get("kind") == "bad" and m.get("code") == "gift-target-limit", timeout=8, frm=mkG6)
+            check("🆕 Phase8 협동2 어뷰징 방지: 같은 친구에게 하루 5회까지 선물 성공 → 6회째 서버가 gift-target-limit 으로 거절(안내 토스트)",
+                  lim_ok == 4 and g6 is not None and "5번" in (g6.get("text") or ""),
+                  json.dumps({"lim_ok": lim_ok, "g6": g6 and g6.get("text")}, ensure_ascii=False)[:240])
+
             # 🎯 반짝 협동 미션 — 2명 이상 모이면 자동 시작 · 함께 수확해 기여 합산 · 전원 보상
             misS = await wA.wait("coop-mission", lambda m: bool((m.get("mission") or {}).get("active")), timeout=10, frm=0)
             misB = await wB.wait("coop-mission", lambda m: bool((m.get("mission") or {}).get("active")), timeout=10, frm=0)
@@ -946,9 +965,17 @@ async def main():
                     trStatus = vv
                 except (TimeoutError, asyncio.TimeoutError):
                     break
-            check("🆕 Phase8 협동4: 남은 상자까지 열면 한 판 종료(status:done · remaining 0)",
-                  trStatus is not None and (trStatus.get("treasure") or {}).get("status") == "done" and (trStatus.get("treasure") or {}).get("remaining") == 0,
+            check("🆕 Phase8 협동4: 남은 상자까지 열면 한 판 종료(status:done · remaining 0 · 쿨다운 180초 메타)",
+                  trStatus is not None and (trStatus.get("treasure") or {}).get("status") == "done" and (trStatus.get("treasure") or {}).get("remaining") == 0
+                  and (trStatus.get("treasure") or {}).get("cooldownMs") == 180000 and (trStatus.get("treasure") or {}).get("cooldownRemainingMs", 0) > 0,
                   json.dumps((trStatus or {}).get("treasure", {}).get("status")))
+            # 💎 보물찾기 쿨다운(원격) — 한 판 종료 직후 재시작 거절 + 남은 시간 안내
+            mkTC = wB.mark()
+            await wB.send({"t": "coop_treasure_start"})
+            gTC = await wB.wait("toast", lambda m: m.get("kind") == "bad" and m.get("code") == "cooldown", timeout=8, frm=mkTC)
+            check("🆕 Phase8 협동4 어뷰징 방지: 한 판 종료 직후 다시 시작하면 쿨다운(180초) 거절 + 남은 시간 안내",
+                  gTC is not None and "남았" in (gTC.get("text") or "") and "쿨다운" in (gTC.get("text") or ""),
+                  json.dumps(gTC and gTC.get("text"), ensure_ascii=False)[:200])
 
             # 📸 나란히 기념사진 & 📖 방명록 스탬프
             mP8 = wA.mark(); mP8B = wB.mark()
@@ -1007,8 +1034,8 @@ async def main():
             idx8 = requests.get(f"{BASE}/", timeout=30).text
             app8 = requests.get(f"{BASE}/app.js", timeout=30).text
             check("🆕 Phase8 클라이언트 배포 확인: 로비 고급 옵션(roomAdv · 내 마을 시작하기) · 튜토리얼(토토 할머니) · 협동 미션바/참여자 패널 · 선물/물주기/주민제안/기념사진 모달 · 방명록 탭",
-                  all(k in idx8 for k in ('id="roomAdv"', "내 마을 시작하기", 'id="tutorial"', 'id="tutNext"', 'id="tutSkip"', 'id="coopMissionBar"', 'id="btnCoopWater"', 'id="btnCoopGift"', 'id="btnCoopPhoto"', 'id="btnCoopTreasure"', 'id="mGift"', 'id="mCoopWater"', 'id="mNpcAsk"', 'id="mPhoto"', 'data-thtab="guestbook"'))
-                  and all(k in app8 for k in ("function anyModalOpen()", "function buildPhotoPostcard()", "function takeGroupPhoto()", "function waterPlot(", "function sendGift()", "function openNpcAsk()", "function maybeStartTutorial()", "villageKeyOf"))
+                  all(k in idx8 for k in ('id="roomAdv"', "내 마을 시작하기", 'id="tutorial"', 'id="tutNext"', 'id="tutSkip"', 'id="coopMissionBar"', 'id="btnCoopWater"', 'id="btnCoopGift"', 'id="btnCoopPhoto"', 'id="btnCoopTreasure"', 'id="mGift"', 'id="mCoopWater"', 'id="mNpcAsk"', 'id="mPhoto"', 'data-thtab="guestbook"', 'id="artStyleGrid"', 'data-art-style="cartoon"', 'id="giftLimitInfo"', 'id="coopTreasureCool"'))
+                  and all(k in app8 for k in ("function anyModalOpen()", "function buildPhotoPostcard()", "function takeGroupPhoto()", "function waterPlot(", "function sendGift()", "function openNpcAsk()", "function maybeStartTutorial()", "villageKeyOf", "function setArtStyle(", "function vectorizeImage(", "function updateCoopTreasureCool(", "treasureCooldownLeft", "giftSameTargetLimit"))
                   and not re.search(r'id="roomCode"[^>]*value="PORONG-HOME"', idx8),
                   "")
         finally:

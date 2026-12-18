@@ -18,7 +18,7 @@ import {
 } from '../src/world.js';
 import { generateVillage, blockProtected, blockTiles, BLOCK, MAP_N, blockCount, MAP_TILES, PLAZA, GH, isVillageRoad, isYardTile, isFarmTile, FARM_PLOTS, PRESET_ORDER, countWater } from '../src/terrain.js';
 import { ensureNpcState, DAILY_TALK_CAP, DAILY_CAP_MSG, GIFT_ITEMS, GIFT_ORDER } from '../src/npc.js';
-import { COOP, TUTORIAL_STEPS, TUTORIAL_REWARD, TUTORIAL_REWARD_TEXT, MISSION_DEFS, NPC_ASK_REWARD, GUESTBOOK_STAMPS, TUTORIAL_REWARD_TEXT as TUT_TEXT } from '../src/coop.js';
+import { COOP, TUTORIAL_STEPS, TUTORIAL_REWARD, TUTORIAL_REWARD_TEXT, MISSION_DEFS, NPC_ASK_REWARD, GUESTBOOK_STAMPS, TUTORIAL_REWARD_TEXT as TUT_TEXT, giftApply } from '../src/coop.js';
 
 const PORT = 4311;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -197,6 +197,33 @@ const run = async () => {
       && meta.greenhouse?.rarePlants?.length === 8
       && meta.greenhouse.breeds.every(b => b.preferred && !!b.aura && /프리셋|교배/.test(b.conditionHint || '')),
       JSON.stringify({ levels: meta.greenhouse?.levels?.map(l => l.slots), presets: meta.greenhouse?.presets?.map(p => p.name), rare: meta.greenhouse?.rarePlants?.length }));
+
+    // ---- 🎁 선물 일일 제한 · 💎 보물찾기 쿨다운 기본값 + 서버 권위 로직 단위 검증 ----
+    check('🆕 협동 어뷰징 방지 기본 설정: 보물찾기 쿨다운 기본 180초(3분) · 선물 하루 총 10회 / 같은 대상 5회 / 1회 최대 10개 (env 로 테스트 단축)',
+      COOP.treasureCooldownMs === 180000 && COOP.giftDailyLimit === 10 && COOP.giftSameTargetDailyLimit === 5 && COOP.giftMaxAmount === 10
+      && meta.coop?.treasureCooldownSec === 2 && meta.coop?.giftDailyLimit === 10 && meta.coop?.giftSameTargetDailyLimit === 5 && meta.coop?.giftMaxAmount === 10,
+      JSON.stringify({ defaultCd: COOP.treasureCooldownMs, serverCd: meta.coop?.treasureCooldownSec, g: [COOP.giftDailyLimit, COOP.giftSameTargetDailyLimit, COOP.giftMaxAmount] }));
+    {
+      const uA = { id: 'uA', mats: { wood: 100, seed: 50, stone: 0 }, gems: 0, rareSeeds: 0 };
+      const uB = { id: 'uB', mats: { wood: 0, seed: 0, stone: 0 }, gems: 0, rareSeeds: 0 };
+      const uC = { id: 'uC', mats: { wood: 0, seed: 0, stone: 0 }, gems: 0, rareSeeds: 0 };
+      const fiveB = []; for (let i = 0; i < 5; i++) fiveB.push(giftApply(uA, uB, { kind: 'mat', key: 'wood', amount: 1 }));
+      const sixthB = giftApply(uA, uB, { kind: 'mat', key: 'wood', amount: 1 });
+      const fiveC = []; for (let i = 0; i < 5; i++) fiveC.push(giftApply(uA, uC, { kind: 'mat', key: 'wood', amount: 1 }));
+      const eleventh = giftApply(uA, uC, { kind: 'mat', key: 'wood', amount: 1 });
+      const overMax = giftApply(uA, uB, { kind: 'mat', key: 'wood', amount: 11 });
+      check('🆕 선물 어뷰징 방지(서버 권위 로직): 같은 대상 5회 성공 · 6회째 gift-target-limit 거절 · 총 10회 뒤 11회째 gift-daily-limit 거절 · 1회 10개 초과 bad-amount',
+        fiveB.every(r => r.ok) && uB.mats.wood === 5 && sixthB.ok === false && sixthB.code === 'gift-target-limit' && /5번/.test(sixthB.error || '')
+        && fiveC.every(r => r.ok) && uC.mats.wood === 5 && uA.coop.giftGiven === 10 && uA.coop.giftByTarget.uB === 5 && uA.coop.giftByTarget.uC === 5
+        && eleventh.ok === false && eleventh.code === 'gift-daily-limit' && /10회/.test(eleventh.error || '')
+        && overMax.ok === false && overMax.code === 'bad-amount' && uB.mats.wood === 5 && uA.mats.wood === 90,
+        JSON.stringify({ sixthB, eleventh, overMax, coop: { g: uA.coop.giftGiven, b: uA.coop.giftByTarget }, woodA: uA.mats.wood }));
+      uA.coop.date = '2000-01-01';
+      const nextDayGift = giftApply(uA, uB, { kind: 'mat', key: 'wood', amount: 1 });
+      check('🆕 선물 일일 제한: 날짜가 바뀌면 카운트 초기화(다음 날 다시 선물 가능 · giftGiven 1 · 대상별 카운트 새로)',
+        nextDayGift.ok === true && uA.coop.giftGiven === 1 && uA.coop.giftByTarget.uB === 1 && uA.coop.giftByTarget.uC === undefined,
+        JSON.stringify({ g: uA.coop.giftGiven, b: uA.coop.giftByTarget }));
+    }
 
     // ---- 자유 입장: 방 코드·닉네임·캐릭터 외형 (관계 태그 없음) ----
     const jA = await join({ nick: '지우', style: 'florist', avatar: { skin: 0, outfit: 0, hat: 0 } });
@@ -1924,6 +1951,70 @@ const run = async () => {
       const badGift = await PA.waitFor('toast', 3000, m => m.kind === 'bad', mBadGift).catch(() => null);
       check('Phase 8: 협동2 — 같은 마을에 없는 사람에게는 선물 불가(거절)', !!badGift, badGift && badGift.text);
 
+      // ---- 5-2) 🎁 선물 일일 제한 (WS · 서버 권위) — 같은 대상 하루 5회 · 하루 총 10회 · 1회 최대 10개 ----
+      const mVisitPC = PC.mark();
+      PC.send({ t: 'visit_code', code: pB0.body.snapshot.me.friendCode });
+      const plVisitPC = await PC.waitFor('place', 4000, m => m.visit === true, mVisitPC).catch(() => null);
+      check('🆕 선물 일일 제한 준비: 세 번째 친구(PC)가 친구 코드로 PB 마을에 놀러 옴', !!plVisitPC && plVisitPC.place === `${roomB.code}:${pB0.body.playerId}`,
+        JSON.stringify(plVisitPC && plVisitPC.place));
+      // PA는 지금까지 PB에게 2번 선물(목재 3개 · 바질 1개) → 같은 대상 3번 더 보내 5/5 채운다
+      const mG3 = PA.mark();
+      let g3ok = 0;
+      for (let i = 0; i < 3; i++) {
+        const mk = PA.mark();
+        PA.send({ t: 'coop_gift', toId: pB0.body.playerId, kind: 'mat', key: 'wood', amount: 1 });
+        const tt = await PA.waitFor('toast', 3000, m => m.kind === 'good' && /선물을 보냈어요/.test(m.text || ''), mk).catch(() => null);
+        if (tt) g3ok++;
+      }
+      const tFor5 = await PA.waitFor('toast', 3000, m => m.kind === 'good' && /이 친구에게 5\/5/.test(m.text || ''), mG3).catch(() => null);
+      check('🆕 선물 일일 제한(WS): 같은 친구에게 오늘 5번째까지 선물 성공 · 보낸 토스트에 (오늘 선물 5/10 · 이 친구에게 5/5) 표시',
+        g3ok === 3 && !!tFor5, JSON.stringify({ g3ok, t: tFor5 && tFor5.text }));
+      // 6번째 → 같은 대상 일일 한도 거절 (code gift-target-limit · 재고 변화 없음)
+      await sleep(220);   // 5번째 선물의 도착 알림(coop-gift-in/you)이 PB 에 도착할 여유를 둔다
+      const wdPB5 = PB.msgs.filter(m => m.t === 'you').pop()?.me.mats.wood ?? -1;
+      const wdPA5 = PA.msgs.filter(m => m.t === 'you').pop()?.me.mats.wood ?? -1;
+      const mG6 = PA.mark(); const mG6B = PB.mark();
+      PA.send({ t: 'coop_gift', toId: pB0.body.playerId, kind: 'mat', key: 'wood', amount: 1 });
+      const g6bad = await PA.waitFor('toast', 3000, m => m.kind === 'bad', mG6).catch(() => null);
+      await sleep(250);
+      check('🆕 선물 일일 제한(WS): 같은 친구에게 6번째 선물은 서버가 거절(gift-target-limit · "이 친구에게는 선물을 5번까지" 안내 · 상대에게 도착 연출·재고 변동 없음)',
+        !!g6bad && g6bad.code === 'gift-target-limit' && /5번/.test(g6bad.text || '')
+        && !PB.msgs.slice(mG6B).some(m => m.t === 'coop-gift-in')
+        && (PB.msgs.filter(m => m.t === 'you').pop()?.me.mats.wood ?? -1) === wdPB5
+        && (PA.msgs.filter(m => m.t === 'you').pop()?.me.mats.wood ?? -1) === wdPA5,
+        JSON.stringify({ g6bad: g6bad && { code: g6bad.code, text: g6bad.text }, wdPB5, wdPA5 }));
+      // 두 번째 대상 PC에게 5번 선물 → 하루 총 10회 도달
+      let gCok = 0;
+      for (let i = 0; i < 5; i++) {
+        const mk = PA.mark();
+        PA.send({ t: 'coop_gift', toId: pC0.body.playerId, kind: 'mat', key: 'wood', amount: 1 });
+        const tt = await PA.waitFor('toast', 3000, m => m.kind === 'good' && /선물을 보냈어요/.test(m.text || ''), mk).catch(() => null);
+        if (tt) gCok++;
+      }
+      const youTotal = await PA.waitFor('you', 3000, m => m.me.coopDaily && m.me.coopDaily.giftGiven === 10, mG3).catch(() => null);
+      check('🆕 선물 일일 제한(WS): 다른 친구(PC)에게 5번 더 보내 하루 총 10/10 도달 · me.coopDaily.giftGiven 10 · 대상별 5/5 · 상한 메타(10/5/10) 노출',
+        gCok === 5 && !!youTotal && youTotal.me.coopDaily.giftLimit === 10 && youTotal.me.coopDaily.giftSameTargetLimit === 5 && youTotal.me.coopDaily.giftMaxAmount === 10
+        && youTotal.me.coopDaily.giftByTarget[pB0.body.playerId] === 5 && youTotal.me.coopDaily.giftByTarget[pC0.body.playerId] === 5,
+        JSON.stringify({ gCok, daily: youTotal && youTotal.me.coopDaily }));
+      // 11번째 → 하루 총 한도 거절
+      const mG11 = PA.mark();
+      PA.send({ t: 'coop_gift', toId: pC0.body.playerId, kind: 'mat', key: 'wood', amount: 1 });
+      const g11bad = await PA.waitFor('toast', 3000, m => m.kind === 'bad', mG11).catch(() => null);
+      await sleep(200);
+      check('🆕 선물 일일 제한(WS): 하루 10회를 채운 뒤 11번째 선물은 거절(gift-daily-limit · "오늘 보낸 선물이 10회로 가득" 안내)',
+        !!g11bad && g11bad.code === 'gift-daily-limit' && /10회/.test(g11bad.text || ''),
+        JSON.stringify(g11bad && { code: g11bad.code, text: g11bad.text }));
+      // 한 번에 최대 수량(10개) 초과 → bad-amount
+      const mGAmt = PC.mark();
+      PC.send({ t: 'coop_gift', toId: pB0.body.playerId, kind: 'mat', key: 'wood', amount: 11 });
+      const gAmtBad = await PC.waitFor('toast', 3000, m => m.kind === 'bad', mGAmt).catch(() => null);
+      check('🆕 선물 일일 제한(WS): 한 번에 최대 수량(10개)을 넘긴 11개 선물은 거절(bad-amount · "1~10개 사이")',
+        !!gAmtBad && gAmtBad.code === 'bad-amount' && /1~10개/.test(gAmtBad.text || ''), gAmtBad && gAmtBad.text);
+      // PC는 자기 마을로 돌아간다 (뒤 협동 미션·기념사진·방명록 테스트는 PA·PB 2명 기준)
+      const mPCHome = PC.mark();
+      PC.send({ t: 'goto', place: pC0.body.playerId });
+      await PC.waitFor('place', 3000, m => m.visit !== true, mPCHome).catch(() => null);
+
       // ---- 6) 협동 3 — 반짝 협동 미션 (2명 이상 자동 시작 · 기여 합산 · 전원 보상) ----
       let misStart = PA.msgs.slice().reverse().find(m => m.t === 'coop-mission' && m.mission && m.mission.active) || null;
       if (!misStart) misStart = await PA.waitFor('coop-mission', 6000, m => m.mission && m.mission.active, 0).catch(() => null);
@@ -2045,6 +2136,42 @@ const run = async () => {
       }
       check('Phase 8: 협동4 — 남은 상자도 열면 한 판 종료(status:done · remaining 0)', !!trDone && trDone.treasure.status === 'done' && trDone.treasure.remaining === 0,
         JSON.stringify(trDone && [trDone.treasure.status, trDone.treasure.remaining]));
+
+      // ---- 7-2) 💎 보물찾기 쿨다운 (어뷰징 방지) — 한 판 종료 후 2초(테스트 env) 동안 재시작 거절 · 남은 시간 안내 ----
+      const coolView = trDone && trDone.treasure ? trDone.treasure : null;
+      await sleep(150);   // 마지막 상자 열림 브로드캐스트가 PA 에 도착할 여유를 둔다
+      const mCool = PA.mark();
+      PA.send({ t: 'coop_treasure_start' });
+      const coolToast = await PA.waitFor('toast', 3000, m => m.kind === 'bad' && m.code === 'cooldown', mCool).catch(() => null);
+      await sleep(200);
+      check('Phase 8: 협동4 어뷰징 방지 — 한 판 종료 직후 새 보물찾기 시작 거절(쿨다운 · 남은 시간 안내 · code cooldown · 새 상자 없음)',
+        !!coolToast && /남았/.test(coolToast.text || '') && /쿨다운/.test(coolToast.text || '') && typeof coolToast.remainingMs === 'number' && coolToast.remainingMs > 0
+        && !!coolView && coolView.cooldownMs === 2000 && coolView.nextAt > 0 && coolView.cooldownRemainingMs > 0
+        && !PA.msgs.slice(mCool).some(m => m.t === 'coop-treasure' && (m.started || (m.treasure && coolView && m.treasure.id !== coolView.id))),
+        JSON.stringify({ coolToast: coolToast && { code: coolToast.code, text: coolToast.text, rem: coolToast.remainingMs }, view: coolView && { cd: coolView.cooldownMs, nextAt: coolView.nextAt, rem: coolView.cooldownRemainingMs } }));
+      await sleep(2300);
+      const mTr2 = PB.mark(); const mTr2A = PA.mark();
+      PB.send({ t: 'coop_treasure_start' });
+      const tr2 = await PB.waitFor('coop-treasure', 4000, m => m.started === true, mTr2).catch(() => null);
+      const tr2A = await PA.waitFor('coop-treasure', 4000, m => m.started === true, mTr2A).catch(() => null);
+      check('Phase 8: 협동4 어뷰징 방지 — 쿨다운(2초)이 지나면 다시 시작 가능(새 보물상자 3개 · 새 판 id · cooldownRemainingMs 0)',
+        !!tr2 && tr2.treasure.status === 'active' && tr2.treasure.chests.length === 3 && tr2.treasure.id !== (coolView && coolView.id)
+        && tr2.treasure.cooldownRemainingMs === 0 && !!tr2A,
+        JSON.stringify(tr2 && { id: tr2.treasure.id, prev: coolView && coolView.id, cd: tr2.treasure.cooldownRemainingMs }));
+      // 두 번째 판도 바로 마무리해 둔다 (남은 시간 만료 토스트가 뒤 테스트에 끼지 않게)
+      let tr2Done = null;
+      for (const ch of (tr2 ? tr2.treasure.chests : [])) {
+        const mk = PB.mark();
+        PB.send({ t: 'move', x: ch.x + 0.5, y: ch.y + 0.5, dir: 'down', moving: false });
+        await sleep(80);
+        PB.send({ t: 'coop_treasure_open', chestId: ch.id });
+        const tt = await PB.waitFor('toast', 3000, m => /보물상자를 열었/.test(m.text || ''), mk).catch(() => null);
+        if (!tt) break;
+        tr2Done = await PB.waitFor('coop-treasure', 3000, m => m.opened && m.opened.chestId === ch.id, mk).catch(() => null);
+      }
+      check('Phase 8: 협동4 어뷰징 방지 — 두 번째 판도 모두 열어 종료(쿨다운 다시 시작 · 다음 판까지 남은 시간 안내)',
+        !!tr2Done && tr2Done.treasure.status === 'done' && tr2Done.treasure.remaining === 0 && tr2Done.treasure.cooldownMs === 2000 && tr2Done.treasure.cooldownRemainingMs > 0,
+        JSON.stringify(tr2Done && { st: tr2Done.treasure.status, rem: tr2Done.treasure.cooldownRemainingMs }));
 
       // ---- 8) 협동 5 — 나란히 기념사진 & 방명록 스탬프 ----
       const mPhoto = PA.mark(); const mPhotoB = PB.mark();

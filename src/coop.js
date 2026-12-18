@@ -16,9 +16,14 @@ export const COOP = {
   missionMs: Math.max(2000, Number(process.env.COOP_MISSION_SEC || 300) * 1000),
   missionCooldownMs: Math.max(0, Number(process.env.COOP_MISSION_COOLDOWN_SEC ?? 8) * 1000),
   treasureMs: Math.max(2000, Number(process.env.COOP_TREASURE_SEC || 120) * 1000),
-  treasureCooldownMs: Math.max(0, Number(process.env.COOP_TREASURE_COOLDOWN_SEC ?? 3) * 1000),
+  /* 💎 보물찾기 쿨다운 — 한 판이 끝난 뒤 마을당 3분(180초) 동안 새 판을 열 수 없다. 테스트는 env 로 단축 */
+  treasureCooldownMs: Math.max(0, Number(process.env.COOP_TREASURE_COOLDOWN_SEC ?? 180) * 1000),
   waterDailyLimit: 5,
   waterReward: { coins: 10, seed: 2 },
+  /* 🎁 즉석 선물 어뷰징 방지 — 하루 총 10회 · 같은 대상 하루 5회 · 한 번에 최대 10개 */
+  giftDailyLimit: Math.max(1, Math.floor(Number(process.env.COOP_GIFT_DAILY_LIMIT || 10))),
+  giftSameTargetDailyLimit: Math.max(1, Math.floor(Number(process.env.COOP_GIFT_TARGET_LIMIT || 5))),
+  giftMaxAmount: Math.max(1, Math.floor(Number(process.env.COOP_GIFT_MAX_AMOUNT || 10))),
   npcApproachMs: Math.max(1000, Number(process.env.NPC_APPROACH_SEC || 75) * 1000),
   npcFirstApproachMs: Math.max(1000, Number(process.env.NPC_FIRST_APPROACH_SEC || 6) * 1000),
   npcAskTtlMs: Math.max(6000, Math.min(90000, Number(process.env.NPC_ASK_TTL_SEC || 30) * 1000))
@@ -31,6 +36,16 @@ const MAT_INFO = {
 };
 
 const uid = () => crypto.randomUUID().slice(0, 8);
+
+/** 남은 대기 시간을 사람이읽는 한국어로 — 예: 2분 30초 · 45초 */
+function fmtWait(ms) {
+  const sec = Math.max(0, Math.ceil(ms / 1000));
+  if (sec >= 60) {
+    const m = Math.floor(sec / 60), s = sec % 60;
+    return s ? `${m}분 ${s}초` : `${m}분`;
+  }
+  return `${sec}초`;
+}
 
 function kstDateTime(d = new Date()) {
   const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
@@ -55,6 +70,8 @@ export function freshCoopState() {
   return {
     date: kstDate(),
     waterGiven: 0,
+    giftGiven: 0,
+    giftByTarget: {},
     mission: null,
     missionSeq: 0,
     lastMissionEndAt: 0,
@@ -72,8 +89,10 @@ export function ensureCoopState(p, now = Date.now()) {
   if (!p.coop || typeof p.coop !== 'object') p.coop = freshCoopState();
   const c = p.coop;
   const today = kstDate(new Date(now));
-  if (c.date !== today) { c.date = today; c.waterGiven = 0; }
+  if (c.date !== today) { c.date = today; c.waterGiven = 0; c.giftGiven = 0; c.giftByTarget = {}; }
   if (!Number.isFinite(c.waterGiven)) c.waterGiven = 0;
+  if (!Number.isFinite(c.giftGiven)) c.giftGiven = 0;
+  if (!c.giftByTarget || typeof c.giftByTarget !== 'object' || Array.isArray(c.giftByTarget)) c.giftByTarget = {};
   if (c.mission === undefined) c.mission = null;
   if (!Number.isFinite(c.missionSeq)) c.missionSeq = 0;
   if (!Number.isFinite(c.lastMissionEndAt)) c.lastMissionEndAt = 0;
@@ -257,7 +276,12 @@ const TREASURE_SPOTS = [
 export function treasureView(owner, now = Date.now()) {
   ensureCoopState(owner, now);
   const t = owner.coop.treasure;
-  if (!t) return { active: false, status: 'idle', id: null, chests: [], endsAt: 0, startedAt: 0, remaining: 0, durationMs: COOP.treasureMs };
+  const cooldownMs = COOP.treasureCooldownMs;
+  const liveNow = !!(t && t.status === 'active' && now < t.endsAt);
+  const nextAt = liveNow ? 0 : ((owner.coop.lastTreasureEndAt || 0) > 0 ? (owner.coop.lastTreasureEndAt + cooldownMs) : 0);
+  const cooldownRemainingMs = liveNow ? 0 : Math.max(0, nextAt - now);
+  const extra = { cooldownMs, nextAt, cooldownRemainingMs };
+  if (!t) return { active: false, status: 'idle', id: null, chests: [], endsAt: 0, startedAt: 0, remaining: 0, durationMs: COOP.treasureMs, ...extra };
   const live = t.status === 'active' && now < t.endsAt;
   return {
     active: live, status: t.status, id: t.id, startedAt: t.startedAt, endsAt: t.endsAt,
@@ -266,7 +290,8 @@ export function treasureView(owner, now = Date.now()) {
       openedByNick: c.openedByNick || null, openedAt: c.openedAt || 0
     })),
     remaining: (t.chests || []).filter(c => !c.openedBy).length,
-    durationMs: COOP.treasureMs
+    durationMs: COOP.treasureMs,
+    ...extra
   };
 }
 
@@ -288,7 +313,12 @@ export function treasureStart(owner, occupants, now = Date.now()) {
     return { ok: false, code: 'active', error: '이미 보물찾기가 진행 중이에요! 남은 상자를 찾아보세요.' };
   }
   if (now < (owner.coop.lastTreasureEndAt || 0) + COOP.treasureCooldownMs) {
-    return { ok: false, code: 'cooldown', error: '보물상자가 다시 나타나려면 잠시만 기다려 주세요!' };
+    const nextAt = (owner.coop.lastTreasureEndAt || 0) + COOP.treasureCooldownMs;
+    const remainingMs = Math.max(0, nextAt - now);
+    return {
+      ok: false, code: 'cooldown', nextAt, remainingMs, remainingText: fmtWait(remainingMs),
+      error: `💎 보물상자가 다시 나타나려면 ${fmtWait(remainingMs)} 남았어요! (한 판 끝나고 ${Math.round(COOP.treasureCooldownMs / 1000)}초 쿨다운)`
+    };
   }
   const map = owner.map;
   const okSpot = (x, y) => inMap(x, y) && walkableOnMap(map, x, y)
@@ -507,25 +537,40 @@ export function giftItemInfo(kind, key) {
   return null;
 }
 
-export function giftApply(actor, target, payload = {}) {
+export function giftApply(actor, target, payload = {}, now = Date.now()) {
+  ensureCoopState(actor, now);
   const kind = String(payload.kind || '');
   const amount = Math.floor(Number(payload.amount));
-  if (!Number.isFinite(amount) || amount < 1 || amount > 99) {
-    return { ok: false, code: 'bad-amount', error: '보낼 수량은 1~99개 사이로 정해 주세요.' };
+  if (!Number.isFinite(amount) || amount < 1 || amount > COOP.giftMaxAmount) {
+    return { ok: false, code: 'bad-amount', error: `보낼 수량은 1~${COOP.giftMaxAmount}개 사이로 정해 주세요.` };
   }
   const info = giftItemInfo(kind, payload.key);
   if (!info) return { ok: false, code: 'bad-item', error: '알 수 없는 선물이에요.' };
+  /* 🎁 어뷰징 방지 — 서버 권위 일일 선물 상한: 1인 하루 총 10회 · 같은 대상 하루 5회 */
+  const targetId = String((target && target.id) || '');
+  const sentToday = actor.coop.giftGiven || 0;
+  const sentToTarget = (actor.coop.giftByTarget || {})[targetId] || 0;
+  if (sentToday >= COOP.giftDailyLimit) {
+    return {
+      ok: false, code: 'gift-daily-limit', error: `🎁 오늘 보낸 선물이 ${COOP.giftDailyLimit}회로 가득 찼어요! 내일 다시 선물해 주세요.`,
+      giftGiven: sentToday, giftLimit: COOP.giftDailyLimit, remaining: 0
+    };
+  }
+  if (sentToTarget >= COOP.giftSameTargetDailyLimit) {
+    return {
+      ok: false, code: 'gift-target-limit', error: `🎁 오늘 이 친구에게는 선물을 ${COOP.giftSameTargetDailyLimit}번까지 보낼 수 있어요. 내일 또 선물해 주세요!`,
+      targetGiven: sentToTarget, targetLimit: COOP.giftSameTargetDailyLimit, targetRemaining: 0
+    };
+  }
+  let key = String(payload.key || '');
   if (kind === 'crop') {
-    const key = String(payload.key || '');
     const g = greenhouseOf(actor);
     const have = g.crops[key] || 0;
     if (have < amount) return { ok: false, code: 'lack', error: `${info.label}이(가) 부족해요. (보유 ${have}개)` };
     g.crops[key] = have - amount;
     addCrop(target, key, amount);
-    return { ok: true, kind, key, amount, label: info.label, emoji: info.emoji };
-  }
-  if (kind === 'mat') {
-    const key = ['wood', 'seed', 'stone'].includes(payload.key) ? payload.key : '';
+  } else if (kind === 'mat') {
+    key = ['wood', 'seed', 'stone'].includes(payload.key) ? payload.key : '';
     if (!key) return { ok: false, code: 'bad-item', error: '알 수 없는 자재예요.' };
     actor.mats = actor.mats || {};
     target.mats = target.mats || {};
@@ -533,23 +578,32 @@ export function giftApply(actor, target, payload = {}) {
     if (have < amount) return { ok: false, code: 'lack', error: `${info.label}이(가) 부족해요. (보유 ${have}개)` };
     actor.mats[key] = have - amount;
     target.mats[key] = (target.mats[key] || 0) + amount;
-    return { ok: true, kind, key, amount, label: info.label, emoji: info.emoji };
-  }
-  if (kind === 'gem') {
+  } else if (kind === 'gem') {
+    key = 'gem';
     const have = actor.gems || 0;
     if (have < amount) return { ok: false, code: 'lack', error: `별빛 보석이 부족해요. (보유 ${have}개)` };
     actor.gems = have - amount;
     target.gems = (target.gems || 0) + amount;
-    return { ok: true, kind, key: 'gem', amount, label: info.label, emoji: info.emoji };
-  }
-  if (kind === 'rareSeed') {
+  } else if (kind === 'rareSeed') {
+    key = 'rareSeed';
     const have = actor.rareSeeds || 0;
     if (have < amount) return { ok: false, code: 'lack', error: `희귀 씨앗이 부족해요. (보유 ${have}개)` };
     actor.rareSeeds = have - amount;
     target.rareSeeds = (target.rareSeeds || 0) + amount;
-    return { ok: true, kind, key: 'rareSeed', amount, label: info.label, emoji: info.emoji };
+  } else {
+    return { ok: false, code: 'bad-item', error: '알 수 없는 선물이에요.' };
   }
-  return { ok: false, code: 'bad-item', error: '알 수 없는 선물이에요.' };
+  /* 성공한 선물만 일일 카운트에 더한다 */
+  actor.coop.giftGiven = sentToday + 1;
+  if (!actor.coop.giftByTarget || typeof actor.coop.giftByTarget !== 'object') actor.coop.giftByTarget = {};
+  actor.coop.giftByTarget[targetId] = sentToTarget + 1;
+  return {
+    ok: true, kind, key, amount, label: info.label, emoji: info.emoji,
+    giftGiven: actor.coop.giftGiven, giftLimit: COOP.giftDailyLimit,
+    giftRemaining: Math.max(0, COOP.giftDailyLimit - actor.coop.giftGiven),
+    targetGiven: actor.coop.giftByTarget[targetId], targetLimit: COOP.giftSameTargetDailyLimit,
+    targetRemaining: Math.max(0, COOP.giftSameTargetDailyLimit - actor.coop.giftByTarget[targetId])
+  };
 }
 
 /* =========================================================
@@ -687,7 +741,8 @@ export function coopView(owner, now = Date.now()) {
     guestbook: guestbookView(owner),
     waterTargets: waterTargetsView(owner, now),
     waterMeta: { dailyLimit: COOP.waterDailyLimit, reward: COOP.waterReward, rewardText: `🪙+${COOP.waterReward.coins} 🌸+${COOP.waterReward.seed}` },
-    treasureMeta: { durationMs: COOP.treasureMs, count: TREASURE_COUNT },
+    treasureMeta: { durationMs: COOP.treasureMs, count: TREASURE_COUNT, cooldownMs: COOP.treasureCooldownMs },
+    giftMeta: { dailyLimit: COOP.giftDailyLimit, sameTargetDailyLimit: COOP.giftSameTargetDailyLimit, maxAmount: COOP.giftMaxAmount },
     missionMeta: { durationMs: COOP.missionMs }
   };
 }
@@ -697,6 +752,10 @@ export function coopMeta() {
     missionSec: Math.round(COOP.missionMs / 1000),
     missionCooldownSec: Math.round(COOP.missionCooldownMs / 1000),
     treasureSec: Math.round(COOP.treasureMs / 1000),
+    treasureCooldownSec: Math.round(COOP.treasureCooldownMs / 1000),
+    giftDailyLimit: COOP.giftDailyLimit,
+    giftSameTargetDailyLimit: COOP.giftSameTargetDailyLimit,
+    giftMaxAmount: COOP.giftMaxAmount,
     waterDailyLimit: COOP.waterDailyLimit,
     waterReward: COOP.waterReward,
     npcApproachSec: Math.round(COOP.npcApproachMs / 1000),

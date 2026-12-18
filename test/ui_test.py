@@ -941,6 +941,87 @@ def main():
                            str(page.evaluate(f"window.__porong.farm['{empty_idx}']")))
                         page.evaluate("document.querySelectorAll('.modal.open').forEach(m=>m.classList.remove('open'))")
 
+            # ---------- 🖼️ 화풍(비주얼 스타일) 전환 — 모던 카툰 벡터: 모바일 가로(915×412·844×390) 레이아웃·겹침 0px ----------
+            if name in ("land915", "land844"):
+                page.evaluate("document.querySelectorAll('.modal.open').forEach(m=>m.classList.remove('open'))")
+                page.evaluate("window.__porong.resetCamera()")
+                page.wait_for_timeout(250)
+                page.click("#btnSettings"); page.wait_for_timeout(350)
+                art0 = page.evaluate("""() => { const grid = document.getElementById('artStyleGrid');
+                  return { cards: document.querySelectorAll('#artStyleGrid .art-style-card').length, cur: window.__porong.artStyle, isCartoon: window.__porong.isCartoon(),
+                    onCount: document.querySelectorAll('#artStyleGrid .art-style-card.on').length, onIs: (document.querySelector('#artStyleGrid .art-style-card.on')||{}).dataset?.artStyle || null,
+                    labels: [...document.querySelectorAll('#artStyleGrid .art-style-card b')].map(b => b.innerText),
+                    gridVisible: !!grid && grid.getBoundingClientRect().width > 50 && grid.getBoundingClientRect().height > 20 }; }""")
+                ok(f"{name}: 설정 🖼️ 화풍 카드 2종(3D 디오라마·모던 카툰 벡터) · 기본 diorama 선택",
+                   art0["cards"] == 2 and art0["cur"] == "diorama" and art0["isCartoon"] is False and art0["onCount"] == 1 and art0["onIs"] == "diorama"
+                   and art0["labels"] == ["3D 디오라마", "모던 카툰 벡터"] and art0["gridVisible"], json.dumps(art0, ensure_ascii=False))
+                page.click('#artStyleGrid .art-style-card[data-art-style="cartoon"]')
+                page.wait_for_timeout(300)
+                try:
+                    page.wait_for_function("() => window.__porong.vecReady >= 30", timeout=9000)
+                except Exception:
+                    pass
+                page.wait_for_timeout(350)
+                cv = page.evaluate("""() => ({ style: window.__porong.artStyle, isCartoon: window.__porong.isCartoon(), ds: document.body.dataset.artStyle,
+                    stored: localStorage.getItem('porong_art_style'), vec: window.__porong.vecReady,
+                    onCount: document.querySelectorAll('#artStyleGrid .art-style-card.on').length, onIs: (document.querySelector('#artStyleGrid .art-style-card.on')||{}).dataset?.artStyle || null,
+                    toast: (document.querySelector('#toast .t')||{}).innerText || '' })""")
+                ok(f"{name}: [모던 카툰 벡터] 카드 클릭 → 화풍 전환(body[data-art-style=cartoon] · localStorage 저장 · 카툰 벡터 스프라이트 30종+ 벡터화 · 안내 토스트)",
+                   cv["style"] == "cartoon" and cv["isCartoon"] is True and cv["ds"] == "cartoon" and cv["stored"] == "cartoon"
+                   and cv["vec"] >= 30 and cv["onCount"] == 1 and cv["onIs"] == "cartoon" and "카툰 벡터" in cv["toast"], json.dumps(cv, ensure_ascii=False))
+                mf = page.evaluate(MODAL_FRAME_JS, "#mSettings")
+                ok(f"{name}: 카툰 벡터 설정 모달 프레임(✕ 헤더·카드 안쪽) 유지",
+                   mf.get("open") and bool(mf.get("xInHead")) and bool(mf.get("xInCard")) and bool(mf.get("headInCard")),
+                   json.dumps({k: mf.get(k) for k in ("xInHead", "xInCard", "headInCard")}, ensure_ascii=False))
+                page.evaluate("document.getElementById('artStyleGrid').scrollIntoView({ block: 'center' })")
+                page.wait_for_timeout(250)
+                if name == "land915":
+                    page.screenshot(path=os.path.join(EVID, "porong-cartoon-vector-settings.png"))
+                page.evaluate("document.querySelectorAll('.modal.open').forEach(m=>m.classList.remove('open'))")
+                page.wait_for_timeout(450)
+                ts_c = page.evaluate(TOP_STACK_JS)
+                ok(f"{name}: 카툰 벡터 모드 좌상단 #hud–#onlineBar 겹침 없음(0px 이상)",
+                   bool(ts_c.get("ok")) and ts_c.get("gap", -1) >= 0 and ts_c.get("overlap", 1) <= 0 and ts_c.get("stacked"), json.dumps(ts_c, ensure_ascii=False))
+                lg_c = page.evaluate(NPC_LABEL_JS)
+                ok(f"{name}: 카툰 벡터 모드 주민 NPC 8명·내 이름표가 머리 꼭대기 위(겹침 0px · 여백 2px 이상)",
+                   len(lg_c.get("npcs") or []) == 8 and all((not x["overlap"]) and x["gap"] >= 2 for x in lg_c.get("npcs") or [])
+                   and bool(lg_c.get("people")) and all((not x["overlap"]) and x["gap"] >= 2 for x in lg_c.get("people") or []),
+                   json.dumps([x for x in (lg_c.get("npcs") or []) + (lg_c.get("people") or []) if x["overlap"] or x["gap"] < 2][:3], ensure_ascii=False))
+                lay_c = page.evaluate("""() => { const a = document.getElementById('app').getBoundingClientRect(); const pick = id => { const e = document.getElementById(id); if (!e) return null; const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
+                    const inApp = r => !!r && r.w > 0 && r.h > 0 && r.l >= a.left - 1 && r.r <= a.right + 1 && r.t >= a.top - 1 && r.b <= a.bottom + 1;
+                    const hit = (p, q) => !(p.r <= q.l + 1 || p.l >= q.r - 1 || p.b <= q.t + 1 || p.t >= q.b - 1);
+                    const topL = pick('topLeft'), hud = pick('hud'), online = pick('onlineBar'), miss = pick('coopMissionBar');
+                    return { inApp: inApp(topL) && inApp(hud) && inApp(online), hudOnlineHit: hit(hud, online), missionHidden: !miss || miss.w < 2 || miss.h < 2,
+                        scrollW: document.documentElement.scrollWidth, scrollH: document.documentElement.scrollHeight, vw: window.innerWidth, vh: window.innerHeight,
+                        style: window.__porong.artStyle, ds: document.body.dataset.artStyle }; }""")
+                ok(f"{name}: 카툰 벡터 모드 HUD·상단바가 무대 안 · 서로 겹침 0px · 혼자일 때 미션바 숨김 · 화면 넘침(스크롤) 없음",
+                   lay_c["inApp"] and not lay_c["hudOnlineHit"] and lay_c["missionHidden"] and lay_c["scrollW"] <= lay_c["vw"] + 1
+                   and lay_c["scrollH"] <= lay_c["vh"] + 1 and lay_c["style"] == "cartoon" and lay_c["ds"] == "cartoon",
+                   json.dumps(lay_c, ensure_ascii=False))
+                page.click("#btnPeople"); page.wait_for_timeout(350)
+                dr_c = page.evaluate("""() => { const card = document.querySelector('#peopleDrawer .drawer-card') || document.getElementById('peopleDrawer'); const c = card.getBoundingClientRect(); const a = document.getElementById('app').getBoundingClientRect();
+                    const p = document.getElementById('coopPanel').getBoundingClientRect(); const q = [...document.querySelectorAll('#coopQuick .btn')].map(b => b.getBoundingClientRect());
+                    const inCard = r => r.left >= c.left - 1 && r.right <= c.right + 1 && r.top >= a.top - 1 && r.bottom <= a.bottom + 2;
+                    return { cardInApp: c.left >= a.left - 1 && c.right <= a.right + 1 && c.top >= a.top - 1 && c.bottom <= a.bottom + 1, panelIn: inCard(p), btnsIn: q.length === 4 && q.every(inCard), scrollW: document.documentElement.scrollWidth <= window.innerWidth + 1, scrollH: document.documentElement.scrollHeight <= window.innerHeight + 1 }; }""")
+                ok(f"{name}: 카툰 벡터 모드 참여자 드로어 · 협동 패널·빠른 버튼 4개가 카드·무대 안(넘침·겹침 없음)",
+                   dr_c["cardInApp"] and dr_c["panelIn"] and dr_c["btnsIn"] and dr_c["scrollW"] and dr_c["scrollH"], json.dumps(dr_c))
+                page.click("#btnPeople"); page.wait_for_timeout(250)
+                if name == "land915":
+                    page.screenshot(path=os.path.join(EVID, "porong-cartoon-vector-ingame.png"))
+                else:
+                    page.screenshot(path=os.path.join(EVID, "porong-cartoon-vector-844x390.png"))
+                if name == "land915":
+                    ctx3 = browser.new_context(viewport={"width": w, "height": h}, device_scale_factor=1, is_mobile=True, has_touch=True, locale="ko-KR",
+                        storage_state={"cookies": [], "origins": [{"origin": BASE, "localStorage": [{"name": "porong_art_style", "value": "cartoon"}]}]})
+                    p3 = ctx3.new_page(); p3.goto(BASE, wait_until="networkidle"); p3.wait_for_timeout(700)
+                    ok("land915: 새 화면(재접속)에서도 저장된 화풍(모던 카툰 벡터) 복원 · body[data-art-style=cartoon]",
+                       p3.evaluate("document.body.dataset.artStyle") == "cartoon" and p3.evaluate("window.__porong.isCartoon()") is True,
+                       str(p3.evaluate("[document.body.dataset.artStyle, window.__porong.artStyle]")))
+                    ctx3.close()
+                page.evaluate("window.__porong.setArtStyle('diorama', false)"); page.wait_for_timeout(300)
+                ok(f"{name}: 3D 디오라마로 되돌리기(기본 화풍 복원)",
+                   page.evaluate("window.__porong.artStyle") == "diorama" and page.evaluate("document.body.dataset.artStyle") == "diorama")
+
             all_errors[name] = errors
             ctx.close()
 
@@ -2104,6 +2185,14 @@ def main():
                and giftIn["last"].get("amount") == 3 and "목재 ×3" in giftIn["toast"] and giftIn["open"] is False, json.dumps(giftIn, ensure_ascii=False))
             ok("Phase8 선물: 보낸 B 화면에도 보냈다는 토스트 · 모달 닫힘", "보냈어요" in pageB.inner_text("#toast .t") and not pageB.is_visible("#mGift .modal-card"), pageB.inner_text("#toast .t"))
             pageA.screenshot(path=os.path.join(OUT, "phase8-gift-received.png"))
+            # 🎁 선물 일일 한도 UI — 모달에 오늘/대상 한도 표시 · 한도 도달 시 버튼 비활성 + '한도 도달' 강조
+            pageB.evaluate("window.__porong.openGiftModal()"); pageB.wait_for_timeout(350)
+            lim1 = pageB.evaluate("({txt: document.getElementById('giftLimitInfo').innerText, given: window.__porong.S.me.coopDaily.giftGiven, target: (window.__porong.S.me.coopDaily.giftByTarget || {})[Object.keys(window.__porong.S.me.coopDaily.giftByTarget || {})[0]], lim: window.__porong.S.me.coopDaily.giftLimit, tlim: window.__porong.S.me.coopDaily.giftSameTargetLimit, max: window.__porong.S.me.coopDaily.giftMaxAmount})")
+            ok("Phase8 선물 한도 UI: 모달에 '오늘 선물 1/10 · 이 친구에게 1/5 · 1회 최대 10개' 안내 표시", "1/10" in lim1["txt"] and "1/5" in lim1["txt"] and "10개" in lim1["txt"] and lim1["given"] == 1 and lim1["target"] == 1 and lim1["lim"] == 10 and lim1["tlim"] == 5 and lim1["max"] == 10, json.dumps(lim1, ensure_ascii=False))
+            lim2 = pageB.evaluate("""() => { const P = window.__porong; P.S.me.coopDaily.giftGiven = 10; P.renderGiftModal(); const el = document.getElementById('giftLimitInfo'); return { txt: el.innerText, full: el.classList.contains('full'), dis: document.getElementById('giftSendBtn').disabled }; }""")
+            ok("Phase8 선물 한도 UI: 하루 한도(10/10) 도달 시 '한도 도달' 안내 + full 강조 + 보내기 버튼 비활성", "한도 도달" in lim2["txt"] and lim2["full"] is True and lim2["dis"] is True, json.dumps(lim2, ensure_ascii=False))
+            pageB.evaluate("() => { const P = window.__porong; P.S.me.coopDaily.giftGiven = 1; document.querySelectorAll('.modal.open').forEach(m => m.classList.remove('open')); }")
+            pageB.wait_for_timeout(200)
             # 다른 플레이어 캐릭터를 캔버스에서 톡 → 선물 팝업
             pageB.click("#btnPeople"); pageB.wait_for_timeout(250)
             pt = pageB.evaluate("""() => {
@@ -2124,6 +2213,8 @@ def main():
             tr = pageA.evaluate("({st: window.__porong.coop.treasure.status, n: (window.__porong.coop.treasure.chests || []).length, rem: window.__porong.coop.treasure.remaining, toast: document.querySelector('#toast .t').innerText})")
             ok("Phase8 보물찾기: [💎 보물찾기 시작] → 반짝이는 보물상자 3개 생성(status active · remaining 3) · 시작 안내 토스트 · B 화면에도 전파",
                tr["st"] == "active" and tr["n"] == 3 and tr["rem"] == 3 and "보물상자" in tr["toast"] and pageB.evaluate("window.__porong.coop.treasure.status") == "active", json.dumps(tr, ensure_ascii=False))
+            cool = pageA.evaluate("""() => { const P = window.__porong; const tr = P.coop.treasure; const save = { active: tr.active, nextAt: tr.nextAt }; tr.active = false; tr.nextAt = P.serverNow() + 125000; P.updateCoopTreasureCool(); const el = document.getElementById('coopTreasureCool'); const out = { txt: el.innerText, hidden: el.classList.contains('hidden'), left: P.treasureCooldownLeft() }; tr.active = save.active; tr.nextAt = save.nextAt; P.updateCoopTreasureCool(); const hiddenAfter = document.getElementById('coopTreasureCool').classList.contains('hidden'); return { txt: out.txt, hidden: out.hidden, left: out.left, hiddenAfter }; }""")
+            ok("Phase8 보물찾기 쿨다운 UI: 쿨다운 중 남은 시간 안내(💎 보물찾기 쿨다운 · 2:05 남음) · 끝나면 숨김", "쿨다운" in cool["txt"] and "남음" in cool["txt"] and cool["hidden"] is False and cool["left"] > 120000 and cool["hiddenAfter"] is True, json.dumps(cool, ensure_ascii=False))
             pageA.evaluate("""() => { const P = window.__porong; const ch = P.coop.treasure.chests[0]; const t = P.tileScreen(ch.x + 0.5, ch.y + 0.5, 0); P.setCamera(t.sx, t.sy, 1.0); }""")
             pageA.wait_for_timeout(500)
             pageA.screenshot(path=os.path.join(EVID, "porong-coop-treasure.png"))

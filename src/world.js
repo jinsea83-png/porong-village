@@ -446,7 +446,12 @@ export function meView(p) {
     id: p.id, nick: p.nick, style: p.style, avatar: p.avatar, lang: p.lang,
     tutorial: tutorialView(p),
     guestbook: guestbookView(p),
-    coopDaily: { waterGiven: coopState.waterGiven, limit: COOP.waterDailyLimit, reward: COOP.waterReward },
+    coopDaily: {
+      waterGiven: coopState.waterGiven, limit: COOP.waterDailyLimit, reward: COOP.waterReward,
+      giftGiven: coopState.giftGiven || 0, giftLimit: COOP.giftDailyLimit,
+      giftSameTargetLimit: COOP.giftSameTargetDailyLimit, giftMaxAmount: COOP.giftMaxAmount,
+      giftByTarget: { ...(coopState.giftByTarget || {}) }
+    },
     friendCode: p.friendCode || null,
     job: p.job || JOB_POOL[0],
     autoTranslate: p.autoTranslate,
