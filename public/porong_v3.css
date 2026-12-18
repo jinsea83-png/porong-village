@@ -229,3 +229,9 @@ body[data-art-style="cartoon"] .v3-sub { color: #1d160f; }
   .v3-ta { min-height: 48px; }
   .fg-row b { width: 96px; font-size: 14px; }
 }
+
+/* ================= Phase 10.5 규칙 적용 — 한국어 낱말 단위 줄바꿈(keep-all) · 넘침 방지 ================= */
+.v3-modal, .v3-modal *, #v3Actions, #v3Actions *, .buff-bar, .buff-bar *, .v3-pop, .v3-pop * {
+  word-break: keep-all; overflow-wrap: break-word;
+}
+.v3-modal .pi-text, .v3-modal .cap-text, .v3-pop .vpc-text { word-break: keep-all; overflow-wrap: break-word; }
