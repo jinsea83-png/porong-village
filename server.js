@@ -891,8 +891,9 @@ wss.on('connection', (ws, req) => {
           const place = prs ? prs.place : p.id;
           const pos = prs ? { x: prs.x, y: prs.y } : null;
           const npcId = String(msg.npcId || '');
+          const npcPos = (typeof msg.nx === 'number' && typeof msg.ny === 'number' && Number.isFinite(msg.nx) && Number.isFinite(msg.ny)) ? { x: msg.nx, y: msg.ny } : null;
           const visiting = !!(place && place !== p.id);
-          const out = visiting ? talkNpcAt(p, r, place, npcId, pos) : talkNpc(p, r, npcId, pos);
+          const out = visiting ? talkNpcAt(p, r, place, npcId, pos, npcPos) : talkNpc(p, r, npcId, pos, npcPos);
           if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
           dispatchEvents(out.events, r.code);
           if (visiting) return refreshVisitedVillage(r, ws, place);
@@ -912,7 +913,8 @@ wss.on('connection', (ws, req) => {
         }
 
         case 'npc_gift': {
-          const out = giftNpc(p, r, String(msg.npcId || ''), String(msg.item || ''), prs ? { x: prs.x, y: prs.y } : null);
+          const npcPos = (typeof msg.nx === 'number' && typeof msg.ny === 'number' && Number.isFinite(msg.nx) && Number.isFinite(msg.ny)) ? { x: msg.nx, y: msg.ny } : null;
+          const out = giftNpc(p, r, String(msg.npcId || ''), String(msg.item || ''), prs ? { x: prs.x, y: prs.y } : null, npcPos);
           if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
           return dispatchEvents(out.events, r.code);
         }
@@ -1128,7 +1130,8 @@ wss.on('connection', (ws, req) => {
         }
 
         case 'npc_fish': {
-          const out = fishGiftNpc(p, r, String(msg.npcId || ''), String(msg.fishId || ''), prs ? { x: prs.x, y: prs.y } : null);
+          const npcPos = (typeof msg.nx === 'number' && typeof msg.ny === 'number' && Number.isFinite(msg.nx) && Number.isFinite(msg.ny)) ? { x: msg.nx, y: msg.ny } : null;
+          const out = fishGiftNpc(p, r, String(msg.npcId || ''), String(msg.fishId || ''), prs ? { x: prs.x, y: prs.y } : null, npcPos);
           if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
           return dispatchEvents(out.events, r.code);
         }

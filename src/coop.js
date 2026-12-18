@@ -679,9 +679,9 @@ export function npcAskCreate(target, owner, npc, now = Date.now()) {
   target.coop.askSeq = seq + 1;
   const kind = NPC_ASK_KINDS[seq % NPC_ASK_KINDS.length];
   let line = ''; let question = null; let options = null; let correct = null;
-  if (kind === 'cheer') line = `${t.name}: "오늘도 마을을 잘 가꾸고 있구나! 이건 응원의 선물이란다 🪙+10"`;
-  else if (kind === 'greet') line = `${t.name}: "안녕! 오늘도 반가워요. 잠깐 인사 나눠요!"`;
-  else if (kind === 'favor') line = `${t.name}: "혹시 꽃밭에 물 한 번 줘 볼래요? 고맙다고 선물 줄게요!"`;
+  if (kind === 'cheer') line = `${t.name}: "오늘도 마을을 정성껏 가꾸고 있네요! 작은 응원의 선물이에요 🪙+10"`;
+  else if (kind === 'greet') line = `${t.name}: "안녕! 오늘도 만나서 반가워요. 잠깐 인사 나눠요!"`;
+  else if (kind === 'favor') line = `${t.name}: "혹시 꽃밭에 물 한 번 줘 볼래요? 고맙다고 선물 드릴게요!"`;
   else {
     const q = QUIZ_POOL[(target.coop.askSeq + seq) % QUIZ_POOL.length];
     question = q.question; options = q.options.slice(); correct = q.correct;
@@ -718,14 +718,14 @@ export function npcAskAnswer(target, id, choice, now = Date.now()) {
   let reply;
   if (ask.kind === 'quiz') {
     reply = correct
-      ? `${ask.npcName}: "딩동댕! 정답이에요. 영리하구나! 🪙+${coins}"`
-      : `${ask.npcName}: "아쉽다! 정답은 '${ask.options?.[ask.correct] ?? ''}'란다. 다음엔 맞혀 보자~"`;
+      ? `${ask.npcName}: "딩동댕! 정답이에요. 최고예요! 🪙+${coins}"`
+      : `${ask.npcName}: "아쉽네요! 정답은 '${ask.options?.[ask.correct] ?? ''}'이었어요. 다음엔 꼭 맞혀요~"`;
   } else if (ask.kind === 'cheer') {
-    reply = `${ask.npcName}: "고맙구나, 힘내렴! 🪙+${coins}"`;
+    reply = `${ask.npcName}: "고마워요! 오늘도 힘차게 지내요! 🪙+${coins}"`;
   } else if (ask.kind === 'favor') {
-    reply = `${ask.npcName}: "고마워! 네 덕분에 꽃밭이 더 예뻐지겠어. 🪙+${coins}"`;
+    reply = `${ask.npcName}: "고마워요! 덕분에 꽃밭이 더 예뻐지겠네요. 🪙+${coins}"`;
   } else {
-    reply = `${ask.npcName}: "반가웠어요! 좋은 하루 보내렴. 🪙+${coins}"`;
+    reply = `${ask.npcName}: "반가웠어요! 좋은 하루 보내요. 🪙+${coins}"`;
   }
   return { ok: true, correct, coins, granted: coins > 0, reply, kind: ask.kind, npcId: ask.npcId, npcName: ask.npcName, rewardText: coins ? `🪙+${coins}` : '' };
 }

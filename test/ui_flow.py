@@ -520,7 +520,7 @@ def main():
         # 마을회관 → 시세·가판대 → 시세 팔기 → 가판대 진열
         p9.evaluate("window.__porong.openTownHall()"); p9.wait_for_timeout(400)
         th9 = p9.evaluate("({card: document.getElementById('thFest').innerText, mbtn: document.getElementById('thMarketBtn').innerText})")
-        ok("Phase9: 마을회관에 🎆 주말 축제 카드와 [🧺 시세·가판대] 버튼", "주말 축제" in th9["card"] and "28초" in th9["card"] and "시세" in th9["mbtn"], json.dumps(th9, ensure_ascii=False))
+        ok("Phase9: 마을회관에 🎆 주말 축제 카드와 [🧺 시세·가판대] 버튼", "주말 축제" in th9["card"] and "불꽃놀이" in th9["card"] and "시세" in th9["mbtn"], json.dumps(th9, ensure_ascii=False))
         p9.click("#thMarketBtn"); p9.wait_for_timeout(500)
         m9 = p9.evaluate("({open: document.getElementById('mMarket').classList.contains('open'), cards: document.querySelectorAll('#marketTrend .mt-card').length, tab: window.__porong.marketTab})")
         ok("Phase9: [🧺 시세·가판대] → 오늘의 시세 모달(오른 품목 카드 2~3개)", m9["open"] and 2 <= m9["cards"] <= 3 and m9["tab"] == "prices", json.dumps(m9))
@@ -539,12 +539,14 @@ def main():
         fv9 = p9.evaluate("window.__porong.festival")
         if not fv9.get("active"):
             p9.click("#thFestStartBtn"); p9.wait_for_timeout(700)
+        p9.evaluate("window.__porong.closeFireworks()"); p9.wait_for_timeout(200)
+        p9.evaluate("window.__porong.openTownHall()"); p9.wait_for_timeout(400)
         p9.click("#thFestViewBtn"); p9.wait_for_timeout(600)
-        f9 = p9.evaluate("({open: window.__porong.fireworksOpen, shots: window.__porong.fireworksShots, loop: window.__porong.fireworksLoopSec, thOpen: document.getElementById('mTownhall').classList.contains('open'), layer: !document.getElementById('fireworksLayer').classList.contains('hidden'), pill: !document.getElementById('festivalPill').classList.contains('hidden')})")
-        ok("Phase9: 마을회관 [불꽃놀이 보기] → 회관 모달 닫히고 28초 47발 불꽃놀이 시작 · 왼쪽 위 🎆 축제 pill", f9["open"] and f9["shots"] == 47 and f9["loop"] == 28 and not f9["thOpen"] and f9["layer"] and f9["pill"], json.dumps(f9))
+        f9 = p9.evaluate("({open: window.__porong.fireworksOpen, shots: window.__porong.fireworksShots, loop: window.__porong.fireworksLoopSec, thOpen: document.getElementById('mTownhall').classList.contains('open'), layer: !document.getElementById('fireworksLayer').classList.contains('hidden'), pill: !document.getElementById('festivalPill').classList.contains('hidden'), noBar: !document.getElementById('fwBar'), pillTxt: document.getElementById('festivalPill').innerText})")
+        ok("Phase9: 마을회관 [불꽃놀이 보기] → 회관 모달 닫히고 28초 47발 불꽃놀이 시작 · 상단 토글 버튼 '끄기' 표시(하단 바 없음)", f9["open"] and f9["shots"] == 47 and f9["loop"] == 28 and not f9["thOpen"] and f9["layer"] and f9["pill"] and f9["noBar"] and "끄기" in f9["pillTxt"], json.dumps(f9, ensure_ascii=False))
         p9.screenshot(path=os.path.join(OUT, "flow-phase9-fireworks.png"))
-        p9.click("#fwCloseBtn"); p9.wait_for_timeout(300)
-        ok("Phase9: [닫기] → 불꽃놀이 종료 · 월드 복귀", p9.evaluate("!!window.__porong.fireworksOpen") is False)
+        p9.click("#festivalPill"); p9.wait_for_timeout(300)
+        ok("Phase9: 상단 토글 [불꽃놀이 끄기] → 불꽃놀이 종료 · 월드 복귀 · 버튼 표시 복귀", p9.evaluate("!!window.__porong.fireworksOpen") is False and "보기" in p9.evaluate("document.getElementById('festivalPill').innerText"))
         # 상점 🐾 펫 입양 → 설정 옷장 → 따라오기
         p9.click("#btnShop"); p9.wait_for_timeout(400)
         p9.click("#shopTabs .tab[data-tab='pet']"); p9.wait_for_timeout(400)

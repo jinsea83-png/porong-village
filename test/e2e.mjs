@@ -14,7 +14,7 @@ import {
   breedCrops, craftGift, farmPlant, farmHarvest, giftNpc,
   gardenView, kstDate, kstWeekKey, JOB_POOL, CROPS, GARDEN_PLOTS, ATTEND_DAYS,
   setGreenhousePreset, upgradeGreenhouse, requestDeliver, requestClaim, requestsView,
-  lettersView, talkNpc, chooseNpc, claimGift, GH_PRESETS, GH_LEVELS
+  lettersView, talkNpc, chooseNpc, claimGift, GH_PRESETS, GH_LEVELS, addGreenhouseXp, GH_XP_GAIN
 } from '../src/world.js';
 import { generateVillage, blockProtected, blockTiles, BLOCK, MAP_N, blockCount, MAP_TILES, PLAZA, GH, isVillageRoad, isYardTile, isFarmTile, FARM_PLOTS, PRESET_ORDER, countWater } from '../src/terrain.js';
 import { ensureNpcState, DAILY_TALK_CAP, DAILY_CAP_MSG, GIFT_ITEMS, GIFT_ORDER } from '../src/npc.js';
@@ -190,9 +190,12 @@ const run = async () => {
     check('🆕 NPC 메타: 일일 대화 상한 +20 · 최고 호감도 편지 보상(+200) · 추억의 편지 16종 · 의뢰판 3건',
       meta.npcs?.dailyTalkCap === 20 && meta.npcs?.letterRewardAt === 200 && meta.npcs?.lettersTotal === 16 && meta.npcs?.requestsPerDay === 3 && /선물/.test(meta.npcs?.dailyCapMsg || ''),
       JSON.stringify({ cap: meta.npcs?.dailyTalkCap, letters: meta.npcs?.lettersTotal, req: meta.npcs?.requestsPerDay }));
-    check('🆕 온실 메타: 레벨 3단계(6→9→12칸) · 프리셋 3종(☀️/💧/🌙) · 온실 전용 희귀 작물 8종 · 교배 조건 힌트',
-      meta.greenhouse?.levels?.length === 3 && meta.greenhouse.levels.map(l => l.slots).join(',') === '6,9,12'
-      && meta.greenhouse.levels[0].next?.coins === 400 && meta.greenhouse.levels[2].next === null
+    check('🆕 온실 메타: 레벨 5단계(6→9→12→16→20칸) · 온실 XP(xpNext 80/160/300/500) · 프리셋 3종(☀️/💧/🌙) · 온실 전용 희귀 작물 8종 · 교배 조건 힌트',
+      meta.greenhouse?.levels?.length === 5 && meta.greenhouse.levels.map(l => l.slots).join(',') === '6,9,12,16,20'
+      && meta.greenhouse.levels[0].next?.coins === 400 && meta.greenhouse.levels[4].next === null
+      && meta.greenhouse.levels.map(l => l.xpNext).join(',') === '80,160,300,500,'
+      && meta.greenhouse.levels.map(l => l.name).join('/') === '새싹 온실/햇살 온실/별빛 온실/달빛 온실/오로라 온실'
+      && meta.greenhouse?.xpGain?.plant === 5 && meta.greenhouse?.xpGain?.harvest === 8
       && meta.greenhouse?.presets?.length === 3 && meta.greenhouse.presets.map(p => p.emoji).join('') === '☀️💧🌙'
       && meta.greenhouse.presets.map(p => p.name).join('/') === '따뜻한 햇살/촉촉한 안개/별빛 보온'
       && meta.greenhouse?.rarePlants?.length === 8
@@ -1492,13 +1495,61 @@ const run = async () => {
           JSON.stringify({ ok: up2.ok, lv: gv2.level, slots: gv2.slots, name: gv2.levelName, coins: pG.coins }));
         const up3 = upgradeGreenhouse(pG, roomG, posG);
         const gv3 = gardenView(pG);
-        check('온실 증축 2→3단계: 화분 9→12칸 · 별빛 온실(🌿🌿🌿) · 더 이상 증축 없음',
-          up3.ok === true && gv3.level === 3 && gv3.slots === 12 && gv3.plots.length === 12 && gv3.levelName === '별빛 온실' && gv3.levelBadge === '🌿🌿🌿' && gv3.nextLevel === null,
-          JSON.stringify({ ok: up3.ok, lv: gv3.level, slots: gv3.slots, name: gv3.levelName }));
+        check('온실 증축 2→3단계: 화분 9→12칸 · 별빛 온실(🌿🌿🌿) · 다음은 4단계(16칸)',
+          up3.ok === true && gv3.level === 3 && gv3.slots === 12 && gv3.plots.length === 12 && gv3.levelName === '별빛 온실' && gv3.levelBadge === '🌿🌿🌿' && gv3.nextLevel?.level === 4 && gv3.nextLevel?.slots === 16,
+          JSON.stringify({ ok: up3.ok, lv: gv3.level, slots: gv3.slots, name: gv3.levelName, next: gv3.nextLevel?.level }));
+        // 4·5단계 증축 자금 채우기 (밸런스상 후반 자원)
+        pG.coins = 20000; pG.mats.wood = 1000; pG.mats.stone = 1000;
         const up4 = upgradeGreenhouse(pG, roomG, posG);
-        check('온실 3단계 이상은 증축 불가', !up4.ok && up4.code === 'max', JSON.stringify(up4.error));
-        const plantHigh = plantCrop(pG, roomG, 11, 'basil', posG);
-        check('증축한 12번째 화분(인덱스 11)에 심기 가능', plantHigh.ok === true && pG.garden.plots[11]?.crop === 'basil', JSON.stringify(plantHigh.ok ? pG.garden.plots[11] : plantHigh.error));
+        const gv4 = gardenView(pG);
+        check('온실 증축 3→4단계: 화분 12→16칸 · 달빛 온실(🌿🌿🌿🌿) · 다음은 5단계(20칸)',
+          up4.ok === true && gv4.level === 4 && gv4.slots === 16 && gv4.plots.length === 16 && gv4.levelName === '달빛 온실' && gv4.levelBadge === '🌿🌿🌿🌿' && gv4.nextLevel?.level === 5 && gv4.nextLevel?.slots === 20,
+          JSON.stringify({ ok: up4.ok, lv: gv4.level, slots: gv4.slots, name: gv4.levelName }));
+        const up5 = upgradeGreenhouse(pG, roomG, posG);
+        const gv5 = gardenView(pG);
+        check('온실 증축 4→5단계: 화분 16→20칸 · 오로라 온실(🌿🌿🌿🌿🌿) · 최고 단계(nextLevel=null) · 축하 이벤트(gh-levelup)·토스트',
+          up5.ok === true && gv5.level === 5 && gv5.slots === 20 && gv5.plots.length === 20 && gv5.levelName === '오로라 온실' && gv5.levelBadge === '🌿🌿🌿🌿🌿' && gv5.nextLevel === null
+          && (up5.events || []).some(e => e.msg?.t === 'gh-levelup' && e.msg.level === 5 && e.msg.auto === false && e.msg.badge === '🌿🌿🌿🌿🌿')
+          && (up5.events || []).some(e => e.msg?.t === 'toast' && /오로라 온실/.test(e.msg.text || '')),
+          JSON.stringify({ ok: up5.ok, lv: gv5.level, slots: gv5.slots, name: gv5.levelName, ev: (up5.events || []).map(e => e.msg?.t) }));
+        const up6 = upgradeGreenhouse(pG, roomG, posG);
+        check('온실 5단계(최고 단계) 이상은 증축 불가(max) · 안내 문구에 오로라 온실', !up6.ok && up6.code === 'max' && /오로라 온실/.test(up6.error || ''), JSON.stringify(up6.error));
+        const plantHigh = plantCrop(pG, roomG, 19, 'basil', posG);
+        check('증축한 20번째 화분(인덱스 19)에 심기 가능', plantHigh.ok === true && pG.garden.plots[19]?.crop === 'basil', JSON.stringify(plantHigh.ok ? pG.garden.plots[19] : plantHigh.error));
+
+        // 🆕 온실 XP — 활동으로 경험치가 쌓이고 가득 차면 자동 진화(1→5단계)
+        check('온실 XP 지급량: 심기 +5 · 물 주기 +3 · 수확 +8 · 교배 +12 · 선물 제작 +15',
+          GH_XP_GAIN.plant === 5 && GH_XP_GAIN.tend === 3 && GH_XP_GAIN.harvest === 8 && GH_XP_GAIN.breed === 12 && GH_XP_GAIN.craft === 15);
+        const pX = mkP(); pX.coins = 500; pX.mats = { wood: 50, seed: 50, stone: 50 }; pX.rareSeeds = 0;
+        pX.garden = { level: 1, xp: 0, preset: 'sun', plots: new Array(6).fill(null), crops: { basil: 5, strawberry: 5 }, discovered: ['dewberry'], breedCount: 1 };
+        const roomX = { code: 'GHXP', players: { [pX.id]: pX }, chats: [], respawns: [] };
+        const xpPlant = plantCrop(pX, roomX, 0, 'basil', posG);
+        check('온실 XP: 씨앗 심기 → gh.xp +5 · garden 뷰에 xp/xpNext 노출', xpPlant.ok === true && pX.garden.xp === 5 && gardenView(pX).xp === 5 && gardenView(pX).xpNext === 80 && /온실 XP \+5/.test((xpPlant.events || []).find(e => e.msg?.t === 'toast')?.msg?.text || ''),
+          JSON.stringify({ xp: pX.garden.xp, toast: (xpPlant.events || []).find(e => e.msg?.t === 'toast')?.msg?.text }));
+        const xpTend = tendCrop(pX, roomX, 0, posG);
+        check('온실 XP: 물 주기 → gh.xp +3 (누적 8)', xpTend.ok === true && pX.garden.xp === 8, JSON.stringify({ xp: pX.garden.xp }));
+        // 경험치가 가득 차면 자동 진화 — harvest +8로 80 도달
+        pX.garden.plots[0].endAt = Date.now() - 1;
+        pX.garden.xp = 75;   // 다음 수확(+8)으로 80 돌파
+        const xpUp = harvestCrop(pX, roomX, 0, posG);
+        const gxUp = gardenView(pX);
+        check('온실 XP 자동 진화: 경험치가 가득 차면 무료로 Lv.2 햇살 온실 진화(9칸) · gh-levelup(auto=true)·반짝 fx·축하 토스트',
+          xpUp.ok === true && pX.garden.level === 2 && gxUp.level === 2 && gxUp.slots === 9 && gxUp.plots.length === 9 && gxUp.levelName === '햇살 온실' && pX.garden.xp === 3
+          && (xpUp.events || []).some(e => e.msg?.t === 'gh-levelup' && e.msg.level === 2 && e.msg.auto === true && e.msg.slots === 9)
+          && (xpUp.events || []).some(e => e.msg?.t === 'fx' && e.msg.kind === 'ghupgrade' && e.msg.level === 2)
+          && (xpUp.events || []).some(e => e.msg?.t === 'toast' && /진화/.test(e.msg.text || '')),
+          JSON.stringify({ lv: pX.garden.level, xp: pX.garden.xp, slots: gxUp.slots, ev: (xpUp.events || []).map(e => e.msg?.t) }));
+        // 교배·선물 제작도 온실 XP를 주고, 연속으로 여러 단계 진화(2→5)도 처리된다
+        pX.garden.xp = 0;
+        const xpBreed = breedCrops(pX, roomX, 'basil', 'strawberry', posG, () => 99);
+        check('온실 XP: 교배(+12, 실패해도 경험치 지급)', xpBreed.ok === true && pX.garden.xp === 12, JSON.stringify({ xp: pX.garden.xp, ok: xpBreed.ok }));
+        pX.garden.crops.dewberry = 1; pX.garden.crops.strawberry = 1; pX.garden.xp = 155;
+        const xpCraft = craftGift(pX, roomX, 'dewberry_jam', posG);
+        check('온실 XP: 선물 제작(+15)으로 160 돌파 → Lv.3 별빛 온실(12칸) 자동 진화', xpCraft.ok === true && pX.garden.level === 3 && gardenView(pX).slots === 12 && pX.garden.xp === 10,
+          JSON.stringify({ lv: pX.garden.level, xp: pX.garden.xp, slots: gardenView(pX).slots }));
+        const multi = addGreenhouseXp(pX, 5000);
+        check('온실 XP 연속 진화: 큰 경험치 한 번으로 Lv.3→5 · 최고 단계(오로라 온실 20칸) · 최고 단계 이후 xp 유지', multi.level === 5 && pX.garden.level === 5 && gardenView(pX).slots === 20 && multi.levels.join(',') === '4,5' && gardenView(pX).xpNext === null,
+          JSON.stringify({ lv: multi.level, levels: multi.levels, xp: pX.garden.xp }));
         // 1단계에서는 7번째 자리 불가
         const pG1 = mkP(); pG1.coins = 100; pG1.mats = { wood: 50, seed: 50, stone: 50 };
         pG1.garden = { level: 1, preset: 'sun', plots: new Array(6).fill(null), crops: {}, discovered: [], breedCount: 0 };

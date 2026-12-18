@@ -22,7 +22,7 @@ import {
   RARE_BREEDS, RARE_BY_KEY, RARITIES, CRAFT_RECIPES, ITEM_INFO, ITEM_ORDER,
   GH_LEVELS, GH_PRESETS, GH_PRESET_ORDER, GREENHOUSE_MAX_LEVEL, slotsForLevel, RARE_PLANTS, RARE_PLANT_ORDER,
   PRESET_BONUS_PCT, AURA_BONUS_PCT, plantInfoOf, auraMatches, speedUpCostMs,
-  greenhouseOf, addCrop, findBreed, breedChance, gardenView, greenhouseMeta, farmGrowMs, farmRegrowMs
+  greenhouseOf, addCrop, addGreenhouseXp, GH_XP_GAIN, findBreed, breedChance, gardenView, greenhouseMeta, farmGrowMs, farmRegrowMs
 } from './greenhouse.js';
 import { requestsOf, requestsView, deliverRequest, claimRequest, requestsMeta, REQUESTS_PER_DAY } from './requests.js';
 import {
@@ -67,7 +67,7 @@ import {
 } from './pets.js';
 export { CROPS, CROP_ORDER, GARDEN_PLOTS, RARE_BREEDS, RARE_BY_KEY, RARITIES, CRAFT_RECIPES, ITEM_INFO, ITEM_ORDER, greenhouseMeta, gardenView, findBreed, breedChance };
 export { kstDate, kstWeekKey, kstMinutes };
-export { GH_LEVELS, GH_PRESETS, GH_PRESET_ORDER, GREENHOUSE_MAX_LEVEL, RARE_PLANTS, slotsForLevel, plantInfoOf, speedUpCostMs };
+export { GH_LEVELS, GH_PRESETS, GH_PRESET_ORDER, GREENHOUSE_MAX_LEVEL, RARE_PLANTS, slotsForLevel, plantInfoOf, speedUpCostMs, addGreenhouseXp, GH_XP_GAIN };
 export { requestsOf, requestsView, requestsMeta, REQUESTS_PER_DAY, lettersView, maybeAwardLetter, DAILY_TALK_CAP, DAILY_CAP_MSG, LETTER_REWARD_AT };
 export { COOP, TUTORIAL_STEPS, TUTORIAL_REWARD, TUTORIAL_REWARD_TEXT };
 export { tutorialView, guestbookView, coopView };
@@ -1221,6 +1221,18 @@ export function checkIn(p) {
 
 /* 온실 화단 (안쪽 6개 화분) · gardenView 는 greenhouse.js 를 재수출한다 */
 
+/** 온실 경험치 적립 뒤 — 단계가 오르면 축하 이벤트(진화 배너 + 반짝 fx + 토스트)를 함께 만든다 */
+function ghXpEvents(p, xpRes, auto = true) {
+  if (!xpRes || !xpRes.gain) return [];
+  if (!xpRes.leveledUp) return [];
+  const nl = GH_LEVELS[xpRes.level];
+  return [
+    { toPlayer: p.id, msg: { t: 'gh-levelup', level: xpRes.level, name: nl.name, badge: nl.badge, slots: nl.slots, desc: nl.desc, xp: xpRes.xp, xpNext: xpRes.xpNext, auto: !!auto, by: p.nick, levels: xpRes.levels || [xpRes.level] } },
+    { toPlace: p.id, msg: { t: 'fx', ownerId: p.id, kind: 'ghupgrade', level: xpRes.level, by: p.nick } },
+    { toPlayer: p.id, msg: { t: 'toast', text: `🌈 온실 경험치가 가득 차 ${nl.badge} Lv.${xpRes.level} ${nl.name}로 진화했어요! 화분이 ${nl.slots}칸으로 넓어졌어요!`, kind: 'good' } }
+  ];
+}
+
 export function plantCrop(p, r, plotIdx, cropKey, pos) {
   const idx = Number(plotIdx);
   const c = plantInfoOf(cropKey);
@@ -1247,17 +1259,20 @@ export function plantCrop(p, r, plotIdx, cropKey, pos) {
   const growMs = Math.max(1200, Math.round(c.growMs * CROP_GROW_SCALE));
   g.plots[idx] = { crop: c.key, at: now, growMs, endAt: now + growMs, waters: 0, rare: !!c.rare };
   bumpMission(p, 'plant');
+  const xpRes = addGreenhouseXp(p, 'plant');
   saveSoon();
   const costText = c.rare ? `-🌰${c.needRareSeed || 1} -🪙${c.coins}` : `-🌸${c.seed} -🪙${c.coins}`;
   const pr = GH_PRESETS[c.preferred];
   const bonusNote = pr && g.preset === c.preferred ? ` · ${pr.emoji} ${pr.name} 보너스!` : '';
   return {
     ok: true,
+    xp: xpRes,
     events: [
       { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
       { toPlayer: p.id, msg: { t: 'garden', garden: gardenView(p) } },
-      { toPlayer: p.id, msg: { t: 'toast', text: `${c.emoji} ${c.name} 씨앗을 심었어요! (${costText})${bonusNote}`, kind: 'good' } },
-      { toPlace: p.id, msg: { t: 'fx', ownerId: p.id, kind: 'plant', plot: idx, crop: c.key, by: p.nick } }
+      { toPlayer: p.id, msg: { t: 'toast', text: `${c.emoji} ${c.name} 씨앗을 심었어요! (${costText})${bonusNote} · 온실 XP +${xpRes.gain}`, kind: 'good' } },
+      { toPlace: p.id, msg: { t: 'fx', ownerId: p.id, kind: 'plant', plot: idx, crop: c.key, by: p.nick } },
+      ...ghXpEvents(p, xpRes)
     ]
   };
 }
@@ -1274,14 +1289,17 @@ export function tendCrop(p, r, plotIdx, pos) {
   pl.waters = (pl.waters || 0) + 1;
   const cut = pl.growMs * 0.25;
   pl.endAt = Math.max(Date.now() + 1000, pl.endAt - cut);
+  const xpRes = addGreenhouseXp(p, 'tend');
   saveSoon();
   const c = plantInfoOf(pl.crop) || CROPS.basil;
   return {
     ok: true,
+    xp: xpRes,
     events: [
       { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
       { toPlayer: p.id, msg: { t: 'garden', garden: gardenView(p) } },
-      { toPlayer: p.id, msg: { t: 'toast', text: `💧 ${c.name}에 물을 줬어요! (${pl.waters}/${MAX_WATERS})`, kind: 'good' } }
+      { toPlayer: p.id, msg: { t: 'toast', text: `💧 ${c.name}에 물을 줬어요! (${pl.waters}/${MAX_WATERS}) · 온실 XP +${xpRes.gain}`, kind: 'good' } },
+      ...ghXpEvents(p, xpRes)
     ]
   };
 }
@@ -1343,6 +1361,7 @@ export function harvestCrop(p, r, plotIdx, pos) {
   bumpMission(p, 'harvest');
   bumpMission(p, 'gather');
   repRes = addRep(p, REP_POINTS.harvest_crop, 'harvest_crop');
+  const xpRes = addGreenhouseXp(p, 'harvest');
   saveSoon();
   const pr = GH_PRESETS[c.preferred];
   const bonusTxt = `${waterBonus ? ' · 물 2회 보너스 💧' : ''}${presetBonus ? ` · ${pr ? pr.emoji + ' ' + pr.name : '온실 환경'} 보너스 ✨` : ''}${coopBonus ? ' · 품앗이 물 보너스 🤝' : ''}`;
@@ -1352,11 +1371,13 @@ export function harvestCrop(p, r, plotIdx, pos) {
     count: cropCount,
     waterBonus: !!waterBonus,
     presetBonus,
+    xp: xpRes,
     events: [
       { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
       { toPlayer: p.id, msg: { t: 'garden', garden: gardenView(p) } },
-      { toPlayer: p.id, msg: { t: 'toast', text: `${c.emoji} ${c.name} ×${cropCount} 수확!${bonusTxt ? ' (' + bonusTxt.slice(3) + ')' : ''} ${rewardTextStr}`, kind: 'good' } },
+      { toPlayer: p.id, msg: { t: 'toast', text: `${c.emoji} ${c.name} ×${cropCount} 수확!${bonusTxt ? ' (' + bonusTxt.slice(3) + ')' : ''} ${rewardTextStr} · 온실 XP +${xpRes.gain}`, kind: 'good' } },
       { toPlace: p.id, msg: { t: 'fx', ownerId: p.id, kind: 'crop', plot: idx, crop: c.key, by: p.nick } },
+      ...ghXpEvents(p, xpRes),
       ...repEvents(p, repRes)
     ]
   };
@@ -1399,6 +1420,7 @@ export function breedCrops(p, r, aKey, bKey, pos, rollFn, opt = {}) {
   } else {
     g.crops[b] = (g.crops[b] || 0) + 1; // 실패 보정: 재료 B 1개 반환
   }
+  const xpRes = addGreenhouseXp(p, 'breed');
   saveSoon();
   const breedV = gardenView(p).breeds.find(x => x.key === breed.key);
   const rarity = RARITIES[breed.rarity];
@@ -1418,9 +1440,10 @@ export function breedCrops(p, r, aKey, bKey, pos, rollFn, opt = {}) {
     { toPlayer: p.id, msg: { t: 'toast', text: success
       ? `✨ ${breed.name} 교배 성공! 🌰 희귀 씨앗 +1${isNew ? ' · 🆕 도감에 등록됐어요!' : ` · 보유 ×${g.crops[breed.key]}`}${bonusTxt ? ` (${bonusTxt})` : ''}`
       : `🍃 교배 실패… ${infoB.name} 1개는 돌려받았어요. 다시 도전해 보세요!`, kind: success ? 'good' : 'bad' } },
+    ...ghXpEvents(p, xpRes),
     ...repEvents(p, addRep(p, REP_POINTS.breed, 'breed'))
   ];
-  return { ok: true, success, isNew, chance, presetBonus, auraBonus, rareSeedsAwarded: success ? 1 : 0, rareSeeds: p.rareSeeds || 0, breed: breedV, events };
+  return { ok: true, success, isNew, chance, presetBonus, auraBonus, rareSeedsAwarded: success ? 1 : 0, rareSeeds: p.rareSeeds || 0, breed: breedV, xp: xpRes, events };
 }
 
 /* ---------- NPC 최애 선물 제작 ----------
@@ -1441,6 +1464,7 @@ export function craftGift(p, r, id, pos) {
   p.gifts = p.gifts || {};
   p.gifts[item.id] = (p.gifts[item.id] || 0) + 1;
   bumpMission(p, 'craft');
+  const xpRes = addGreenhouseXp(p, 'craft');
   saveSoon();
   const view = gardenView(p).recipes.find(x => x.id === recipe.id);
   const lovers = (view.lovers || []).map(n => n.name);
@@ -1452,9 +1476,10 @@ export function craftGift(p, r, id, pos) {
     { toPlayer: p.id, msg: { t: 'garden', garden: gardenView(p) } },
     { toPlayer: p.id, msg: { t: 'craft-result', gift: view } },
     { toPlayer: p.id, msg: { t: 'toast', text: msg, kind: 'good' } },
+    ...ghXpEvents(p, xpRes),
     ...repEvents(p, addRep(p, REP_POINTS.craft, 'craft'))
   ];
-  return { ok: true, gift: view, events };
+  return { ok: true, gift: view, xp: xpRes, events };
 }
 
 /* ---------- 온실 환경 프리셋 (☀️ 따뜻한 햇살 / 💧 촉촉한 안개 / 🌙 별빛 보온) ----------
@@ -1476,10 +1501,11 @@ export function setGreenhousePreset(p, r, preset) {
   };
 }
 
-/* ---------- 온실 증축 (1 → 2 → 3단계: 화분 6 → 9 → 12칸 · 외형/배지 진화) ---------- */
+/* ---------- 온실 증축 (1 → 2 → 3 → 4 → 5단계: 화분 6 → 9 → 12 → 16 → 20칸 · 외형/배지 진화) ---------- */
 export function upgradeGreenhouse(p, r, pos) {
   const g = greenhouseOf(p);
-  if (g.level >= GREENHOUSE_MAX_LEVEL) return { ok: false, code: 'max', error: '온실은 이미 최고 단계(3단계 · 🌿🌿🌿 별빛 온실)예요!' };
+  const top = GH_LEVELS[GREENHOUSE_MAX_LEVEL];
+  if (g.level >= GREENHOUSE_MAX_LEVEL) return { ok: false, code: 'max', error: `온실은 이미 최고 단계(${GREENHOUSE_MAX_LEVEL}단계 · ${top.badge} ${top.name})예요!` };
   const chk = checkWalkHarvest(p, pos, GH, greenhouseStands());
   if (!chk.ok) return chk;
   const nx = GH_LEVELS[g.level].next;
@@ -1493,14 +1519,16 @@ export function upgradeGreenhouse(p, r, pos) {
   p.mats.stone -= nx.stone;
   g.level += 1;
   const slots = slotsForLevel(g.level);
+  if (!Array.isArray(g.plots)) g.plots = new Array(slots).fill(null);
   while (g.plots.length < slots) g.plots.push(null);
   saveSoon();
   const nl = GH_LEVELS[g.level];
   return {
-    ok: true, level: g.level, slots, name: nl.name, badge: nl.badge,
+    ok: true, level: g.level, slots, name: nl.name, badge: nl.badge, xp: g.xp || 0, xpNext: nl.xpNext,
     events: [
       { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
       { toPlayer: p.id, msg: { t: 'garden', garden: gardenView(p) } },
+      { toPlayer: p.id, msg: { t: 'gh-levelup', level: g.level, name: nl.name, badge: nl.badge, slots, desc: nl.desc, xp: g.xp || 0, xpNext: nl.xpNext, auto: false, by: p.nick, levels: [g.level] } },
       { toPlace: p.id, msg: { t: 'fx', ownerId: p.id, kind: 'ghupgrade', level: g.level, by: p.nick } },
       { toPlayer: p.id, msg: { t: 'toast', text: `🏡 온실 증축 완료! ${nl.badge} Lv.${g.level} ${nl.name} — 화분이 ${slots}칸으로 넓어졌어요! (-🪙${nx.coins} -🪵${nx.wood} -🪨${nx.stone})`, kind: 'good' } }
     ]
@@ -1880,8 +1908,8 @@ function fixNpcEvents(events, r, ownerId) {
   return (events || []).map(ev => fixNpcEvent(ev, r, ownerId));
 }
 
-export function talkNpc(p, r, npcId, pos) {
-  const out = talkToNpc(p, r, npcId, pos, meView, CONFIG);
+export function talkNpc(p, r, npcId, pos, npcPos = null) {
+  const out = talkToNpc(p, r, npcId, pos, meView, CONFIG, Date.now(), npcPos);
   if (out.ok) {
     bumpMission(p, 'social');
     out.events = fixNpcEvents(out.events, r, p.id);
@@ -1892,11 +1920,11 @@ export function talkNpc(p, r, npcId, pos) {
 }
 
 /** 놀러 간 마을의 주민과 대화 (같은 방이면 그 주민과, 다른 방이면 방문 대화로) */
-export function talkNpcAt(p, r, place, npcId, pos) {
+export function talkNpcAt(p, r, place, npcId, pos, npcPos = null) {
   const res = resolvePlace(r, place);
   if (!res) return { ok: false, code: 'no-village', error: '그 마을은 지금 없어요.' };
-  if (res.owner.id === p.id) return talkNpc(p, r, npcId, pos);
-  const out = visitTalkToNpc(res.owner, p, npcId, pos);
+  if (res.owner.id === p.id) return talkNpc(p, r, npcId, pos, npcPos);
+  const out = visitTalkToNpc(res.owner, p, npcId, pos, Date.now(), npcPos);
   if (out.ok) { bumpMission(p, 'social'); out.events = fixNpcEvents(out.events, r, res.owner.id); out.events.push(...repEvents(p, addRep(p, (out.delta || 0) > 0 ? REP_POINTS.npc_talk : 0, 'npc_talk'))); saveSoon(); }
   return out;
 }
@@ -1921,8 +1949,8 @@ export function chooseNpcAt(p, r, place, npcId, choiceKey) {
   return out;
 }
 
-export function giftNpc(p, r, npcId, itemId, pos) {
-  const out = giveNpcGift(p, r, npcId, itemId, pos, meView, CONFIG);
+export function giftNpc(p, r, npcId, itemId, pos, npcPos = null) {
+  const out = giveNpcGift(p, r, npcId, itemId, pos, meView, CONFIG, Date.now(), npcPos);
   if (out.ok) {
     out.events = fixNpcEvents(out.events, r, p.id);
     out.events.push(...repEvents(p, addRep(p, REP_POINTS.npc_gift, 'npc_gift')));
@@ -2150,11 +2178,11 @@ export function fishSellMsg(p, r, fishId, n) {
   };
 }
 
-export function fishGiftNpc(p, r, npcId, fishId, pos) {
+export function fishGiftNpc(p, r, npcId, fishId, pos, npcPos = null) {
   const sp = FISH_BY_ID[String(fishId || '')];
   if (!sp) return { ok: false, error: '알 수 없는 생선이에요.' };
   const fish = { id: sp.id, name: sp.name, emoji: sp.emoji, lovers: sp.lovers };
-  const out = giveNpcFishGift(p, r, npcId, fish, pos, meView, CONFIG);
+  const out = giveNpcFishGift(p, r, npcId, fish, pos, meView, CONFIG, Date.now(), npcPos);
   if (!out.ok) return out;
   out.events = out.events || [];
   out.events.push(...repEvents(p, addRep(p, REP_POINTS.npc_gift + (out.favorite ? 1 : 0), 'npc_fish')));

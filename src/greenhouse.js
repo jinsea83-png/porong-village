@@ -20,16 +20,47 @@ export const GARDEN_PLOTS = 6;                 // 1단계(기본) 화분 칸
 export const MAX_WATERS = 2;
 export const CROP_GROW_SCALE = Math.max(0.005, Math.min(1, Number(process.env.CROP_GROW_SCALE || 1)));
 
-/* ---------- 온실 레벨 증축 (1 → 2 → 3단계) ---------- */
-export const GREENHOUSE_MAX_LEVEL = 3;
+/* ---------- 온실 레벨 증축 · 자연 진화 (1 → 2 → 3 → 4 → 5단계) ----------
+   1 새싹(6칸) → 2 햇살(9칸) → 3 별빛(12칸) → 4 달빛(16칸) → 5 오로라(20칸)
+   온실 활동(심기·물주기·수확·교배·선물 제작)으로 쌓이는 온실 경험치(gh.xp)가 가득 차면 스스로 진화한다.
+   (코인·자재로 바로 증축하는 길도 그대로 남아 있다) */
+export const GREENHOUSE_MAX_LEVEL = 5;
+export const GH_XP_GAIN = { plant: 5, tend: 3, harvest: 8, breed: 12, craft: 15 };
 export const GH_LEVELS = {
-  1: { level: 1, name: '새싹 온실', badge: '🌿', slots: 6, next: { coins: 400, wood: 40, stone: 25 }, desc: '화분 6칸 · 유리 한 겹 새싹 온실' },
-  2: { level: 2, name: '햇살 온실', badge: '🌿🌿', slots: 9, next: { coins: 1200, wood: 90, stone: 70 }, desc: '화분 9칸 · 햇살 돔이 더해진 온실' },
-  3: { level: 3, name: '별빛 온실', badge: '🌿🌿🌿', slots: 12, next: null, desc: '화분 12칸 · 별빛 지붕의 전설 온실' }
+  1: { level: 1, name: '새싹 온실', badge: '🌿', slots: 6, xpNext: 80, next: { coins: 400, wood: 40, stone: 25 }, desc: '화분 6칸 · 유리 한 겹 새싹 온실' },
+  2: { level: 2, name: '햇살 온실', badge: '🌿🌿', slots: 9, xpNext: 160, next: { coins: 1200, wood: 90, stone: 70 }, desc: '화분 9칸 · 햇살 돔과 꽃 상자가 놓인 온실' },
+  3: { level: 3, name: '별빛 온실', badge: '🌿🌿🌿', slots: 12, xpNext: 300, next: { coins: 2400, wood: 150, stone: 110 }, desc: '화분 12칸 · 처마 전구 가랜드와 별빛 지붕의 온실' },
+  4: { level: 4, name: '달빛 온실', badge: '🌿🌿🌿🌿', slots: 16, xpNext: 500, next: { coins: 4200, wood: 220, stone: 170 }, desc: '화분 16칸 · 아치 지붕과 달빛 등불이 빛나는 온실' },
+  5: { level: 5, name: '오로라 온실', badge: '🌿🌿🌿🌿🌿', slots: 20, xpNext: null, next: null, desc: '화분 20칸 · 황금빛 덩굴과 오로라 왕관이 빛나는 전설의 온실' }
 };
 export function slotsForLevel(level) {
   const l = Math.max(1, Math.min(GREENHOUSE_MAX_LEVEL, Math.floor(Number(level) || 1)));
   return GH_LEVELS[l].slots;
+}
+
+/** 온실 XP 적립 → 가득 차면 자동으로 한 단계 진화(무료)한다.
+    지급량은 숫자(양) 또는 활동 이름('plant'|'tend'|'harvest'|'breed'|'craft') */
+export function addGreenhouseXp(p, actionOrAmt) {
+  const g = greenhouseOf(p);
+  const gain = typeof actionOrAmt === 'number' ? Math.max(0, Math.floor(actionOrAmt)) : (GH_XP_GAIN[actionOrAmt] || 0);
+  g.xp = Math.max(0, Math.floor(Number(g.xp) || 0));
+  const before = g.level;
+  if (gain > 0) g.xp += gain;
+  const levels = [];
+  let guard = 0;
+  while (g.level < GREENHOUSE_MAX_LEVEL && guard++ < 8) {
+    const need = GH_LEVELS[g.level].xpNext;
+    if (!need || g.xp < need) break;
+    g.xp -= need;
+    g.level += 1;
+    const slots = slotsForLevel(g.level);
+    if (!Array.isArray(g.plots)) g.plots = new Array(slots).fill(null);
+    while (g.plots.length < slots) g.plots.push(null);
+    if (g.plots.length > slots) g.plots.length = slots;
+    levels.push(g.level);
+  }
+  if (g.level >= GREENHOUSE_MAX_LEVEL) g.xp = Math.min(g.xp, 9999);
+  return { gain, xp: g.xp, xpNext: GH_LEVELS[g.level].xpNext || 0, level: g.level, leveledUp: g.level > before, levels };
 }
 
 /* ---------- 가벼운 온도·빛 관리 — 원터치 프리셋 3종 (한 번 고르면 계속 유지 · 작물은 절대 죽지 않는다) ---------- */
@@ -179,6 +210,7 @@ export function greenhouseOf(p) {
   if (!g.crops || typeof g.crops !== 'object' || Array.isArray(g.crops)) g.crops = { ...STARTER_CROPS };
   if (!Array.isArray(g.discovered)) g.discovered = [];
   if (!Number.isFinite(g.breedCount)) g.breedCount = 0;
+  if (!Number.isFinite(g.xp) || g.xp < 0) g.xp = Math.max(0, Math.floor(Number(g.xp) || 0));
   return g;
 }
 
@@ -282,6 +314,7 @@ function nextLevelView(p, level) {
   return {
     level: level + 1, name: nl.name, badge: nl.badge, slots: nl.slots,
     cost: { coins: c.coins, wood: c.wood, stone: c.stone },
+    xpNext: nl.xpNext,
     affordable: lacks.length === 0, lacks
   };
 }
@@ -345,6 +378,9 @@ export function gardenView(p, now = Date.now()) {
     levelDesc: GH_LEVELS[g.level].desc,
     slots: g.plots.length,
     maxLevel: GREENHOUSE_MAX_LEVEL,
+    xp: g.xp || 0,
+    xpNext: GH_LEVELS[g.level].xpNext,
+    xpGain: { ...GH_XP_GAIN },
     nextLevel: nextLevelView(p, g.level),
     preset: g.preset,
     presets: GH_PRESET_ORDER.map(k => ({
@@ -379,7 +415,8 @@ export function greenhouseMeta() {
       ...CRAFT_GIFT_ITEMS[r.id], id: r.id, sprite: r.sprite,
       recipe: Object.entries(r.recipe).map(([k, need]) => ({ key: k, name: ITEM_INFO[k].name, emoji: ITEM_INFO[k].emoji, need }))
     })),
-    levels: Object.values(GH_LEVELS).map(l => ({ level: l.level, name: l.name, badge: l.badge, slots: l.slots, next: l.next ? { ...l.next } : null, desc: l.desc })),
+    levels: Object.values(GH_LEVELS).map(l => ({ level: l.level, name: l.name, badge: l.badge, slots: l.slots, xpNext: l.xpNext, next: l.next ? { ...l.next } : null, desc: l.desc })),
+    xpGain: { ...GH_XP_GAIN },
     presets: GH_PRESET_ORDER.map(k => ({ key: k, name: GH_PRESETS[k].name, emoji: GH_PRESETS[k].emoji, desc: GH_PRESETS[k].desc })),
     presetBonusPct: PRESET_BONUS_PCT,
     auraBonusPct: AURA_BONUS_PCT,

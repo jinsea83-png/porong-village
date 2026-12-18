@@ -63,7 +63,7 @@ export const NPC_TEMPLATES = [
     dislikedTopics: ['시끄러운 음악', '서두르는 것'],
     firstMeet: '어머, 새로 온 이웃이구나! 나는 토토 할머니란다. 이 정원은 내가 오십 년째 돌보고 있지.',
     openings: {
-      seomeok: '…흠, 요즘 젊은 친구들은 인사성이 없어서 탈이란다.',
+      seomeok: '…흠, 요즘 젊은 친구들은 인사성이 없어서 탈이란다. 어 그래, 왔니.',
       iut: '어서 오렴. 오늘은 바람이 참 좋구나.',
       chingu: '아이고, 우리 친구 왔구나! 마침 네 생각을 하고 있었단다.',
       jeolchin: '아이고 내 둘도 없는 손주야! 얼른 이리 와서 앉아 보렴.'
@@ -81,7 +81,7 @@ export const NPC_TEMPLATES = [
       warm: '호호, 말 한마디가 참 곱구나. 덕분에 어깨가 절로 펴진단다.',
       playful: '아이 참, 재롱도 피우고! 그래도 듣기 좋으니 한 번은 봐 주지.',
       neutral: '그래, 바쁘면 어쩔 수 없지. 그래도 반갑게 인사해 줘서 고맙다.',
-      rude: '…어머나. 어른 앞에서는 조금만 다정하게 말해도 벌받진 않느니라.'
+      rude: '…어머나. 어른 앞에서는 그런 말투는 안 된단다. 조금만 다정하게 말해 보렴.'
     },
     topicReplies: {
       warm: '그렇지! 꽃은 마음을 담아 쳐다봐 주면 더 예쁘게 피어난단다.',
@@ -113,7 +113,7 @@ export const NPC_TEMPLATES = [
     firstMeet: '흥, 새로 온 녀석이냐? 나는 목수 고양이 도토다. …인사는 됐고, 발 밟지 마라.',
     openings: {
       seomeok: '…뭐야, 볼일 없으면 가. 나는 바빠.',
-      iut: '흥, 왔냐. 오늘 목재 냄새가 좋다는 건 말 안 해도 되겠지.',
+      iut: '흥, 왔냐. 오늘은 목재 냄새가 꽤 괜찮지.',
       chingu: '…어, 왔어. 딱히 기다린 건 아니지만.',
       jeolchin: '흥, 이 녀석! 오늘은 좀 늦었잖아. …뭐, 온 것만 해도 됐지.'
     },
@@ -159,7 +159,7 @@ export const NPC_TEMPLATES = [
     speechStyle: '신나는 반말 · "~했지롱!"',
     favoriteGifts: ['honey_jar', 'berry_basket', 'dewberry_jam', 'rainbow_wreath'],
     dislikedTopics: ['조용한 침묵', '다이어트'],
-    firstMeet: '안녕안녕! 나는 제빵사 코코라고 해! 냄새가 좋지롱? 방금 갓 구운 식빵이 나왔단 말이야!',
+    firstMeet: '안녕안녕! 나는 제빵사 코코라고 해! 냄새가 좋지롱? 방금 갓 구운 식빵이 나왔다구!',
     openings: {
       seomeok: '어… 안녕? 요즘 안 보이던데, 내 빵이 그렇게 별로야…?',
       iut: '안녕안녕! 오늘은 어떤 빵 냄새가 좋을 것 같아?',
@@ -221,20 +221,20 @@ export const NPC_TEMPLATES = [
         warm: '별은 밤이 깊을수록 빛난다고 생각해요. 제 마음에도 별이 있고요.',
         playful: '별이 이렇게 많으니 이름을 다 지어 주면 하루가 모자라겠어요 ㅎㅎ',
         neutral: '그냥… 작고 예쁘다 정도로 생각해요.',
-        rude: '별에 무슨 감정까지 붙여요? 그냥 돌 덩어리죠.'
+        rude: '별에 무슨 감정까지 붙여요? 그냥 돌덩이죠.'
       }
     },
     replies: {
       warm: '…당신의 말에서도 별빛이 느껴집니다. 참으로 다정한 사람이군요.',
       playful: '후후, 한 번 별 이름을 지어 보시겠어요? 저는 「수다스러운 별」로 하겠습니다.',
       neutral: '…그렇군요. 별은 이렇게도 저 멀리 있는데 말입니다.',
-      rude: '…별은 돌덩어리일지도 모르지요. 하지만 돌덩어리도 오래도록 빛나고 있답니다.'
+      rude: '…별은 돌덩이일지도 모르지요. 하지만 돌덩이도 오래도록 빛나고 있답니다.'
     },
     topicReplies: {
       warm: '당신의 마음에 별이 있다면, 어느 밤이든 함께 보러 갈 수 있겠군요.',
       playful: '하루가 모자라면 여름 내내 지어 주세요. 별이 탄생하는 소리까지 들릴 듯합니다.',
       neutral: '…작고 예쁜 것. 참 단순하고 소중한 시선입니다.',
-      rude: '…그렇다면 오늘 밤은 별을 보지 마시지요. 별도 상처받을 수 있으니까요.'
+      rude: '…그렇다면 오늘 밤은 별을 보지 말아 주세요. 별도 상처받을 수 있으니까요.'
     },
     close: {
       high: '…오늘의 대화는 오래도록 남을 것 같습니다. 이따 밤에 별이 당신을 찾아갈 거예요.',
@@ -257,7 +257,7 @@ export const NPC_TEMPLATES = [
     speechStyle: '장난스러운 반말 · "~하실 분, 이리 오세용!"',
     favoriteGifts: ['berry_basket', 'honey_jar', 'goldberry_tart', 'rainbow_wreath'],
     dislikedTopics: ['깎아 달라는 요구'],
-    firstMeet: '야호! 손님이다 손님! 나는 꼬마 상인 루미! 안 팔 물건이 없는 가게라고~ 손님, 뭐 살래? ㅎㅎ',
+    firstMeet: '야호! 손님이다, 손님! 나는 꼬마 상인 루미! 안 파는 물건이 없는 가게라고~ 손님, 뭐 살래? ㅎㅎ',
     openings: {
       seomeok: '흐음… 손님, 내 좌판을 뒤로하고 가기엔 아직 마음이 먼가 보네요.',
       iut: '어서 오세요 손님! 오늘은 진짜 희귀한 물건이 들어왔어요~',
@@ -275,7 +275,7 @@ export const NPC_TEMPLATES = [
     },
     replies: {
       warm: '히히, 역시 내 감각을 알아주는 사람이라니까! 내 취향 쪽으로 가 볼게!',
-      playful: '아하하! 깜짝 상자! 손님들 심장 두근거리게 해야지! 역시 발상이 좋아!',
+      playful: '아하하! 깜짝 상자! 손님들 심장 두근거리게 해야지! 역시 발상이 좋다니까!',
       neutral: '음… 젤리는 좀 재미없지 않나? 뭐, 무난하니까 괜찮겠지!',
       rude: '쳇, 재미없는 손님! 상인은 꿈을 파는 거란 말이야!'
     },
@@ -326,13 +326,13 @@ export const NPC_TEMPLATES = [
       warm: '…그런 말씀을 듣고 싶었나 봐요. 고개가 절로 숙여집니다.',
       playful: '후후, 제 이야기라니… 그럼 오늘부터 자장가를 지어 봐야겠어요.',
       neutral: '카모마일도 좋은 선택이에요. 차분한 향이 마음을 가라앉히니까요.',
-      rude: '…약은 마음이 급하면 귀찮은 법이지요. 조금 쉬어 가셔도 좋아요.'
+      rude: '…약은 마음이 급할수록 손에 안 잡히는 법이지요. 조금 쉬어 가셔도 좋아요.'
     },
     topicReplies: {
       warm: '라벤더… 좋아요. 향기를 맡으며 잠드는 밤이 되시길 바랄게요.',
       playful: '자장가라니, 쑥스럽네요. 하지만 이웃들이 편히 쉬신다면 해 볼게요.',
       neutral: '네, 카모마일은 제가 자주 드리는 차예요. 편안하게 해 드릴게요.',
-      rude: '…그렇게 말씀하시면 약도 쓸데없이 아껴야겠어요.'
+      rude: '…그렇게 말씀하시면 약을 드릴 마음도 함께 아껴야겠어요.'
     },
     close: {
       high: '오늘 말씀 나눠 주셔서 감사합니다. 아프실 때면 언제든 이곳으로 오세요.',
@@ -358,7 +358,7 @@ export const NPC_TEMPLATES = [
     firstMeet: '버섯버섯! 안녕하세요, 송이입니다! 비 오는 날이 제일 기분 좋아요. 물이 스며드는 촉감이 버섯버섯하거든요!',
     openings: {
       seomeok: '버섯… 요즘 비가 안 와서 제가 쪼글쪼글해졌어요. 마음도 조금 그래요.',
-      iut: '버섯버섯! 오늘의 습도는 68%! 저는 아주 신납니다!',
+      iut: '버섯버섯! 오늘의 습도는 68%! 저는 아주 신나요!',
       chingu: '버섯버섯! 친구가 오면 갓을 활짝 펴야죠! 저 지금 최고의 컨디션이에요!',
       jeolchin: '버섯버섯! 내 세상에서 제일 반짝이는 친구! 오늘은 갓을 세 번 흔들 정도로 기뻐요!'
     },
@@ -424,7 +424,7 @@ export const NPC_TEMPLATES = [
       warm: '와! 딱 내 마음속 색이야! 너 진짜 감각 있어! 나 지금 소름 돋았어!',
       playful: '한밤중이라니! 도전적인데? 밤하늘 물감이 제일 비싼데 ㅎㅎ 해 볼 만하겠어!',
       neutral: '낮이면 당연히 잘 보이지… 뭐, 기본에 충실한 것도 좋지!',
-      rude: '…쳇, 예술을 모르는 눈이군. 그래도 내가 그려 볼 테니 지켜보든가.'
+      rude: '…쳇, 예술을 모르는 눈이군. 그래도 내가 한번 그려 볼 테니 지켜봐.'
     },
     topicReplies: {
       warm: '좋아! 노을 풍경으로 결정! 너도 붓 들고 같이 그려 보자!',
@@ -456,7 +456,7 @@ export const NPC_TEMPLATES = [
     firstMeet: '아… 안, 안녕하세요. 저는 낚시꾼 수달 몽글이라고 해요. 저, 저기… 반가워요.',
     openings: {
       seomeok: '…윽, 저기… 요즘 인사할 타이밍이 어려워서요. 죄송해요.',
-      iut: '아, 안녕하세요…! 오늘… 강물이 참 맑아요, 있잖아요.',
+      iut: '아, 안녕하세요…! 오늘… 강물이 참 맑아요, 그게…',
       chingu: '으, 왔구나…! 오늘은… 네가 올 줄 알았어요, 그게…',
       jeolchin: '…어, 안녕…! 오늘도 와 줘서… 정말 기뻐요. 낚싯줄이 풀릴 정도로요.'
     },
@@ -470,7 +470,7 @@ export const NPC_TEMPLATES = [
       }
     },
     replies: {
-      warm: '…아, 저… 그렇게 말해 주시면… 기다려 볼게요. 고맙… 고마워요.',
+      warm: '…아, 저… 그렇게 말씀해 주시면… 기다려 볼게요. 고맙… 고마워요.',
       playful: '으앙, 그, 그런 말… 부끄러워요…! 하지만… 웃었어요, 조금요.',
       neutral: '지렁이라… 네, 그게… 좋겠어요. 뭐, 뭐든 시도해 볼게요.',
       rude: '…헉, 죄, 죄송해요… 제가 말을 잘못했나 봐요. 그냥 조용히 있을게요.'
@@ -507,7 +507,7 @@ export const NPC_TEMPLATES = [
       seomeok: '…아직 제 우아함을 알아보지 못하셨군요. 시간이 필요하겠어요.',
       iut: '오늘은 조금 우아한 걸음이군요. 마음에 들어요.',
       chingu: '당신이 오는 발걸음이 선율 같네요. 오늘은 어떤 이야기를 해 주실 건가요?',
-      jeolchin: '아, 나의 최고의 청중이여. 당신이 오면 제 하프 소리도 더 빛나요.'
+      jeolchin: '아, 나의 가장 소중한 청중이여. 당신이 오면 제 하프 소리도 더 빛나요.'
     },
     topic: {
       q: '다음 연주회의 곡을 고민 중입니다. 잔잔한 호숫가의 밤, 어울리는 선율은 무엇일까요?',
@@ -651,7 +651,7 @@ export const NPC_TEMPLATES = [
     dislikedTopics: ['집에만 있자'],
     firstMeet: '개굴! 안녕! 나는 탐험가 개구리 토실이야! 이 마을에도 신기한 게 엄청 많아 보여서 두근두근거려!',
     openings: {
-      seomeok: '개굴… 탐험 가 본 적 있어? 안 가 봤으면 이야기할 게 없겠는데.',
+      seomeok: '개굴… 탐험해 본 적 있어? 안 가 봤으면 이야기할 게 없겠는데.',
       iut: '개굴! 오늘은 새로운 길을 찾아냈어! 같이 가 볼래?',
       chingu: '개굴개굴! 동료 탐험가 왔구나! 오늘은 어떤 보물을 찾아볼까!',
       jeolchin: '개굴! 나의 최고 탐험 파트너! 오늘은 절벽 너머 비밀 동굴을 발견했어!'
@@ -786,7 +786,7 @@ export const NPC_TEMPLATES = [
     ],
     giftThanks: {
       favorite: '빠샤아! 이거 내가 제일 좋아하는 거잖아! 빠르게 먹어 치울게! 고마워!',
-      normal: '우와, 선물! 오늘 배달 내내 엉덩이 흔들리겠다! 고맙고!'
+      normal: '우와, 선물까지! 오늘은 배달 내내 엉덩이가 흔들리겠다! 고마워!'
     },
     farewell: '에휴… 편지 배달도 안 따라오고… 더 빠른 마을을 찾아 떠나야겠어… 안녕!'
   },
@@ -798,7 +798,7 @@ export const NPC_TEMPLATES = [
     dislikedTopics: ['서두름', '만지려는 손'],
     firstMeet: '…나? 조각가 고슴도치 가시다. …가시 조심해라. 다치기 싫으면 뒤에서 보면 돼.',
     openings: {
-      seomeok: '…뭐야. 말 걸지 마라. 지금 조각 중이다.',
+      seomeok: '…뭐야. 지금 조각 중이니까 말 걸지 마라.',
       iut: '…왔냐. 돌이 조금 미끄럽다. 조심해라.',
       chingu: '…어, 왔어. 마침 네가 보면 좋을 작품이 나왔다.',
       jeolchin: '…왔어. 흥, 안 왔으면 섭섭했을 뻔했다. …별 말 아니다.'
@@ -813,7 +813,7 @@ export const NPC_TEMPLATES = [
       }
     },
     replies: {
-      warm: '…그런 말, 쉽게 하는 사람이 아니었으면 좋았을 텐데. …고맙다고 해 둔다.',
+      warm: '…그런 말, 아무한테나 쉽게 하는 사람이 아니면 좋겠군. …고맙다고 해 둔다.',
       playful: '…푸. 내 얼굴을 조각한다고? …입꼬리가 자꾸 올라간다. 이상한 날이군.',
       neutral: '둥근 모양… 무난하다. …하지만 조각은 무난함으로 하는 게 아니다.',
       rude: '…가시에 찔려 보고 싶나. …시간이 아깝다면 말을 걸지 말았어야지.'
@@ -835,7 +835,7 @@ export const NPC_TEMPLATES = [
     ],
     giftThanks: {
       favorite: '…이걸! …마음에 든다. …고맙다는 말, 이번만 한 거다.',
-      normal: '…선물. …받았으니 고맙지. …뭐, 안 받을 수도 없잖나.'
+      normal: '…선물. …받았으니 고맙다고 해 둔다. …뭐, 안 받을 수도 없고.'
     },
     farewell: '…흠. 내 조각이 마음에 안 들었나 보군. …조용한 산으로 가겠다…'
   }
@@ -1049,19 +1049,27 @@ export function giftItemsText(items) {
 }
 
 /* ---------- NPC에게 말 걸기 / 대화 선택 / 선물 ---------- */
-function nearNpc(npc, pos) {
+function nearNpc(npc, pos, npcPos) {
   if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)) return false;
-  return Math.abs(pos.x - (npc.x + 0.5)) <= TALK_RANGE && Math.abs(pos.y - (npc.y + 0.5)) <= TALK_RANGE;
+  if (Math.abs(pos.x - (npc.x + 0.5)) <= TALK_RANGE && Math.abs(pos.y - (npc.y + 0.5)) <= TALK_RANGE) return true;
+  /* 주민이 마을 곳곳으로 외출 중일 때(돌아다니며 밭·물가·가판대·소품을 살펴볼 때)에는 그 주민의 지금 자리 곁에서도 말을 걸 수 있다 */
+  if (npcPos && Number.isFinite(npcPos.x) && Number.isFinite(npcPos.y)) {
+    const inVillage = npcPos.x >= 0 && npcPos.x <= 48 && npcPos.y >= 0 && npcPos.y <= 48;
+    const nearHome = Math.abs(npcPos.x - (npc.x + 0.5)) <= 22 && Math.abs(npcPos.y - (npc.y + 0.5)) <= 22;
+    const nearBody = Math.abs(pos.x - npcPos.x) <= TALK_RANGE && Math.abs(pos.y - npcPos.y) <= TALK_RANGE;
+    if (inVillage && nearHome && nearBody) return true;
+  }
+  return false;
 }
 function findNpc(p, npcId) {
   return (p.npcs || []).find(n => n.id === npcId) || null;
 }
 
-export function talkToNpc(p, r, npcId, pos, meView, cfg = {}, now = Date.now()) {
+export function talkToNpc(p, r, npcId, pos, meView, cfg = {}, now = Date.now(), npcPos = null) {
   ensureNpcState(p, now);
   const npc = findNpc(p, npcId);
   if (!npc) return { ok: false, code: 'no-npc', error: '그 주민은 지금 마을에 없어요.' };
-  if (!nearNpc(npc, pos)) return { ok: false, code: 'too-far', error: '주민에게 가까이 걸어가야 말을 걸 수 있어요.' };
+  if (!nearNpc(npc, pos, npcPos)) return { ok: false, code: 'too-far', error: '주민에게 가까이 걸어가야 말을 걸 수 있어요.' };
   const t = templateOf(npc);
   const tier = tierOf(npc.affinity);
   const first = (npc.talkCount || 0) === 0;
@@ -1167,12 +1175,11 @@ export function chooseNpcReply(p, r, npcId, choiceKey, meView, cfg = {}, now = D
    방문객(visitor)은 호스트(owner) 마을의 주민과 2지선다로 대화한다.
    호감도는 호스트 주민에게 반영되고, 대화 진행 상태(visitTalk)는 방문객에게 둔다.
    방문 대화에서는 이사(moveOut)가 일어나지 않는다. */
-export function visitTalkToNpc(owner, visitor, npcId, pos, now = Date.now()) {
+export function visitTalkToNpc(owner, visitor, npcId, pos, now = Date.now(), npcPos = null) {
   ensureNpcState(owner, now);
   const npc = (owner.npcs || []).find(n => n.id === npcId);
   if (!npc) return { ok: false, code: 'no-npc', error: '그 주민은 지금 마을에 없어요.' };
-  if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)
-    || Math.abs(pos.x - (npc.x + 0.5)) > TALK_RANGE || Math.abs(pos.y - (npc.y + 0.5)) > TALK_RANGE) {
+  if (!nearNpc(npc, pos, npcPos)) {
     return { ok: false, code: 'too-far', error: '주민에게 가까이 걸어가야 말을 걸 수 있어요.' };
   }
   const t = templateOf(npc);
@@ -1262,11 +1269,11 @@ export function visitChooseNpcReply(owner, visitor, npcId, choiceKey, now = Date
   return { ok: true, delta: actualDelta, affinity: npc.affinity, capped, capNotice, events };
 }
 
-export function giveNpcGift(p, r, npcId, itemId, pos, meView, cfg = {}, now = Date.now()) {
+export function giveNpcGift(p, r, npcId, itemId, pos, meView, cfg = {}, now = Date.now(), npcPos = null) {
   ensureNpcState(p, now);
   const npc = findNpc(p, npcId);
   if (!npc) return { ok: false, code: 'no-npc', error: '그 주민은 지금 마을에 없어요.' };
-  if (!nearNpc(npc, pos)) return { ok: false, code: 'too-far', error: '주민에게 가까이 걸어가야 선물을 줄 수 있어요.' };
+  if (!nearNpc(npc, pos, npcPos)) return { ok: false, code: 'too-far', error: '주민에게 가까이 걸어가야 선물을 줄 수 있어요.' };
   const item = ALL_GIFT_ITEMS[itemId];
   if (!item) return { ok: false, error: '알 수 없는 선물이에요.' };
   if (!p.gifts || !p.gifts[itemId]) return { ok: false, code: 'no-item', error: item && item.crafted ? '그 선물이 없어요. 🌿 온실의 🎁 선물 제작에서 만들 수 있어요.' : '그 선물이 없어요. 상점의 🎁 선물 탭에서 살 수 있어요.' };
@@ -1307,11 +1314,11 @@ export function giveNpcGift(p, r, npcId, itemId, pos, meView, cfg = {}, now = Da
 }
 
 /* ---------- 🎣 낚시한 생선을 주민에게 선물 — 선호 생선은 최애급(+18~25) · 보통(+5~8) ---------- */
-export function giveNpcFishGift(p, r, npcId, fish, pos, meView, cfg = {}, now = Date.now()) {
+export function giveNpcFishGift(p, r, npcId, fish, pos, meView, cfg = {}, now = Date.now(), npcPos = null) {
   ensureNpcState(p, now);
   const npc = findNpc(p, npcId);
   if (!npc) return { ok: false, code: 'no-npc', error: '그 주민은 지금 마을에 없어요.' };
-  if (!nearNpc(npc, pos)) return { ok: false, code: 'too-far', error: '주민에게 가까이 걸어가야 선물을 줄 수 있어요.' };
+  if (!nearNpc(npc, pos, npcPos)) return { ok: false, code: 'too-far', error: '주민에게 가까이 걸어가야 선물을 줄 수 있어요.' };
   if (!fish || !fish.id) return { ok: false, code: 'bad-item', error: '알 수 없는 생선이에요.' };
   const bag = p.fishing && p.fishing.bag ? p.fishing.bag[fish.id] : null;
   if (!bag || bag.count < 1) return { ok: false, code: 'no-item', error: `${fish.name}이(가) 보관함에 없어요. 물가에서 낚아 보세요!` };
@@ -1326,8 +1333,11 @@ export function giveNpcFishGift(p, r, npcId, fish, pos, meView, cfg = {}, now = 
   npc.giftCount = (npc.giftCount || 0) + 1;
   if (npc.affinity >= FRIEND_AT && !npc.nextProactiveAt) npc.nextProactiveAt = now + (cfg.npcProactiveMs || 120000);
   const tier = tierOf(npc.affinity);
+  const polite = /존댓말/.test(t.speechStyle || '');
   const line = favorite
-    ? (t.id === 'otter' ? `어이쿠, 이건 정말 싱싱한 ${fish.name}이잖아! 고맙다구~` : `어머, 내가 제일 좋아하는 ${fish.name}이야! 정말 고마워요!`)
+    ? (t.id === 'otter' ? `아… 이, 이건 정말 싱싱한 ${fish.name}이네요…! 정말 고마워요…!`
+      : polite ? `와, 제가 제일 좋아하는 ${fish.name}이에요! 정말 고마워요!`
+      : `오, 내가 제일 좋아하는 ${fish.name}이잖아! 진짜 고마워!`)
     : t.giftThanks.normal;
   const events = [
     {

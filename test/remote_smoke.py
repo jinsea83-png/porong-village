@@ -198,8 +198,11 @@ async def main():
           and (npcs_meta.get("partyCost") or {}).get("coins") == 120 and npcs_meta.get("affinityMin") == -150 and npcs_meta.get("affinityMax") == 200,
           json.dumps({k: npcs_meta.get(k) for k in ("templateCount", "affinityMin", "affinityMax")}, ensure_ascii=False))
     check("NPC 메타에 제작 선물 4종", len(npcs_meta.get("craftGiftItems") or []) == 4, str([g.get("id") for g in (npcs_meta.get("craftGiftItems") or [])]))
-    check("🆕 온실 강화 메타: 레벨 3단계(6→9→12칸) · 프리셋 3종(☀️/💧/🌙) · 온실 전용 희귀 작물 8종 · 교배 조건 힌트",
-          [l.get("slots") for l in (gh_meta.get("levels") or [])] == [6, 9, 12]
+    check("🆕 온실 강화 메타: 레벨 5단계(6→9→12→16→20칸) · 온실 XP · 프리셋 3종(☀️/💧/🌙) · 온실 전용 희귀 작물 8종 · 교배 조건 힌트",
+          [l.get("slots") for l in (gh_meta.get("levels") or [])] == [6, 9, 12, 16, 20]
+          and [l.get("name") for l in (gh_meta.get("levels") or [])] == ["새싹 온실", "햇살 온실", "별빛 온실", "달빛 온실", "오로라 온실"]
+          and [l.get("xpNext") for l in (gh_meta.get("levels") or [])] == [80, 160, 300, 500, None]
+          and (gh_meta.get("xpGain") or {}).get("plant") == 5
           and [p.get("name") for p in (gh_meta.get("presets") or [])] == ["따뜻한 햇살", "촉촉한 안개", "별빛 보온"]
           and len(gh_meta.get("rarePlants") or []) == 8
           and all(b.get("conditionHint") and b.get("preferred") for b in (gh_meta.get("breeds") or [])),
@@ -679,8 +682,9 @@ async def main():
             ww3 = await wait_for(w3, "welcome", timeout=20)
             me_c = ww3.get("welcome", {}).get("me", {})
             gc = me_c.get("garden", {})
-            check("🆕 새 플레이어 온실: Lv.1 6칸 · 프리셋 3종(☀️/💧/🌙) · 증축 비용 안내",
+            check("🆕 새 플레이어 온실: Lv.1 6칸 · 온실 XP 0/80 · 프리셋 3종(☀️/💧/🌙) · 증축 비용 안내",
                   gc.get("level") == 1 and gc.get("slots") == 6 and len(gc.get("presets") or []) == 3
+                  and gc.get("xp") == 0 and gc.get("xpNext") == 80
                   and (gc.get("nextLevel") or {}).get("cost", {}).get("coins") == 400 and (gc.get("nextLevel") or {}).get("slots") == 9,
                   json.dumps({"lv": gc.get("level"), "slots": gc.get("slots"), "next": gc.get("nextLevel")}, ensure_ascii=False))
             await w3.send(json.dumps({"t": "gh_preset", "preset": "star"}))

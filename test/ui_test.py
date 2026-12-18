@@ -1516,7 +1516,8 @@ def main():
            page.evaluate("JSON.stringify(window.__porong.S.me.mats)") == mats_before and page.evaluate("window.__porong.S.path.length") == 0)
         page.evaluate("() => { for (const [k, v] of window.__savedTiles) window.__porong.T.tiles[k] = v; }")
 
-        # 4-7) 전체화면 가로 버튼
+        # 4-7) 전체화면 가로 버튼 (돌아다니는 NPC를 잘못 눌러 대화 모달이 떴다면 먼저 닫는다)
+        page.evaluate("document.querySelectorAll('.modal.open .x').forEach(x => x.click())"); page.wait_for_timeout(150)
         page.click("#btnFullscreen"); page.wait_for_timeout(400)
         ok("세로 폰(회전): ⛶ 전체화면 가로 버튼 동작(에러 없음)", page.evaluate("document.documentElement.classList.contains('forced-landscape')"))
         ok("세로 폰 콘솔 에러 없음", not errsP, "; ".join(errsP[:3]))
@@ -2436,27 +2437,31 @@ def main():
                    fs1.get("manual") is True and fs1.get("active") is True and pageO.is_visible("#festivalPill"), json.dumps({k: fs1.get(k) for k in ("active","manual","auto","remainingMs")}))
             pageO.click("#mTownhall .x"); pageO.wait_for_timeout(300)
 
-            # 🎆 28초 47발 불꽃놀이 오버레이
-            pageO.click("#festivalPill"); pageO.wait_for_timeout(550)
-            fw0 = pageO.evaluate("""() => { const c=document.getElementById('fireworksCanvas'); const l=document.getElementById('fireworksLayer'); const bar=document.getElementById('fwBar').getBoundingClientRect(); const a=document.getElementById('app').getBoundingClientRect(); const la=document.getElementById('leftActions').getBoundingClientRect(); const hv=document.getElementById('btnHarvest').getBoundingClientRect(); const hit=(p,q)=>!(p.right<=q.left+1||p.left>=q.right-1||p.bottom<=q.top+1||p.top>=q.bottom-1);
-              return { open: window.__porong.fireworksOpen, layerVis: !l.classList.contains('hidden'), shots: window.__porong.fireworksShots, loop: window.__porong.fireworksLoopSec, cw: c.width, ch: c.height, barIn: bar.left>=a.left-1&&bar.right<=a.right+1&&bar.top>=a.top-1&&bar.bottom<=a.bottom+1, barHitLeft: hit(bar, la), barHitHarv: hit(bar, hv), z: [Number(getComputedStyle(l).zIndex), Number(getComputedStyle(document.getElementById('topActions')).zIndex)],
+            # 🎆 28초 47발 불꽃놀이 오버레이 — 상단 토글 버튼(#festivalPill) 하나로 보기 ↔ 끄기 (하단 컨트롤 바 없음)
+            if pageO.evaluate("!!window.__porong.fireworksOpen") is False:
+                pageO.click("#festivalPill"); pageO.wait_for_timeout(550)
+            fw0 = pageO.evaluate("""() => { const c=document.getElementById('fireworksCanvas'); const l=document.getElementById('fireworksLayer'); const pill=document.getElementById('festivalPill').getBoundingClientRect(); const a=document.getElementById('app').getBoundingClientRect();
+              return { open: window.__porong.fireworksOpen, layerVis: !l.classList.contains('hidden'), shots: window.__porong.fireworksShots, loop: window.__porong.fireworksLoopSec, cw: c.width, ch: c.height,
+                noBar: !document.getElementById('fwBar') && !document.getElementById('fwTime') && !document.getElementById('fwCloseBtn') && !document.getElementById('fwSoundBtn') && !document.querySelector('.fw-bar'),
+                pillIn: pill.left>=a.left-1&&pill.right<=a.right+1&&pill.top>=a.top-1&&pill.bottom<=a.bottom+1, pillTxt: document.getElementById('festivalPill').innerText,
+                z: [Number(getComputedStyle(l).zIndex), Number(getComputedStyle(document.getElementById('topActions')).zIndex)],
                 hudOnTop: (()=>{ const b=document.getElementById('btnSettings').getBoundingClientRect(); const el=document.elementFromPoint(b.left+b.width/2, b.top+b.height/2); return !!(el && el.closest('#topActions')); })() }; }""")
-            ok("Phase9 불꽃놀이: 🎆 pill → 28초 47발 캔버스 오버레이 · 닫기 바가 무대 안 · 좌하단/우하단 버튼과 겹침 0",
-               fw0["open"] and fw0["layerVis"] and fw0["shots"] == 47 and fw0["loop"] == 28 and fw0["cw"] > 600 and fw0["ch"] > 200 and fw0["barIn"] and not fw0["barHitLeft"] and not fw0["barHitHarv"],
+            ok("Phase9 불꽃놀이: 🎆 토글 버튼 → 28초 47발 캔버스 오버레이 · 하단 바/타이머 제거 · 버튼이 '끄기'로 바뀌어 화면 안에 표시",
+               fw0["open"] and fw0["layerVis"] and fw0["shots"] == 47 and fw0["loop"] == 28 and fw0["cw"] > 600 and fw0["ch"] > 200 and fw0["noBar"] and fw0["pillIn"] and "끄기" in fw0["pillTxt"],
                json.dumps(fw0, ensure_ascii=False))
             ok("Phase9 불꽃놀이: 오버레이는 월드·이름표 위, HUD(z 20+) 아래 — 불꽃놀이 중에도 HUD 버튼 누를 수 있음",
                fw0["z"][0] < fw0["z"][1] and fw0["hudOnTop"], json.dumps({"z": fw0["z"], "hudOnTop": fw0["hudOnTop"]}))
             pageO.evaluate("window.__porong.seekFireworks(23.5, true)"); pageO.wait_for_timeout(400)
-            fw1 = pageO.evaluate("""() => { const c=document.getElementById('fireworksCanvas'); const g=c.getContext('2d'); const d=g.getImageData(0,0,c.width,c.height).data; let lit=0, bright=0; for(let i=0;i<d.length;i+=4*97){ const s=d[i]+d[i+1]+d[i+2]; if(s>60) lit++; if(s>420) bright++; } return { t: window.__porong.fireworksTime, txt: document.getElementById('fwTime').innerText, lit, bright, paused: window.__porong.fireworksPaused }; }""")
-            ok("Phase9 불꽃놀이: 23.5초 대단원(3발 국화) 프레임 — 시간 표시 0:23/0:28 · 밝은 폭죽 픽셀 · 일시정지 seek",
-               abs(fw1["t"] - 23.5) < 0.05 and "0:23 / 0:28" in fw1["txt"] and fw1["paused"] is True and fw1["bright"] > 20 and fw1["lit"] > 100, json.dumps(fw1))
+            fw1 = pageO.evaluate("""() => { const c=document.getElementById('fireworksCanvas'); const g=c.getContext('2d'); const d=g.getImageData(0,0,c.width,c.height).data; let lit=0, bright=0; for(let i=0;i<d.length;i+=4*97){ const s=d[i]+d[i+1]+d[i+2]; if(s>60) lit++; if(s>420) bright++; } return { t: window.__porong.fireworksTime, txt: document.getElementById('festivalPill').innerText, lit, bright, paused: window.__porong.fireworksPaused }; }""")
+            ok("Phase9 불꽃놀이: 23.5초 대단원(3발 국화) 프레임 — 일시정지 seek · 밝은 폭죽 픽셀 · 버튼은 '끄기' 유지",
+               abs(fw1["t"] - 23.5) < 0.05 and "끄기" in fw1["txt"] and fw1["paused"] is True and fw1["bright"] > 20 and fw1["lit"] > 100, json.dumps(fw1, ensure_ascii=False))
             pageO.screenshot(path=os.path.join(OUT, "phase9-fireworks-finale.png"))
             pageO.evaluate("window.__porong.seekFireworks(27.95, false)"); pageO.wait_for_timeout(550)
             fw2 = pageO.evaluate("({t: window.__porong.fireworksTime, open: window.__porong.fireworksOpen, paused: window.__porong.fireworksPaused})")
             ok("Phase9 불꽃놀이: 28초 끝에서 끊김 없이 루프(타임 0초대로 되돌아감)", fw2["open"] and not fw2["paused"] and fw2["t"] < 3.0, json.dumps(fw2))
-            pageO.click("#fwCloseBtn"); pageO.wait_for_timeout(300)
-            ok("Phase9 불꽃놀이: [닫기] → 오버레이 숨김 · 월드/HUD 복귀 · 축제 pill 은 유지",
-               pageO.evaluate("!!window.__porong.fireworksOpen") is False and pageO.evaluate("document.getElementById('fireworksLayer').classList.contains('hidden')") is True and pageO.is_visible("#festivalPill"), "")
+            pageO.click("#festivalPill"); pageO.wait_for_timeout(300)
+            ok("Phase9 불꽃놀이: 상단 토글 [불꽃놀이 끄기] → 오버레이 숨김 · 월드/HUD 복귀 · 버튼 표시 복귀",
+               pageO.evaluate("!!window.__porong.fireworksOpen") is False and pageO.evaluate("document.getElementById('fireworksLayer').classList.contains('hidden')") is True and pageO.is_visible("#festivalPill") and "보기" in pageO.evaluate("document.getElementById('festivalPill').innerText"), "")
 
             # 🐾 따라다니는 펫 — 상점 🐾 펫 탭 · 설정 옷장 · 따라오기 · 양 화풍
             c0 = pageO.evaluate("window.__porong.S.me.coins")

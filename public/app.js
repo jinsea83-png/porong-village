@@ -81,7 +81,7 @@ const S = {
   zoom: 1, cam: { x: CW / 2, y: CH / 2 }, maxPlayers: 8, panel: null,
   treeCd: {}, floats: [],
   npcs: [], townhall: null, mailbox: [], gifts: {},
-  npcRoam: new Map(), npcBubbles: new Map(), npcModal: null,
+  npcRoam: new Map(), npcBubbles: new Map(), chatBubbles: new Map(), npcModal: null,
   npcEmotions: new Map(), npcReactAt: new Map(), lastBurstInfo: null,
   terrainDirty: true, partyUntil: 0, visitCode: null, visitFrom: null,
   npcApproach: new Map(), npcAsk: null, pendingAsk: null, npcGuideId: null,
@@ -1363,27 +1363,45 @@ function drawWalkSprite(g, img, w, h, sx, sy, opt = {}) {
   const phase = opt.phase || 0;
   const idle = opt.idle || 0;
   const flip = opt.flip ? -1 : 1;
+  const turn = opt.turn == null ? 1 : clamp(opt.turn, 0.5, 1);   // 방향을 바꿀 때 살짝 좁아졌다 펴지는 관성
+  const sit = !!opt.sit;
+  const actLean = opt.actionLean || 0;
   const legFrac = 0.28;                                    // 아래 28% = 다리, 위 72% = 상체
   const legH = Math.max(5, h * legFrac);
   const upH = h - legH;
   const iw = img ? (img.naturalWidth || img.width || 0) : 0;
   const ih = img ? (img.naturalHeight || img.height || 0) : 0;
-  const legSrcH = ih * legFrac, upSrcH = ih - legSrcH;
+  const srcLegH = ih * legFrac, srcUpH = ih - srcLegH;
+  const headFrac = 0.30;                                  // 스프라이트 위 30% = 머리·모자
+  const srcHeadH = ih * headFrac;
+  const headH = h * headFrac;
+  const bodyH = upH - headH;
+  const pxPerSrc = h / Math.max(1, ih);
   const halfW = w / 2;
   const stride = moving ? Math.sin(phase) : 0;             // 왼발 앞(+)/뒤(-), 오른발은 반대
   const strideL = stride, strideR = -stride;
-  const angle = stride * 0.215;                            // 허리 축 다리 흔들림(보폭)
-  const stepLift = Math.max(1.0, h * 0.048);
+  const angle = stride * 0.25;                             // 허리 축 다리 흔들림(보폭)
+  const stepLift = Math.max(1.0, h * 0.055);
   const liftL = moving ? Math.max(0, strideL) * stepLift : 0;   // 내딛는 발만 살짝 든다
   const liftR = moving ? Math.max(0, strideR) * stepLift : 0;
-  const contact = moving ? Math.max(0, 1 - Math.abs(stride) * 1.7) : 0;   // 두 발이 모두 지면에 닿는 순간
-  const breath = moving ? 0 : Math.sin(idle * 1.6) * 0.012;               // 서 있을 때 숨쉬기
-  const lean = moving ? stride * 0.05 : 0;                 // 상체가 걸음에 맞춰 아주 살짝 기운다
-  const sway = moving ? stride * w * 0.012 : 0;
-  const baseY = sy + (opt.bob || 0);
+  const contact = moving ? Math.max(0, 1 - Math.abs(stride) * 1.85) : 0;   // 두 발이 모두 지면에 닿는 찰나
+  const air = moving ? Math.abs(stride) : 0;                              // 걸음 사이 몸이 살짝 뜨는 순간
+  const breath = (moving || sit) ? 0 : Math.sin(idle * 1.6) * 0.014;     // 서 있을 때 숨쉬기
+  // 가만히 서 있을 때: 가끔 두리번거리기 + 가끔 기지개 켜기
+  const lookEnv = (moving || sit) ? 0 : Math.pow(Math.max(0, Math.sin(idle * 0.33)), 2);
+  const lookA = (moving || sit) ? 0 : Math.sin(idle * 0.95) * 0.075 * lookEnv;
+  const stretchP = (moving || sit) ? 1 : ((idle + 1.3) % 7.5) / 7.5;
+  const stretch = stretchP > 0.92 ? Math.sin(((stretchP - 0.92) / 0.08) * Math.PI) : 0;
+  // 걷기: 상체 기울기 + 어깨(팔) 흔들림 + 머리·모자 까딱임 + 착지 순간 눌림(스쿼시&스트레치)
+  const lean = moving ? stride * 0.075 : actLean;
+  const sway = moving ? stride * w * 0.018 : 0;
+  const armShear = moving ? stride * 0.06 : 0;
+  const headTilt = moving ? -stride * 0.062 + Math.sin(phase * 2) * 0.02 : (lookA - stretch * 0.075);
+  const bounce = moving ? -air * h * 0.018 : 0;
+  const baseY = sy + (opt.bob || 0) + (sit ? h * 0.12 : 0);
 
   // 1) 접지 그림자 — 몸 전체 옅은 그림자 + 좌우 발밑 그림자 (딛는 발이 더 짙고 넓다)
-  groundShadow(sx, baseY + 0.6, Math.max(8, w * 0.46), Math.max(3.1, w * 0.18), moving ? 0.2 : 0.27, g);
+  groundShadow(sx, baseY + 0.6, Math.max(8, w * (sit ? 0.5 : 0.46)), Math.max(3.1, w * 0.18), moving ? 0.2 : 0.27, g);
   const footW = Math.max(3.8, w * 0.2), footH = Math.max(1.5, w * 0.066);
   const footLx = -halfW * 0.44, footRx = halfW * 0.44;
   if (moving) {
@@ -1401,30 +1419,56 @@ function drawWalkSprite(g, img, w, h, sx, sy, opt = {}) {
   // 2) 좌우 반전 기준 좌표계 — 원점은 발바닥 중심
   g.save();
   g.translate(Math.round(sx * 2) / 2, baseY);
-  g.scale(flip, 1);
+  g.scale(flip * turn, 1);
   const srcHalfW = iw / 2;
   const hipY = -legH + 0.5;
   // 왼쪽 다리 (스프라이트 왼쪽 절반) — 허리 왼쪽을 축으로 번갈아 흔들
   g.save();
   g.translate(-halfW * 0.16, hipY);
   if (moving) g.rotate(angle);
-  g.drawImage(img, 0, upSrcH, srcHalfW, legSrcH, -halfW + halfW * 0.16, -liftL, halfW, legH + 0.6);
+  g.drawImage(img, 0, srcUpH, srcHalfW, srcLegH, -halfW + halfW * 0.16, -liftL, halfW, legH + 0.6);
   g.restore();
   // 오른쪽 다리 (스프라이트 오른쪽 절반)
   g.save();
   g.translate(halfW * 0.16, hipY);
   if (moving) g.rotate(-angle);
-  g.drawImage(img, srcHalfW, upSrcH, iw - srcHalfW, legSrcH, -halfW * 0.16, -liftR, halfW, legH + 0.6);
+  g.drawImage(img, srcHalfW, srcUpH, iw - srcHalfW, srcLegH, -halfW * 0.16, -liftR, halfW, legH + 0.6);
   g.restore();
 
-  // 3) 상체(위 72%) — 통째로 뜨지 않는다. 허리 위에서 아주 살짝 기울고 흔들리며, 발이 딛는 순간에만 살짝 눌린다
+  // 3) 상체(위 72%) — 허리 위에서 기울고 흔들리며, 발이 딛는 순간 부드럽게 눌렸다가(스쿼시) 다시 펴진다(스트레치)
   g.save();
-  g.translate(sway, -legH + 0.9);
-  if (moving) g.rotate(lean);
-  g.scale(1 + breath * 0.35, (1 + breath) * (1 - contact * 0.018));
-  g.drawImage(img, 0, 0, iw, upSrcH, -halfW, -upH, w, upH + 1.0);
+  g.translate(sway, -legH + 0.9 + bounce);
+  if (moving || actLean) g.rotate(lean);
+  const sqX = 1 + contact * 0.028 - stretch * 0.014;
+  const sqY = (1 + breath + stretch * 0.04) * (1 - contact * 0.045 + air * 0.02);
+  g.scale(sqX, sqY);
+  // 3a) 몸통 — 어깨(팔)가 걸음에 맞춰 앞뒤로 흔들리도록 살짝 전단(shear)
+  if (bodyH > 1) {
+    g.save();
+    g.transform(1, 0, armShear, 1, 0, 0);
+    g.drawImage(img, 0, srcHeadH, iw, Math.max(1, srcUpH - srcHeadH), -halfW, -upH + headH, w, bodyH + 1.2);
+    g.restore();
+  }
+  // 3b) 머리·모자 — 목을 축으로 까딱까딱 (걸음 리듬 + 두리번 + 기지개)
+  g.save();
+  const neckY = -upH + headH;
+  const headBob = moving ? -air * h * 0.007 + Math.sin(phase * 2) * 0.5 : Math.sin(idle * 1.6) * 0.35;
+  g.translate(moving ? stride * w * 0.012 : 0, neckY + headBob);
+  g.rotate(headTilt);
+  g.drawImage(img, 0, 0, iw, srcHeadH + 1.5, -halfW, -headH, w, headH + 1.5 * pxPerSrc);
   g.restore();
-  g.restore();
+  g.restore();   // 상체 그룹
+  g.restore();   // 루트
+}
+
+/* 방향 전환 관성 — 좌우가 뒤집히는 순간 살짝 좁아졌다가 150ms에 걸쳐 제 모습으로 돌아온다 */
+const FACING_TURN = new Map();
+function facingTurn(key, facing, now) {
+  let st = FACING_TURN.get(key);
+  if (!st || st.f !== facing) { st = { f: facing, at: now }; FACING_TURN.set(key, st); }
+  const k = clamp((now - st.at) / 150, 0, 1);
+  const e = k * k * (3 - 2 * k);
+  return 0.58 + 0.42 * e;
 }
 
 /** 캐릭터를 바닥 기준점에 그린다 — 상체 + 좌우 다리 번갈아 걷기·숨쉬기·접지 그림자 포함
@@ -1886,13 +1930,216 @@ const CROP_VIS = {
   lavender: { c: '#a48be0', name: '라벤더', emoji: '💜' },
   goldapple: { c: '#f2c14e', name: '황금사과', emoji: '🍏' }
 };
+/* ---------- 🌿 온실 단계별 장식(2~5단계) — 낮에는 꽃 상자·덩굴·아치·황금 별빛 캐노피 ----------
+   lv2: 꽃 상자 2개 + 햇살 돔
+   lv3: 꽃 상자 4개 + 처마 전구 줄 + 덩굴 1개 + 작은 별 장식
+   lv4: + 초록 아치 · 달빛 등불 2개 · 덩굴 2개 · 꽃 상자 6개
+   lv5: + 황금빛 덩굴 3개 · 오로라 리본 · 황금 왕관 · 반짝이는 별빛 캐노피 */
+function ghVine(g, x0, y0, cx, cy, x1, y1, n, seed, golden) {
+  g.save();
+  g.strokeStyle = golden ? '#c9952e' : '#4c8d3c';
+  g.lineWidth = 1.6;
+  g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo(cx, cy, x1, y1); g.stroke();
+  for (let i = 1; i <= n; i++) {
+    const u = i / (n + 1);
+    const x = (1 - u) * (1 - u) * x0 + 2 * (1 - u) * u * cx + u * u * x1;
+    const y = (1 - u) * (1 - u) * y0 + 2 * (1 - u) * u * cy + u * u * y1;
+    const side = (i + seed) % 2 ? 1 : -1;
+    g.fillStyle = golden ? (i % 3 === 0 ? '#ffe08a' : '#7fbf3f') : (i % 3 === 0 ? '#7fd25a' : '#5fa548');
+    g.beginPath(); g.ellipse(x + side * 3.2, y - 1.2, 3.4, 1.8, side * 0.55, 0, Math.PI * 2); g.fill();
+    if ((i + seed) % 4 === 0) ghFlower(g, x - side * 2.4, y + 1, 2.4, golden ? '#ffd166' : (i % 8 === 0 ? '#f48fb1' : '#ffe28a'));
+  }
+  g.restore();
+}
+function ghFlower(g, x, y, r, col) {
+  g.save();
+  g.fillStyle = col;
+  for (let k = 0; k < 5; k++) { const a = k * 1.2566; g.beginPath(); g.arc(x + Math.cos(a) * r * 0.85, y + Math.sin(a) * r * 0.85, r * 0.66, 0, Math.PI * 2); g.fill(); }
+  g.fillStyle = '#fff3b0'; g.beginPath(); g.arc(x, y, r * 0.5, 0, Math.PI * 2); g.fill();
+  g.restore();
+}
+function ghFlowerBox(g, x, y, w, cart, cols) {
+  g.save();
+  g.fillStyle = 'rgba(46,32,18,.2)';
+  g.beginPath(); g.ellipse(x, y + 1.5, w * 0.56, 2.4, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = cart ? '#a66b3d' : '#9c6a44';
+  g.beginPath(); if (g.roundRect) g.roundRect(x - w / 2, y - 5.5, w, 6.5, 1.8); else g.rect(x - w / 2, y - 5.5, w, 6.5); g.fill();
+  if (cart) { g.strokeStyle = '#1d160f'; g.lineWidth = 1.2; g.stroke(); }
+  g.fillStyle = cart ? '#7fd25a' : '#6aa84e';
+  const n = Math.max(3, Math.round(w / 4.2));
+  for (let i = 0; i < n; i++) {
+    const fx = x - w / 2 + 2.6 + i * ((w - 5.2) / Math.max(1, n - 1));
+    g.beginPath(); g.ellipse(fx, y - 6.5, 2.6, 2.0, 0, 0, Math.PI * 2); g.fill();
+    ghFlower(g, fx, y - 8.2 - ((i % 2) * 1.2), 2.1, cols[i % cols.length]);
+  }
+  g.restore();
+}
+function drawGreenhouseEvolution(g, sx, sy, lv, ts) {
+  if (lv < 2) return;
+  const t = ts / 1000;
+  const cart = isCartoon();
+  const gy = sy + 17;                       // 온실 그림 바닥(y)
+  const imgTop = gy - 116.6;                // 온실 그림 꼭대기
+  const eaveY = imgTop + 52;                // 처마선 높이
+  const ex0 = sx - 50, ex1 = sx + 51;       // 처마 좌우 끝
+  const cols = ['#f48fb1', '#ffe28a', '#c2a6f0', '#ffb7a8'];
+  g.save();
+  g.lineJoin = 'round'; g.lineCap = 'round';
+
+  /* 1) 꽃 상자 — 단계마다 개수가 늘어난다 */
+  if (lv >= 2) {
+    ghFlowerBox(g, sx - 55, gy - 2, 18, cart, cols);
+    ghFlowerBox(g, sx + 56, gy - 4, 18, cart, cols);
+  }
+  if (lv >= 3) {
+    ghFlowerBox(g, sx - 30, gy + 3, 16, cart, cols);
+    ghFlowerBox(g, sx + 30, gy + 2, 16, cart, cols);
+  }
+  if (lv >= 4) {
+    ghFlowerBox(g, sx - 8, gy + 9, 15, cart, cols);
+    ghFlowerBox(g, sx + 10, gy + 9, 15, cart, cols);
+  }
+  if (lv >= 5) {
+    // 황금 화분 두 개 + 바닥 반짝임
+    ghFlowerBox(g, sx - 66, gy + 4, 12, cart, ['#ffd166', '#fff3b0']);
+    ghFlowerBox(g, sx + 66, gy + 3, 12, cart, ['#ffd166', '#fff3b0']);
+    for (let i = 0; i < 6; i++) {
+      const a = t * 1.6 + i * 1.05;
+      const px = sx + Math.cos(a) * (58 + (i % 2) * 12), py = gy + 4 + Math.sin(a * 1.3) * 5;
+      g.fillStyle = `rgba(255,224,138,${0.35 + 0.3 * Math.sin(t * 3 + i)})`;
+      g.beginPath(); g.arc(px, py, 1.3, 0, Math.PI * 2); g.fill();
+    }
+  }
+
+  /* 2) 덩굴 — 단계별로 기둥과 지붕을 타고 오른다 */
+  if (lv >= 3) {
+    ghVine(g, sx - 48, gy - 6, sx - 58, gy - 36, sx - 51, eaveY + 4, 7, 1, lv >= 5);
+  }
+  if (lv >= 4) {
+    ghVine(g, sx + 49, gy - 4, sx + 58, gy - 34, sx + 52, eaveY + 3, 7, 2, lv >= 5);
+    ghVine(g, sx - 18, gy - 12, sx - 34, eaveY + 18, sx - 9, eaveY + 2, 6, 3, lv >= 5);
+  }
+  if (lv >= 5) {
+    ghVine(g, sx + 20, gy - 8, sx + 36, eaveY + 22, sx + 24, eaveY + 2, 6, 4, true);
+    ghVine(g, sx + 2, imgTop + 26, sx - 22, imgTop + 10, sx + 14, imgTop + 6, 6, 5, true);
+  }
+
+  /* 3) 처마 전구 줄 — 3단계부터 처마를 따라 매달리고 단계마다 촘촘해진다 */
+  if (lv >= 3) {
+    const n = lv === 3 ? 9 : lv === 4 ? 13 : 18;
+    g.strokeStyle = cart ? '#3a2a1a' : 'rgba(58,42,30,.6)';
+    g.lineWidth = 0.9;
+    g.beginPath(); g.moveTo(ex0, eaveY); g.quadraticCurveTo(sx, eaveY + 20, ex1, eaveY); g.stroke();
+    for (let i = 1; i < n; i++) {
+      const u = i / n;
+      const x = (1 - u) * (1 - u) * ex0 + 2 * (1 - u) * u * sx + u * u * ex1;
+      const y = (1 - u) * (1 - u) * eaveY + 2 * (1 - u) * u * (eaveY + 20) + u * u * eaveY;
+      const tw = 0.65 + 0.35 * Math.sin(t * 2.6 + i * 1.3);
+      const c = lv >= 5 ? (i % 3 === 0 ? '#ffd166' : i % 3 === 1 ? '#ffb3d1' : '#9fe0ff') : '#ffe08a';
+      g.globalAlpha = 0.28 * tw;
+      g.fillStyle = c; g.beginPath(); g.arc(x, y + 2.4, 4.6, 0, Math.PI * 2); g.fill();
+      g.globalAlpha = 0.95;
+      g.beginPath(); g.arc(x, y + 2.4, lv >= 5 ? 1.7 : 1.5, 0, Math.PI * 2); g.fill();
+    }
+    g.globalAlpha = 1;
+  }
+
+  /* 4) 달빛 등불(4단계+) — 처마 양끝에 작은 등불이 흔들린다 */
+  if (lv >= 4) {
+    for (const [lx, ly, ph] of [[sx - 46, eaveY + 8, 0], [sx + 46, eaveY + 7, 1.6]]) {
+      const sw = Math.sin(t * 1.8 + ph) * 1.6;
+      g.strokeStyle = 'rgba(58,42,30,.7)'; g.lineWidth = 0.9;
+      g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + sw, ly + 5); g.stroke();
+      g.fillStyle = '#ffe28a'; g.beginPath(); g.arc(lx + sw, ly + 8, 2.6, 0, Math.PI * 2); g.fill();
+      g.fillStyle = 'rgba(255,210,110,.35)'; g.beginPath(); g.arc(lx + sw, ly + 8, 7, 0, Math.PI * 2); g.fill();
+    }
+    // 초승달 장식
+    g.save();
+    g.translate(sx + 30, imgTop + 20);
+    g.fillStyle = lv >= 5 ? '#ffe08a' : '#dfe6ff';
+    g.beginPath(); g.arc(0, 0, 4.6, 0.5, Math.PI * 2 - 0.5); g.fill();
+    g.restore();
+  }
+
+  /* 5) 초록 아치(4단계+) — 입구 앞 화사한 꽃 아치 */
+  if (lv >= 4) {
+    const ax = sx - 20, ay = gy + 6;
+    g.strokeStyle = cart ? '#fffaf0' : '#f4ead2'; g.lineWidth = 3.2;
+    g.beginPath(); g.moveTo(ax - 13, ay); g.lineTo(ax - 13, ay - 22); g.quadraticCurveTo(ax, ay - 38, ax + 13, ay - 22); g.lineTo(ax + 13, ay); g.stroke();
+    g.strokeStyle = cart ? '#1d160f' : 'rgba(90,60,30,.5)'; g.lineWidth = 0.9;
+    g.beginPath(); g.moveTo(ax - 14.6, ay); g.lineTo(ax - 14.6, ay - 22); g.quadraticCurveTo(ax, ay - 39.6, ax + 14.6, ay - 22); g.lineTo(ax + 14.6, ay); g.stroke();
+    const fl = [[-13, -10, '#f48fb1'], [-11, -20, '#ffe28a'], [-4, -30, '#c2a6f0'], [5, -31, '#f48fb1'], [11, -22, '#ffe28a'], [13, -11, '#c2a6f0']];
+    for (const [fx, fy, fc] of fl) {
+      g.fillStyle = '#6aa84e'; g.beginPath(); g.ellipse(ax + fx * 0.8, ay + fy + 2.5, 2.8, 1.6, 0.5, 0, Math.PI * 2); g.fill();
+      ghFlower(g, ax + fx, ay + fy, 2.6, fc);
+    }
+  }
+
+  /* 6) 황금 왕관 + 오로라 리본 + 황금 별빛 캐노피(5단계) */
+  if (lv >= 5) {
+    // 오로라 리본
+    g.save();
+    g.globalAlpha = 0.5 + 0.15 * Math.sin(t * 1.4);
+    for (let k = 0; k < 3; k++) {
+      const yy = imgTop + 2 + k * 7;
+      const grad = g.createLinearGradient(sx - 60, 0, sx + 60, 0);
+      grad.addColorStop(0, 'rgba(120,231,255,0)');
+      grad.addColorStop(0.25, k === 0 ? 'rgba(120,231,255,.75)' : k === 1 ? 'rgba(183,156,255,.75)' : 'rgba(255,209,102,.75)');
+      grad.addColorStop(0.75, k === 0 ? 'rgba(183,156,255,.65)' : k === 1 ? 'rgba(255,180,220,.7)' : 'rgba(120,231,255,.65)');
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      g.strokeStyle = grad; g.lineWidth = 4.2 - k * 0.7;
+      g.beginPath(); g.moveTo(sx - 56, yy + 10);
+      g.bezierCurveTo(sx - 28, yy - 12 + Math.sin(t + k) * 3, sx + 20, yy + 12 + Math.cos(t * 1.1 + k) * 3, sx + 58, yy - 2);
+      g.stroke();
+    }
+    g.restore();
+    // 황금 왕관(지붕 꼭대기)
+    const cx0 = sx - 2, cy0 = imgTop - 2 + Math.sin(t * 1.6) * 1.2;
+    g.save();
+    g.fillStyle = '#ffd166'; g.strokeStyle = cart ? '#1d160f' : '#a36a1f'; g.lineWidth = 1.1;
+    g.beginPath();
+    g.moveTo(cx0 - 9, cy0); g.lineTo(cx0 - 11, cy0 - 9); g.lineTo(cx0 - 4.5, cy0 - 4.5); g.lineTo(cx0, cy0 - 12); g.lineTo(cx0 + 4.5, cy0 - 4.5); g.lineTo(cx0 + 11, cy0 - 9); g.lineTo(cx0 + 9, cy0);
+    g.closePath(); g.fill(); g.stroke();
+    g.fillStyle = '#f48fb1'; g.beginPath(); g.arc(cx0, cy0 - 2, 1.6, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#9fe0ff'; g.beginPath(); g.arc(cx0 - 4.6, cy0 - 2, 1.2, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#c2a6f0'; g.beginPath(); g.arc(cx0 + 4.6, cy0 - 2, 1.2, 0, Math.PI * 2); g.fill();
+    g.restore();
+    // 황금 별빛 캐노피
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    const cg = g.createRadialGradient(sx, sy - 58, 6, sx, sy - 58, 88);
+    const ca = 0.22 + 0.08 * Math.sin(t * 1.8);
+    cg.addColorStop(0, `rgba(255,214,120,${ca})`);
+    cg.addColorStop(0.45, `rgba(140,230,255,${ca * 0.5})`);
+    cg.addColorStop(0.75, `rgba(190,150,255,${ca * 0.3})`);
+    cg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = cg;
+    g.beginPath(); g.ellipse(sx, sy - 58, 86, 70, 0, 0, Math.PI * 2); g.fill();
+    // 반짝이는 별가루
+    for (let i = 0; i < 12; i++) {
+      const ph = ((t * 0.35 + i / 12) % 1);
+      const a = i * 2.4;
+      const px = sx + Math.cos(a) * (26 + (i % 4) * 12) + Math.sin(t + i) * 3;
+      const py = sy - 62 + Math.sin(a * 1.2) * (18 + (i % 3) * 8) - ph * 10;
+      g.globalAlpha = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(t * 3.2 + i * 1.7), 2);
+      g.fillStyle = i % 3 === 0 ? '#fff6c9' : i % 3 === 1 ? '#bde8ff' : '#ffd9f0';
+      g.beginPath(); g.arc(px, py, 1.5, 0, Math.PI * 2); g.fill();
+      g.fillRect(px - 3.4, py - 0.5, 6.8, 1); g.fillRect(px - 0.5, py - 3.4, 1, 6.8);
+    }
+    g.restore();
+  }
+  g.restore();
+}
+
 function drawGreenhouseCrops(sx, sy) {
   const plots = S.me?.garden?.plots || [];
   if (!plots.length) return;
   /* 화단 6칸(1단계) → 9칸 → 12칸까지 온실 안에 차례로 자란다 */
+  /* 화단 6칸(1단계) → 9칸 → 12칸 → 16칸 → 20칸(5단계)까지 온실 안에 차례로 자란다 */
   const spots = [
     [-40, -52], [-18, -46], [4, -44], [26, -48], [-28, -28], [16, -26],
-    [-52, -38], [38, -36], [-8, -60], [14, -60], [-34, -18], [28, -18]
+    [-52, -38], [38, -36], [-8, -60], [14, -60], [-34, -18], [28, -18],
+    [-50, -22], [40, -22], [-22, -34], [6, -30], [-46, -8], [42, -8], [-4, -16], [20, -38]
   ];
   ctx.save();
   for (let i = 0; i < Math.min(spots.length, plots.length); i++) {
@@ -2236,7 +2483,239 @@ function queueAmbientNpcEmotion(n, rp, ts) {
   rp.nextEmoteAt = ts + 6500 + Math.random() * 7500;
 }
 
-/** 주민 NPC는 집 앞마당(문 앞 타일) 주변 1칸을 천천히 어슬렁댄다 (서버 판정은 문 앞 타일 기준) */
+/* ---------- 🧑‍🌾 살아 움직이는 주민 NPC 일상 (독립 생활 상태 기계) ----------
+   각 주민은 자기 역할·성격에 따라 마을 곳곳을 오가며 서로 다른 일을 한다.
+   roam(집 앞 산책) · inspect_crop(온실 화분 살피기) · water_garden(화단에 물 주기) · fish_watch(물가 구경)
+   · browse_stall(가판대 구경) · use_decor(벤치 앉기·모닥불 쬐기·분수 구경) · chat_npc(다른 주민과 마주 보고 수다 💬/😄)
+   · sprint(신나게 달리기) · sit_rest(집 앞마당에서 잠깐 쉬기) */
+let NPC_SPOTS = null;
+function npcSpots() {
+  if (NPC_SPOTS && NPC_SPOTS.mapRef === T.tiles) return NPC_SPOTS;
+  const walkAt = (x, y) => x >= 0 && y >= 0 && x < MAP_N && y < MAP_N && walkable(x, y);
+  const around = (tx, ty, diag = true) => {
+    const out = [];
+    const dirs = diag ? [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]] : [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    for (const [dx, dy] of dirs) { const x = tx + dx, y = ty + dy; if (walkAt(x, y)) out.push({ x: x + 0.5, y: y + 0.5 }); }
+    return out;
+  };
+  const gh = [];
+  for (const [gx, gy] of GH_TILES) for (const pt of around(gx, gy)) if (!gh.some(q => q.x === pt.x && q.y === pt.y)) gh.push(pt);
+  const stall = around(STALL_SITE.x, STALL_SITE.y);
+  const water = [];
+  for (let y = 1; y < MAP_N - 1; y++) for (let x = 1; x < MAP_N - 1; x++) {
+    if (!walkAt(x, y)) continue;
+    if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => T.tiles[idxOf(x + dx, y + dy)] === 'w')) water.push({ x: x + 0.5, y: y + 0.5 });
+  }
+  const plaza = [];
+  for (let y = 19; y <= 29; y++) for (let x = 19; x <= 29; x++) if (walkAt(x, y) && Math.hypot(x - 24, y - 24) <= 5.4) plaza.push({ x: x + 0.5, y: y + 0.5 });
+  NPC_SPOTS = { mapRef: T.tiles, gh, stall, water, plaza };
+  return NPC_SPOTS;
+}
+function npcPick(arr) { return arr && arr.length ? arr[Math.floor(Math.random() * arr.length)] : ''; }
+function npcPersonaWeights(n) {
+  const id = n.templateId || '';
+  const w = { roam: 2.2, sit_rest: 1.2, chat_npc: 2.2, use_decor: 1.2, inspect_crop: 0.8, water_garden: 0.6, fish_watch: 0.5, browse_stall: 0.5, sprint: 0.5 };
+  if (['rabbit', 'deer', 'mushroom'].includes(id)) { w.inspect_crop = 3.4; w.water_garden = 3.4; w.sit_rest = 1.6; }
+  else if (id === 'otter') { w.fish_watch = 5.5; w.sit_rest = 1.4; w.chat_npc = 1.0; }
+  else if (id === 'fox') { w.browse_stall = 5.2; w.sprint = 1.0; }
+  else if (['painter', 'owl', 'swan', 'raccoon'].includes(id)) { w.use_decor = 3.4; w.inspect_crop = 1.4; w.chat_npc = 2.0; }
+  else if (['corgi', 'squirrel', 'bear', 'sheep', 'frog', 'hedgehog', 'cat'].includes(id)) { w.sprint = 1.4; w.chat_npc = 2.6; w.use_decor = 1.8; w.browse_stall = 0.8; }
+  return w;
+}
+/** 꾸며 둔 소품 종류별로 주민이 하는 행동(앉기/모닥불 쬐기/물구경/둘러보기) */
+function npcDecorAct(d) {
+  const id = d.item;
+  if (['bench', 'swing', 'hammock', 'picnic', 'pergola'].includes(id)) {
+    return { sit: true, emoji: '😌', dur: 4800 + Math.random() * 2600, lean: 0,
+      texts: ['앉으니 참 따뜻하네~', '여기 앉아 쉬는 맛이 있지~', '잠깐 숨 돌리기 딱 좋다!'] };
+  }
+  if (id === 'campfire') {
+    return { sit: false, emoji: '🔥', dur: 4200 + Math.random() * 2200, lean: 0.06,
+      texts: ['모닥불이 참 따뜻하네~', '불멍은 못 참지~', '몸이 후끈후끈해진다!'] };
+  }
+  if (['fountain', 'pond_mini', 'wishing_well', 'birdbath'].includes(id)) {
+    return { sit: false, emoji: '💧', dur: 3800 + Math.random() * 2000, lean: 0.08,
+      texts: ['물소리가 참 맑다~', '찰랑찰랑 신기하네~', '시원한 기운이 느껴져~'] };
+  }
+  return { sit: false, emoji: pickNpc(['✨', '👀', '🌼']), dur: 3000 + Math.random() * 1800, lean: 0.06,
+    texts: ['어, 이건 뭐지~', '정말 예쁘게 꾸몄다!', '구경하는 재미가 있네~'] };
+}
+function pickNpc(arr) { return npcPick(arr); }
+function npcNeighborTiles(n, radius = 1) {
+  const out = [];
+  for (let dy = -radius; dy <= radius; dy++) for (let dx = -radius; dx <= radius; dx++) {
+    if (!dx && !dy) continue;
+    const x = n.x + dx, y = n.y + dy;
+    if (x >= 0 && y >= 0 && x < MAP_N && y < MAP_N && walkable(x, y)) out.push({ x: x + 0.5, y: y + 0.5 });
+  }
+  return out;
+}
+function npcChooseActivityKind(n, rp) {
+  const spots = npcSpots();
+  const w = npcPersonaWeights(n);
+  const avail = [];
+  const add = (kind, weight) => { if (weight > 0) avail.push({ kind, weight }); };
+  if (spots.gh.length) { add('inspect_crop', w.inspect_crop); add('water_garden', w.water_garden); }
+  if (spots.water.length) add('fish_watch', w.fish_watch);
+  if (spots.stall.length) add('browse_stall', w.browse_stall);
+  if ((T.decor || []).some(d => d && d.active !== false)) add('use_decor', w.use_decor);
+  const partnerOk = S.npcs.some(o => {
+    if (o.id === n.id) return false;
+    const op = S.npcRoam.get(o.id);
+    if (!op || op.act || S.npcApproach.has(o.id)) return false;
+    const emo = S.npcEmotions.get(o.id);
+    if (emo && emo.cheer) return false;
+    return Math.hypot(op.x - rp.x, op.y - rp.y) < 12;
+  });
+  if (partnerOk) add('chat_npc', w.chat_npc);
+  add('sprint', w.sprint);
+  add('sit_rest', w.sit_rest);
+  add('roam', w.roam);
+  let total = 0; for (const a of avail) total += a.weight;
+  let r = Math.random() * total;
+  for (const a of avail) { r -= a.weight; if (r <= 0) return a.kind; }
+  return 'roam';
+}
+/** NPC가 다음에 할 일을 고르고 그 자리로 출발한다 (BFS 길찾기). 실패하면 집 앞 산책으로 대신한다 */
+function npcStartAct(n, rp, ts) {
+  const spots = npcSpots();
+  const tryGo = (pt, act) => {
+    const path = findPath(rp.x, rp.y, Math.floor(pt.x), Math.floor(pt.y));
+    if (!path.length) return false;
+    rp.npcPath = path;
+    rp.act = Object.assign({ gx: Math.floor(pt.x), gy: Math.floor(pt.y), phase: 'go' }, act);
+    rp.dashing = !!act.sprint;
+    return true;
+  };
+  const kind = npcChooseActivityKind(n, rp);
+  if (kind === 'inspect_crop' || kind === 'water_garden') {
+    const pt = npcPick(spots.gh);
+    const act = kind === 'inspect_crop'
+      ? { kind, dur: 3200 + Math.random() * 1800, emoji: '🔍', text: npcPick(['화분이 잘 자라네~', '잎이 싱싱하다!', '오늘 물은 충분한가~']), lean: 0.12 }
+      : { kind, dur: 3000 + Math.random() * 1600, emoji: '💧', text: npcPick(['몽글몽글 물 한 모금~', '싱그럽게 잘 자라라~']), lean: 0.16 };
+    if (tryGo(pt, act)) return;
+  } else if (kind === 'fish_watch' && spots.water.length) {
+    const pt = npcPick(spots.water);
+    const act = { kind, dur: 4200 + Math.random() * 2600, emoji: npcPick(['🎣', '🐟']), text: npcPick(['물결이 잔잔하네~', '물고기 보일락 말락~', '오늘은 잘 잡히려나~']), lean: 0.05 };
+    if (tryGo(pt, act)) return;
+  } else if (kind === 'browse_stall' && spots.stall.length) {
+    const pt = npcPick(spots.stall);
+    const act = { kind, dur: 3000 + Math.random() * 1800, emoji: npcPick(['🧺', '🛒']), text: npcPick(['오늘은 뭐가 나왔나~', '구경하는 재미가 있지!']), lean: 0.04 };
+    if (tryGo(pt, act)) return;
+  } else if (kind === 'use_decor') {
+    const decor = (T.decor || []).filter(d => d && d.active !== false);
+    for (let tries = 0; tries < Math.min(4, decor.length); tries++) {
+      const d = decor[Math.floor(Math.random() * decor.length)];
+      const near = [[d.x + 1, d.y], [d.x - 1, d.y], [d.x, d.y + 1], [d.x, d.y - 1], [d.x, d.y]].filter(([x, y]) => x >= 0 && y >= 0 && x < MAP_N && y < MAP_N && walkable(x, y));
+      if (!near.length) continue;
+      const [nx, ny] = near[Math.floor(Math.random() * near.length)];
+      const info = npcDecorAct(d);
+      const face = (((d.x - nx) - (d.y - ny)) >= 0) ? 1 : -1;
+      const act = { kind: 'use_decor', dur: info.dur, emoji: info.emoji, text: npcPick(info.texts), sit: info.sit, lean: info.lean, face, decorItem: d.item };
+      if (tryGo({ x: nx + 0.5, y: ny + 0.5 }, act)) return;
+    }
+  } else if (kind === 'chat_npc') {
+    const cands = S.npcs.filter(o => {
+      if (o.id === n.id) return false;
+      const op = S.npcRoam.get(o.id);
+      if (!op || op.act || S.npcApproach.has(o.id)) return false;
+      const emo = S.npcEmotions.get(o.id);
+      if (emo && emo.cheer) return false;
+      return Math.hypot(op.x - rp.x, op.y - rp.y) < 12;
+    });
+    const o = npcPick(cands);
+    if (o) {
+      const op = S.npcRoam.get(o.id);
+      const dx = rp.x - op.x, dy = rp.y - op.y, dd = Math.hypot(dx, dy) || 1;
+      let gx = Math.floor(op.x + (dx / dd) * 0.8), gy = Math.floor(op.y + (dy / dd) * 0.8);
+      if (!walkable(gx, gy)) { gx = Math.floor(op.x); gy = Math.floor(op.y); }
+      if (walkable(gx, gy)) {
+        const path = findPath(rp.x, rp.y, gx, gy);
+        if (path.length) {
+          rp.npcPath = path;
+          rp.act = { kind: 'chat_npc', phase: 'go', partnerId: o.id, gx, gy, dur: 4600 + Math.random() * 2200,
+            face: (((op.x - rp.x) - (op.y - rp.y)) >= 0) ? 1 : -1 };
+          return;
+        }
+      }
+    }
+  } else if (kind === 'sprint') {
+    const base = spots.plaza.length ? spots.plaza : spots.gh;
+    const far = base.filter(p => Math.hypot(p.x - rp.x, p.y - rp.y) > 4.2);
+    const pool = far.length ? far : base;
+    if (pool.length) {
+      const pt = npcPick(pool);
+      const act = { kind: 'sprint', dur: 900 + Math.random() * 700, emoji: '💨', text: npcPick(['빠샤—!', '달리면 시원해!', '오늘은 발이 가볍네!']), sprint: true };
+      if (tryGo(pt, act)) return;
+    }
+  } else if (kind === 'sit_rest') {
+    const near = npcNeighborTiles(n, 1);
+    if (near.length) {
+      const pt = npcPick(near);
+      const act = { kind: 'sit_rest', dur: 3600 + Math.random() * 2200, emoji: '😌', text: npcPick(['잠깐 앉아 쉬어요~', '햇살이 참 좋네~', '숨 한 번 돌리자~']), sit: true };
+      if (tryGo(pt, act)) return;
+    }
+  }
+  // 기본: 집 앞마당 주변을 천천히 산책
+  const near = npcNeighborTiles(n, 2);
+  if (near.length) {
+    const pt = npcPick(near);
+    const path = findPath(rp.x, rp.y, Math.floor(pt.x), Math.floor(pt.y));
+    if (path.length) {
+      rp.npcPath = path;
+      rp.act = { kind: 'roam', gx: Math.floor(pt.x), gy: Math.floor(pt.y), phase: 'go', dur: 1200 + Math.random() * 1600 };
+      return;
+    }
+  }
+  rp.nextActAt = ts + 2000 + Math.random() * 2000;
+}
+/** NPC가 길을 따라 걷는다 — 도착하면 true */
+function npcFollowPath(rp, dt, ts, sprint) {
+  const path = rp.npcPath;
+  if (!path || !path.length) { rp.moving = false; return true; }
+  const dts = Math.min(0.05, Math.max(0, dt) / 1000);
+  let left = (sprint ? 2.7 : 1.15) * (rp.speed || 1) * dts;
+  let moved = 0, guard = 0, dirX = 0, dirY = 0;
+  while (left > 1e-6 && rp.npcPath.length && guard++ < 6) {
+    const t = rp.npcPath[0];
+    const tx = t.x + 0.5, ty = t.y + 0.5;
+    const dx = tx - rp.x, dy = ty - rp.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist <= left || dist < 1e-4) {
+      rp.x = tx; rp.y = ty; rp.npcPath.shift(); moved += dist; left -= dist;
+    } else {
+      dirX = dx; dirY = dy;
+      rp.x += (dx / dist) * left; rp.y += (dy / dist) * left; moved += left; left = 0;
+    }
+  }
+  if (!dirX && !dirY && rp.npcPath.length) { const t = rp.npcPath[0]; dirX = t.x + 0.5 - rp.x; dirY = t.y + 0.5 - rp.y; }
+  if (moved > 0.0001) {
+    rp.moving = true;
+    const before = rp.phase || 0;
+    rp.phase = before + moved * (sprint ? 7.4 : 5.2);
+    const scrDx = dirX - dirY;
+    if (Math.abs(scrDx) > 1e-4) rp.facing = scrDx < 0 ? -1 : 1;
+    if (Math.floor(rp.phase / Math.PI) !== Math.floor(before / Math.PI)) {
+      const fside = (Math.floor(rp.phase / Math.PI) % 2 === 0) ? 1 : -1;
+      const dl = Math.hypot(dirX, dirY) || 1;
+      spawnDust(rp.x + fside * 0.07, rp.y - fside * 0.07, (dirX / dl) * (sprint ? 1.4 : 0.7), (dirY / dl) * (sprint ? 1.4 : 0.7), sprint ? 0.85 : 0.55);
+    }
+    if (sprint && (!rp._dashFxAt || ts - rp._dashFxAt > 320)) {
+      rp._dashFxAt = ts;
+      const pxs = tileScreen(rp.x, rp.y, 0);
+      addFloat(pxs.sx - (scrDx < 0 ? 18 : -18), pxs.sy - 22, '💨', '#e8f4ff');
+    }
+  }
+  return !rp.npcPath.length;
+}
+function npcCancelAct(rp) {
+  if (!rp || !rp.act) return;
+  const pid = rp.act.kind === 'chat_npc' ? rp.act.partnerId : null;
+  rp.act = null; rp.npcPath = null; rp.dashing = false;
+  if (pid) { const op = S.npcRoam.get(pid); if (op && op.act && op.act.partnerId) { op.act = null; op.npcPath = null; } }
+}
+
+/** 주민 NPC — 각자 독립 생활(산책·화분 살피기·물가 구경·소품 이용·주민끼리 수다·달리기)을 하며, 플레이어가 가까이 오면 먼저 말도 건다 */
 function updateNpcs(dt, ts) {
   for (const n of S.npcs) {
     let rp = S.npcRoam.get(n.id);
@@ -2244,13 +2723,17 @@ function updateNpcs(dt, ts) {
       const ax = n.x + 0.5, ay = n.y + 0.5;
       const nm = n.name || '';
       const sp = /토토|할머니|할아버지|느림/.test(nm) ? 0.72 : (n.tier === 'best' || /톡톡|몽글|가시|몽실|피오나/.test(nm) ? 1.28 + Math.random() * 0.1 : 0.92 + Math.random() * 0.26);
-      rp = { x: ax, y: ay, tx: ax, ty: ay, nextAt: ts + 1200 + Math.random() * 2600, nextEmoteAt: ts + 1800 + Math.random() * 4200, speed: sp, dashy: sp >= 1.2, dashUntil: 0, nextDashAt: ts + 6000 + Math.random() * 8000, phase: 0 };
+      const idx = S.npcs.indexOf(n);
+      rp = { x: ax, y: ay, tx: ax, ty: ay, nextAt: ts + 1200 + Math.random() * 2600, nextEmoteAt: ts + 1800 + Math.random() * 4200,
+        speed: sp, dashy: sp >= 1.2, dashUntil: 0, nextDashAt: ts + 6000 + Math.random() * 8000, phase: 0,
+        act: null, npcPath: null, nextActAt: ts + 700 + idx * 620 + Math.random() * 900 };
       S.npcRoam.set(n.id, rp);
     }
     // 🎆 불꽃놀이·축하 반응: 잠깐 멈춰 광장 하늘 쪽을 보고 박수/만세 몸짓
     const emo = S.npcEmotions.get(n.id);
     const cheering = !!(emo && emo.cheer && ts >= emo.startAt && ts < emo.until);
     if (cheering) {
+      if (rp.act) npcCancelAct(rp);
       rp.moving = false; rp.tx = rp.x; rp.ty = rp.y; rp.cheering = true;
       const pc = tileScreen(GH_CX, GH_CY, 0), nc = tileScreen(rp.x, rp.y, 0);
       rp.facing = pc.sx >= nc.sx ? 1 : -1;
@@ -2258,12 +2741,11 @@ function updateNpcs(dt, ts) {
     }
     rp.cheering = false;
     if (emo && ts >= emo.until) S.npcEmotions.delete(n.id);
-    if ((!emo || ts >= emo.until) && ts >= (rp.nextEmoteAt || 0) && !S.npcBubbles.has(n.id)) {
-      queueAmbientNpcEmotion(n, rp, ts);
-    }
-    // 주민이 먼저 다가오기 (플레이어 쪽으로 직접 걸어와 말을 건다)
+
+    // 주민이 먼저 다가오기 (플레이어 쪽으로 직접 걸어와 말을 건다) — 하던 일은 잠시 멈춘다
     const ap = S.npcApproach.get(n.id);
     if (ap && ts < ap.until) {
+      if (rp.act) npcCancelAct(rp);
       const txx = ap.mode === 'player' ? S.pos.x : ap.x;
       const tyy = ap.mode === 'player' ? S.pos.y : ap.y;
       const ddx = txx - rp.x, ddy = tyy - rp.y;
@@ -2279,57 +2761,70 @@ function updateNpcs(dt, ts) {
       const dx = rp.tx - rp.x, dy = rp.ty - rp.y;
       const dist = Math.hypot(dx, dy);
       if (dist > 0.02) {
-        const step = Math.min(dist, 3.0 * Math.min(0.05, dt / 1000));
+        const step = Math.min(dist, 2.8 * Math.min(0.05, dt / 1000));
         rp.x += (dx / dist) * step;
         rp.y += (dy / dist) * step;
         rp.moving = true;
-        const pb = rp.phase || 0;
-        rp.phase = pb + step * 5.2;
+        rp.phase = (rp.phase || 0) + step * 5.2;
         const scrDx = dx - dy;
         if (Math.abs(scrDx) > 1e-4) rp.facing = scrDx < 0 ? -1 : 1;
-      } else {
-        rp.moving = false;
-      }
+      } else rp.moving = false;
       continue;
     }
     if (ap && ts >= ap.until) S.npcApproach.delete(n.id);
-    if (ts >= rp.nextAt) {
-      rp.nextAt = ts + 3600 + Math.random() * 4200;
-      const cands = [];
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        const tx = n.x + dx, ty = n.y + dy;
-        if (tx >= 0 && ty >= 0 && tx < MAP_N && ty < MAP_N && walkable(tx, ty)) cands.push([tx, ty]);
-      }
-      if (cands.length) {
-        const c = cands[Math.floor(Math.random() * cands.length)];
-        rp.tx = c[0] + 0.5; rp.ty = c[1] + 0.5;
+
+    // ---- 독립 생활 상태 기계: act.phase 'go'(목적지로 이동) → 'do'(행동) ----
+    if (rp.act) {
+      const act = rp.act;
+      if (act.phase === 'go') {
+        const arrived = npcFollowPath(rp, dt, ts, !!act.sprint);
+        if (arrived) {
+          rp.moving = false; rp.dashing = false;
+          act.phase = 'do'; act.startedAt = ts; act.until = ts + (act.dur || 3600);
+          if (act.face !== undefined) rp.facing = act.face;
+          if (act.kind === 'chat_npc') {
+            const o = S.npcs.find(x => x.id === act.partnerId);
+            const op = o && S.npcRoam.get(o.id);
+            if (o && op && !op.act && !S.npcApproach.has(o.id)) {
+              // 상대 주민도 멈춰 서로 마주 본다 + 💬/😄 버블
+              op.act = { kind: 'chat_npc', phase: 'do', partnerId: n.id, startedAt: ts, until: act.until, face: (((rp.x - op.x) - (rp.y - op.y)) >= 0) ? 1 : -1 };
+              op.tx = op.x; op.ty = op.y; op.npcPath = null; op.moving = false; op.dashing = false;
+              op.facing = op.act.face;
+              act.face = (((op.x - rp.x) - (op.y - rp.y)) >= 0) ? 1 : -1; rp.facing = act.face;
+              npcExpress(n.id, '💬', npcPick(['수다수다~', '그러니까 말이야~', '헤헤, 재밌다!']), 2400);
+              npcExpress(o.id, '😄', npcPick(['맞아맞아!', '호호, 그렇지~', '정말? 신난다!']), 2400, { startAt: ts + 1100 });
+            } else {
+              rp.act = null; rp.npcPath = null; rp.nextActAt = ts + 1500 + Math.random() * 1500;
+            }
+          } else if (act.emoji) {
+            npcExpress(n.id, act.emoji, act.text || '', 2700);
+          }
+        }
+      } else {   // act.phase === 'do'
+        rp.moving = false; rp.dashing = false;
+        if (act.face !== undefined) rp.facing = act.face;
+        if (act.kind === 'chat_npc' && !act.swapped && ts > act.startedAt + 2400) {
+          act.swapped = true;
+          npcExpress(n.id, '😄', npcPick(['헤헤, 정말?', '그렇구나~', '재밌겠다!']), 2000);
+        }
+        if (ts >= act.until) {
+          const partnerId = act.kind === 'chat_npc' ? act.partnerId : null;
+          rp.act = null; rp.npcPath = null;
+          rp.nextActAt = ts + 1800 + Math.random() * 3200;
+          if (partnerId) {
+            const op = S.npcRoam.get(partnerId);
+            if (op && op.act && op.act.partnerId === n.id) { op.act = null; op.npcPath = null; op.nextActAt = ts + 1500 + Math.random() * 2800; }
+          }
+        }
       }
     }
-    const dx = rp.tx - rp.x, dy = rp.ty - rp.y;
-    const dist = Math.hypot(dx, dy);
-    if (dist > 0.02) {
-      // 주민마다 걷는 속도가 다르고, 활발한 주민은 가끔 1.9배 속도로 잠깐 달린다
-      if (rp.dashy && ts >= (rp.nextDashAt || 0) && dist > 0.45) { rp.dashUntil = ts + 1500 + Math.random() * 1000; rp.nextDashAt = ts + 10000 + Math.random() * 8000; }
-      const dashing = !!rp.dashy && ts < (rp.dashUntil || 0); rp.dashing = dashing;
-      const step = Math.min(dist, 0.55 * (rp.speed || 1) * (dashing ? 1.9 : 1) * Math.min(0.05, dt / 1000));
-      rp.x += (dx / dist) * step;
-      rp.y += (dy / dist) * step;
-      rp.moving = true;
-      const npcPhaseBefore = rp.phase || 0;
-      rp.phase = npcPhaseBefore + step * (dashing ? 8.2 : 5.2);             // 걸은 거리에 맞춘 발걸음
-      const scrDx = dx - dy;                                // 화면(아이소메트릭) 가로 방향
-      if (Math.abs(scrDx) > 1e-4) rp.facing = scrDx < 0 ? -1 : 1;
-      if (Math.floor(rp.phase / Math.PI) !== Math.floor(npcPhaseBefore / Math.PI)) {
-        // 발을 딛는 순간마다 발밑에 작은 먼지 (걷는 게 보이도록 왼발·오른발 번갈아)
-        const fside = (Math.floor(rp.phase / Math.PI) % 2 === 0) ? 1 : -1;
-        spawnDust(rp.x + fside * 0.07, rp.y - fside * 0.07, (dx / dist) * (dashing ? 1.4 : 0.7), (dy / dist) * (dashing ? 1.4 : 0.7), dashing ? 0.85 : 0.55);
-      }
-      if (dashing && !rp._dashFxAt || dashing && ts - (rp._dashFxAt || 0) > 350) {
-        rp._dashFxAt = ts;
-        const pxs = tileScreen(rp.x, rp.y, 0); addFloat(pxs.sx - (scrDx < 0 ? 18 : -18), pxs.sy - 22, '💨', '#e8f4ff');
-      }
-    } else {
-      rp.moving = false; rp.dashing = false;
+    // 다음 행동 고르기 (일정 시간이 지나면)
+    if (!rp.act && ts >= (rp.nextActAt || 0)) {
+      npcStartAct(n, rp, ts);
+    }
+    // 일상 감정 이모지 (행동 중이 아닐 때만)
+    if (!rp.act && (!emo || ts >= emo.until) && ts >= (rp.nextEmoteAt || 0) && !S.npcBubbles.has(n.id)) {
+      queueAmbientNpcEmotion(n, rp, ts);
     }
   }
   for (const id of [...S.npcBubbles.keys()]) {
@@ -2632,8 +3127,13 @@ function drawScene(ts) {
       const nImg = nInfo ? nInfo.src : null;
       const acting = !!(S.npcEmotions.get(n.id) && S.npcEmotions.get(n.id).cheer && ts >= S.npcEmotions.get(n.id).startAt && ts < S.npcEmotions.get(n.id).until);
       // 주민도 같은 걷기 방식 — 상체(위 72%) + 좌우 다리(아래 28%) 번갈아 내딛기, 통째로 뜨지 않는다
+      const nFacing = (rp.facing || 1) < 0 ? -1 : 1;
+      const nDo = !!(rp.act && rp.act.phase === 'do');
       drawWalkSprite(ctx, nImg, nInfo ? nInfo.w : artW(n.sprite), nInfo ? nInfo.h : artHeight(n.sprite), o.sx, o.sy + 12 + (nInfo ? nInfo.baseDy : 0), {
-        moving: acting ? false : moving, phase, flip: (rp.facing || 1) < 0,
+        moving: acting ? false : moving, phase, flip: nFacing < 0,
+        turn: facingTurn('npc:' + n.id, nFacing, ts),
+        sit: nDo && !!rp.act.sit,
+        actionLean: nDo ? (rp.act.lean || 0) : 0,
         idle: acting ? ts / 90 : ts / 992 + n.x * 1.1,
         bob: acting ? -Math.abs(Math.sin(ts / 115 + n.x * 1.7)) * 5 : 0
       });
@@ -2664,26 +3164,30 @@ function drawScene(ts) {
       }
     } else if (o.kind === 'gh') {
       const { sx, sy } = tileScreen(GH_CX, GH_CY, 0);
-      const ghLv = Math.max(1, Math.min(3, Number(S.me?.garden?.level) || 1));
-      // 온실 외형 진화: 2단계 햇살 돔 광채 · 3단계 별빛 왕관 반짝임 · 레벨 별 배지
+      const ghLv = Math.max(1, Math.min(5, Number(S.me?.garden?.level) || 1));
+      // 온실 외형 진화(1→5단계): 단계마다 낮 장식(꽃 상자·덩굴·아치·황금 별빛 캐노피)이 더해진다
       if (ghLv >= 2) {
-        const glow = ctx.createRadialGradient(sx, sy - 52, 8, sx, sy - 52, ghLv >= 3 ? 108 : 90);
-        const ga = (0.16 + Math.sin(ts / 900) * 0.05) * (ghLv >= 3 ? 1.5 : 1);
-        glow.addColorStop(0, ghLv >= 3 ? `rgba(196,172,255,${ga})` : `rgba(255,232,150,${ga})`);
+        const glow = ctx.createRadialGradient(sx, sy - 52, 8, sx, sy - 52, 86 + ghLv * 12);
+        const ga = (0.10 + Math.sin(ts / 900) * 0.035) * (1 + (ghLv - 2) * 0.16);
+        const gc0 = ghLv >= 5 ? `rgba(255,214,120,${ga * 1.2})` : ghLv >= 4 ? `rgba(190,205,255,${ga * 1.35})` : ghLv >= 3 ? `rgba(196,172,255,${ga * 1.25})` : `rgba(255,232,150,${ga})`;
+        glow.addColorStop(0, gc0);
+        if (ghLv >= 4) glow.addColorStop(0.45, ghLv >= 5 ? `rgba(150,231,255,${ga * 0.65})` : `rgba(150,180,255,${ga * 0.5})`);
         glow.addColorStop(1, 'rgba(255,255,255,0)');
         ctx.save(); ctx.fillStyle = glow;
-        ctx.beginPath(); ctx.ellipse(sx, sy - 52, ghLv >= 3 ? 92 : 78, ghLv >= 3 ? 86 : 72, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+        ctx.beginPath(); ctx.ellipse(sx, sy - 52, 74 + ghLv * 8, 68 + ghLv * 7, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
       }
       groundShadow(sx, sy + 16, 44 + (ghLv - 1) * 4, 15 + (ghLv - 1), 0.24);
       drawArt('greenhouse', sx, sy + 17);
+      drawGreenhouseEvolution(ctx, sx, sy, ghLv, ts);
       if (ghLv >= 3) {
-        // 별빛 온실: 지붕 위 별 장식
+        // 별빛 온실 이상: 지붕 위 별 장식 (단계마다 개수·반짝임이 늘어난다)
         ctx.save();
-        for (let i = 0; i < 4; i++) {
+        const nStars = 4 + (ghLv - 3) * 3;
+        for (let i = 0; i < nStars; i++) {
           const a = ts / 1300 + i * 1.7;
-          const px = sx + Math.cos(a) * (30 + i * 6), py = sy - 86 - Math.sin(a * 1.3) * 14;
+          const px = sx + Math.cos(a) * (30 + (i % 5) * 6), py = sy - 86 - Math.sin(a * 1.3 + i) * 14;
           ctx.globalAlpha = 0.55 + Math.sin(ts / 420 + i) * 0.35;
-          ctx.font = '11px sans-serif'; ctx.textAlign = 'center';
+          ctx.font = `${ghLv >= 5 ? 13 : 11}px sans-serif`; ctx.textAlign = 'center';
           ctx.fillText('✨', px, py);
         }
         ctx.restore();
@@ -2697,7 +3201,7 @@ function drawScene(ts) {
         ctx.strokeStyle = 'rgba(59,36,22,.72)';
         const lab = `${'🌿'.repeat(ghLv)} Lv.${ghLv}`;
         ctx.strokeText(lab, sx, sy - 104);
-        ctx.fillStyle = ghLv >= 3 ? '#ffe9a6' : '#fff7d6';
+        ctx.fillStyle = ghLv >= 5 ? '#ffe08a' : ghLv >= 3 ? '#ffe9a6' : '#fff7d6';
         ctx.fillText(lab, sx, sy - 104);
         ctx.restore();
       }
@@ -2792,8 +3296,9 @@ function drawScene(ts) {
     } else if (o.kind === 'avatar') {
       const p = o.person;
       const { sx, sy } = tileScreen(p.x, p.y, 0);
+      const aFacing = (p.facing || 1) < 0 ? -1 : 1;
       const h = drawCharAt(p.style, p.avatar, sx, sy + 12, {
-        moving: p.moving, phase: p.phase || 0, flip: (p.facing || 1) < 0, idle: p.idle || (ts / 1000)
+        moving: p.moving, phase: p.phase || 0, flip: aFacing < 0, turn: facingTurn('av:' + p.id, aFacing, ts), idle: p.idle || (ts / 1000)
       });
       const em = S.emotes.get(p.id);
       if (em && ts - em.at < 2600) {
@@ -2815,6 +3320,7 @@ function drawScene(ts) {
   drawConfetti(ts);
 
   if (S.blockSel) drawBlockGlow(S.blockSel.bx, S.blockSel.by, ts);
+  if (S.decorMode) drawDecorGhost(ts);
   drawFloats(ts);
 
   // 목적지 표시
@@ -3004,7 +3510,7 @@ function updateLabels(ts) {
     const [lx, ly] = toStage(sx, walkerHeadTop(H, sy + 14, artTopTrim(CHAR_STYLE[p.style] || 'char_traveler')));
     el.style.left = lx + 'px';
     el.style.top = (ly - LABEL_GAP_PX) + 'px';
-    el.style.fontSize = Math.max(17, Math.min(26, Math.round(20 * sc))) + 'px';
+    el.style.fontSize = Math.max(14.5, Math.min(22, Math.round(17 * sc))) + 'px';
   }
 
   // 주민 NPC 이름 + 기분(호감도 구간) 표시
@@ -3032,7 +3538,7 @@ function updateLabels(ts) {
     const [lx, ly] = toStage(sx, walkerHeadTop(h, sy + 12, artTopTrim(n.sprite)));
     el.style.left = lx + 'px';
     el.style.top = (ly - LABEL_GAP_PX) + 'px';
-    el.style.fontSize = Math.max(15, Math.min(23, Math.round(18 * sc))) + 'px';
+    el.style.fontSize = Math.max(12.8, Math.min(19.5, Math.round(15.3 * sc))) + 'px';
     el.dataset.target = 'npc:' + n.id;
   }
 
@@ -3063,7 +3569,7 @@ function updateLabels(ts) {
     const [lx, ly] = toStage(sx, sy + 13 - h - 2);
     el.style.left = lx + 'px';
     el.style.top = ly + 'px';
-    el.style.fontSize = Math.max(15, Math.min(22, Math.round(17 * sc))) + 'px';
+    el.style.fontSize = Math.max(12.8, Math.min(18.7, Math.round(14.5 * sc))) + 'px';
     el.dataset.target = 'bldg:' + b.id;
   }
 
@@ -3134,13 +3640,58 @@ function updateLabels(ts) {
     const rp = npcVisualPos(n);
     const { sx, sy } = tileScreen(rp.x, rp.y, 0);
     const [lx, ly] = toStage(sx, walkerHeadTop(artHeight(n.sprite), sy + 12, artTopTrim(n.sprite)));
-    el.style.left = lx + 'px';
+    const bCl = Math.min(1.3, Math.max(0.85, sc));
+    el.style.fontSize = Math.max(11, Math.round(12 * bCl)) + 'px';
+    el.style.maxWidth = Math.max(150, Math.round(226 * bCl)) + 'px';
     el.style.top = (ly - LABEL_GAP_PX) + 'px';
-    el.style.fontSize = Math.max(9.5, Math.round(10.5 * Math.min(1.25, Math.max(0.8, sc)))) + 'px';
-    el.style.maxWidth = Math.max(120, Math.round(190 * Math.min(1.25, Math.max(0.8, sc)))) + 'px';
+    // 화면 밖으로 잘리지 않게 말풍선 가로 위치를 무대 안으로 붙잡아 둔다
+    const bHalf = Math.min(rect.width / 2 - 4, Math.max(60, el.offsetWidth / 2 + 4));
+    el.style.left = clamp(lx, bHalf, Math.max(bHalf, rect.width - bHalf)) + 'px';
   }
   for (const [id, el] of bubbleEls) {
     if (!bubbleSeen.has(id)) { el.remove(); bubbleEls.delete(id); }
+  }
+  // 플레이어 채팅 말풍선 (내 캐릭터·같은 마을 친구 머리 위에 크게)
+  const chatBubbleEls = window.__porongChatBubbleEls || (window.__porongChatBubbleEls = new Map());
+  const chatSeen = new Set();
+  if (S.chatBubbles.size) {
+    const now = ts || performance.now();
+    for (const [pid, cb] of [...S.chatBubbles]) {
+      if (now >= cb.until) { S.chatBubbles.delete(pid); continue; }
+      let actor = null;
+      if (S.me && pid === S.me.id) actor = { x: S.pos.x, y: S.pos.y, style: S.me.style, avatar: S.me.avatar, mine: true };
+      else {
+        const pr = S.presence.find(x => x.id === pid);
+        if (!pr || presenceKey(pr) !== curVillageKey()) continue;
+        const pl = S.players.find(x => x.id === pid) || pr;
+        const rm = S.remotes.get(pid) || { x: pr.x, y: pr.y };
+        actor = { x: rm.x, y: rm.y, style: pl.style, avatar: pl.avatar, mine: false };
+      }
+      if (!actor) continue;
+      chatSeen.add(pid);
+      let el = chatBubbleEls.get(pid);
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'chat-bubble';
+        el.dataset.player = pid;
+        labelsEl.appendChild(el);
+        chatBubbleEls.set(pid, el);
+      }
+      el.classList.toggle('me', !!actor.mine);
+      el.textContent = cb.text;
+      const { sx, sy } = tileScreen(actor.x, actor.y, 0);
+      const H = CHAR_SIZE[actor.style] || 40;
+      const [lx, ly] = toStage(sx, walkerHeadTop(H, sy + 14, artTopTrim(CHAR_STYLE[actor.style] || 'char_traveler')));
+      const cCl = Math.min(1.3, Math.max(0.85, sc));
+      el.style.fontSize = Math.max(11.5, Math.round(12.8 * cCl)) + 'px';
+      el.style.maxWidth = Math.max(150, Math.round(238 * cCl)) + 'px';
+      el.style.top = (ly - LABEL_GAP_PX - 2) + 'px';
+      const cHalf = Math.min(rect.width / 2 - 4, Math.max(60, el.offsetWidth / 2 + 4));
+      el.style.left = clamp(lx, cHalf, Math.max(cHalf, rect.width - cHalf)) + 'px';
+    }
+  }
+  for (const [id, el] of chatBubbleEls) {
+    if (!chatSeen.has(id)) { el.remove(); chatBubbleEls.delete(id); }
   }
 }
 
@@ -3388,7 +3939,7 @@ function sendMove(force) {
 }
 
 function applyWelcome(w, presence) {
-  S.npcBubbles.clear();
+  S.npcBubbles.clear(); S.chatBubbles.clear();
   S.npcApproach.clear();
   S.npcAsk = null; S.pendingAsk = null; S.npcGuideId = null;
   S.npcModal = null;
@@ -3536,6 +4087,11 @@ function handle(m) {
       S.chats.push(m.msg);
       if (S.chats.length > 80) S.chats.shift();
       renderChat(true);
+      // 플레이어 머리 위 말풍선 (내 말·친구 말 모두) — 5초쯤 떠 있다 사라진다
+      if (m.msg && m.msg.kind !== 'sys' && m.msg.from && m.msg.text) {
+        const txt = (typeof messageText === 'function' ? messageText(m.msg).text : m.msg.text);
+        S.chatBubbles.set(m.msg.from, { text: String(txt || '').slice(0, 90), until: performance.now() + 5200 });
+      }
       break;
     case 'chat-error':
       showChatErr(m.error);
@@ -3612,6 +4168,14 @@ function handle(m) {
       updateHarvest();
       if ($('#mGreenhouse')?.classList.contains('open')) renderGreenhouse();
       break;
+    case 'gh-levelup': {
+      // 온실 진화(자연 진화·증축) — 축하 배너 + 색종이 + 팡파레
+      sfxPlay('fanfare');
+      showGreenhouseUpBanner(m);
+      if (S.me && m.level && S.me.garden) S.me.garden.level = m.level;
+      updateHarvest();
+      break;
+    }
     case 'requests':
       if (S.me && m.requests) S.me.requests = m.requests;
       if ($('#mRequests')?.classList.contains('open')) renderRequests();
@@ -4340,6 +4904,11 @@ function onPointerDown(ev) {
   ev.preventDefault();
   try { canvas.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
   const lp = viewportToLocal(ev.clientX, ev.clientY);
+  if (S.decorMode) {
+    const w0 = clientToWorld(ev.clientX, ev.clientY);
+    const ht0 = pickTile(w0.x, w0.y);
+    if (ht0) S.decorMode.tile = { x: ht0.x, y: ht0.y };
+  }
   pointers.set(ev.pointerId, { x: lp.x, y: lp.y });
   if (pointers.size === 1) {
     gesture = {
@@ -4365,6 +4934,12 @@ function onPointerDown(ev) {
 }
 
 function onPointerMove(ev) {
+  // 꾸미기 배치/이동 중 — 포인터가 가리키는 타일에 반투명 고스트 미리보기를 띄운다
+  if (S.decorMode && S.me) {
+    const w0 = clientToWorld(ev.clientX, ev.clientY);
+    const ht0 = pickTile(w0.x, w0.y);
+    if (ht0) S.decorMode.tile = { x: ht0.x, y: ht0.y };
+  }
   const p = pointers.get(ev.pointerId);
   if (!p || !S.me) return;
   const lp = viewportToLocal(ev.clientX, ev.clientY);
@@ -4898,13 +5473,43 @@ function openFarmSpeedUp(idx) {
 
 function tapNpc(n) {
   if (!S.me || !n) return;
-  const rp = npcVisualPos(n);
-  const ask = S.npcAsk;
-  if (ask && ask.npcId === n.id) {
-    walkNear(Math.floor(rp.x), Math.floor(rp.y), () => openNpcAsk());
-    return;
-  }
-  walkNear(Math.floor(rp.x), Math.floor(rp.y), () => send({ t: 'npc_talk', npcId: n.id }));
+  // 주민이 마을 곳곳을 돌아다니므로: 지금 위치 기준으로 가까운 설 자리를 찾아 걸어가고,
+  // 걷는 사이 주민이 더 가면 도착 후 한 번 더 쫓아가 말을 건다 (최대 2번)
+  const isAsk = () => { const a = S.npcAsk; return !!(a && a.npcId === n.id); };
+  const talkNow = () => {
+    const q = npcVisualPos(n);
+    if (isAsk()) openNpcAsk();
+    else send({ t: 'npc_talk', npcId: n.id, nx: q.x, ny: q.y });
+  };
+  const chase = (attempt) => {
+    const rp = npcVisualPos(n);
+    if (Math.hypot(rp.x - S.pos.x, rp.y - S.pos.y) <= 2.4) { talkNow(); return true; }
+    const bx = Math.floor(rp.x), by = Math.floor(rp.y);
+    let best = null;
+    for (let r = 1; r <= 3; r++) {
+      for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const x = bx + dx, y = by + dy;
+        if (x < 0 || y < 0 || x >= MAP_N || y >= MAP_N || !walkable(x, y)) continue;
+        const path = findPath(S.pos.x, S.pos.y, x, y);
+        if (path.length && (!best || path.length < best.length)) best = path;
+      }
+      if (best) break;
+    }
+    if (!best) {
+      if (attempt < 2) { setTimeout(() => { if (S.me) chase(attempt + 1); }, 450); return true; }
+      toast('지금은 그 주민에게 다가갈 수 없어요.', 'bad');
+      return false;
+    }
+    S.pending = () => {
+      const rp2 = npcVisualPos(n);
+      if (attempt < 2 && Math.hypot(rp2.x - S.pos.x, rp2.y - S.pos.y) > 2.4) { chase(attempt + 1); return; }
+      talkNow();
+    };
+    S.path = best;
+    return true;
+  };
+  chase(0);
 }
 function tapBuilding(b) {
   if (!S.me) return;
@@ -5350,8 +5955,15 @@ function renderGhEnv(g) {
   const nx = g.nextLevel;
   let upLabel = '🏆 최고 단계';
   if (nx) upLabel = `⬆️ Lv.${nx.level} 증축 🪙${nx.cost.coins} 🪵${nx.cost.wood} 🪨${nx.cost.stone}`;
+  const xp = Number(g.xp) || 0;
+  const xpNext = Number(g.xpNext) || 0;
+  const xpPct = xpNext > 0 ? Math.max(0, Math.min(100, Math.round(xp / xpNext * 100))) : 100;
+  const xpHtml = xpNext > 0
+    ? `<div class="gh-xp" id="ghXp" title="온실에서 심기·물 주기·수확·교배·선물 제작을 하면 온실 경험치가 쌓이고, 가득 차면 저절로 진화해요!"><span class="gh-xp-lab">✨ 온실 XP</span><span class="gh-xp-bar"><i style="width:${xpPct}%"></i></span><b>${xp}/${xpNext}</b></div>`
+    : `<div class="gh-xp max" id="ghXp" title="온실이 최고 단계에 도달했어요!"><span class="gh-xp-lab">✨ 온실 XP</span><b>최고 단계!</b></div>`;
   box.innerHTML = `
     <div class="gh-lv" id="ghLevelBadge" title="${escapeHtml(g.levelDesc || '')}">${g.levelBadge || '🌿'} <b>Lv.${lv}</b> ${escapeHtml(g.levelName || '새싹 온실')} · <span class="gh-slot-n">${slots}칸</span></div>
+    ${xpHtml}
     <div class="gh-presets" id="ghPresets" role="group" aria-label="온실 환경 프리셋">
       ${presets.map(p => `<button type="button" class="gh-preset${p.active ? ' on' : ''}" data-preset="${p.key}" title="${escapeHtml(p.desc || '')}" aria-pressed="${p.active ? 'true' : 'false'}">${p.emoji} ${escapeHtml(p.name)}</button>`).join('')}
     </div>
@@ -6309,6 +6921,14 @@ function initGame() {
 
   canvas.addEventListener('pointerdown', onPointerDown, { passive: false });
   canvas.addEventListener('pointermove', onPointerMove, { passive: false });
+  // 꾸미기 배치/이동 중에는 이름표·오버레이 위에서도 포인터 위치를 따라 고스트 미리보기를 갱신
+  window.addEventListener('pointermove', (ev) => {
+    if (!S.decorMode || !S.me) return;
+    if (ev.target && ev.target.closest && ev.target.closest('.modal.open, .drawer.open, #leftActions, #topActions, #zoomCtl, #decorPill, #chatDock.open')) return;
+    const w0 = clientToWorld(ev.clientX, ev.clientY);
+    const ht0 = pickTile(w0.x, w0.y);
+    if (ht0) S.decorMode.tile = { x: ht0.x, y: ht0.y };
+  }, { passive: true });
   canvas.addEventListener('pointerup', onPointerUp);
   canvas.addEventListener('pointercancel', onPointerUp);
   canvas.addEventListener('wheel', onWheel, { passive: false });
@@ -6588,7 +7208,7 @@ function renderNpcGifts() {
     b.className = 'btn small green';
     b.textContent = '선물하기';
     b.dataset.gift = g.id;
-    b.onclick = () => send({ t: 'npc_gift', npcId: n.id, item: g.id });
+    b.onclick = () => { const q = npcVisualPos(n); send({ t: 'npc_gift', npcId: n.id, item: g.id, nx: q.x, ny: q.y }); };
     d.appendChild(b);
     wrap.appendChild(d);
   }
@@ -6608,7 +7228,7 @@ function renderNpcGifts() {
       btn.className = 'btn small green';
       btn.textContent = '선물하기';
       btn.dataset.fish = sp.id;
-      btn.onclick = () => send({ t: 'npc_fish', npcId: n.id, fishId: sp.id });
+      btn.onclick = () => { const q = npcVisualPos(n); send({ t: 'npc_fish', npcId: n.id, fishId: sp.id, nx: q.x, ny: q.y }); };
       d.appendChild(btn);
       wrap.appendChild(d);
     }
@@ -7462,21 +8082,17 @@ function envBadgeInfo() {
   const w = WEATHER_INFO[ENV.weather] || WEATHER_INFO.clear;
   let icon = w.icon;
   if (ENV.weather === 'clear' && ENV.phase === 'night') icon = '🌙';
-  let label = `${ph.label} · ${w.label}`;
-  let temp = '';
-  if (ENV.weatherMode === 'auto' && ENV.optIn === 'granted' && ENV.real && ENV.real.temp != null) temp = ` ${Math.round(ENV.real.temp)}°`;
-  label += temp;
+  const label = `${ph.label} · ${w.label}`;
   const source = ENV.weatherMode !== 'auto' ? '수동 날씨'
     : (ENV.optIn === 'granted' && ENV.real ? `내 위치 · ${wmoLabel(ENV.real.code)}` : '계절 기본');
-  return { icon, label, title: `${ph.label} · ${source}${temp} — 눌러서 날씨·시간대·음악 설정` };
+  return { icon, label, title: `${ph.label} · ${source} — 눌러서 날씨·시간대·음악 설정` };
 }
 function envStatusText() {
   if (ENV.geo === 'pending') return '📍 위치로 날씨를 확인하는 중…';
   if (ENV.optIn === 'granted' && ENV.real) {
-    const t = ENV.real.temp != null ? ` ${Math.round(ENV.real.temp)}°C` : '';
     const when = ENV.real.at ? new Date(ENV.real.at) : null;
     const hh = when ? ` · ${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')} 기준` : '';
-    return `📍 위치 기반 켜짐 · ${wmoLabel(ENV.real.code)}${t}${hh}`;
+    return `📍 위치 기반 켜짐 · ${wmoLabel(ENV.real.code)}${hh}`;
   }
   if (ENV.optIn === 'granted') return '📍 위치 기반 켜짐 · 날씨를 다시 확인해 주세요';
   if (ENV.optIn === 'denied') return '꺼짐 · 위치 권한이 없어 계절 기본 날씨를 보여 줘요';
@@ -7608,7 +8224,7 @@ async function fetchRealWeather(lat, lon, opts = {}) {
     envSave(); envApply();
     if (!opts.silent) {
       const w = WEATHER_INFO[envEffective().weather] || WEATHER_INFO.clear;
-      toast(`${w.icon} 내 지역 날씨를 마을에 반영했어요 · ${wmoLabel(ENV.real.code)}${ENV.real.temp != null ? ` ${Math.round(ENV.real.temp)}°C` : ''}`, 'good');
+      toast(`${w.icon} 내 지역 날씨를 마을에 반영했어요 · ${wmoLabel(ENV.real.code)}`, 'good');
     }
     return true;
   } catch (e) {
@@ -7756,6 +8372,133 @@ function envDrawMoon(g, W, H, t, nw) {
   g.beginPath(); g.arc(mx + 2, my - 9, 2.1, 0, Math.PI * 2); g.fill();
   g.restore();
 }
+function envDrawGreenhouseLights(g, W, H, t, nw, left, top, zoom) {
+  const { sx, sy } = tileScreen(GH_CX, GH_CY, 0);
+  const bx = (sx - left) * zoom, by = (sy + 17 - top) * zoom;
+  const s = zoom;
+  if (bx + 130 * s < -60 || bx - 130 * s > W + 60 || by + 30 * s < -40 || by - 150 * s > H + 40) return;
+  const lv = Math.max(1, Math.min(5, Number(S.me?.garden?.level) || 1));
+  const imgTop = by - 116.6 * s, eaveY = imgTop + 52 * s;
+  const ex0 = bx - 50 * s, ex1 = bx + 51 * s, cx = bx;
+
+  // 1) 유리 안에서 새어 나오는 따뜻한 불빛 (단계가 높을수록 환하고 넓다)
+  const flick = 0.88 + 0.12 * Math.sin(t * 2 + 0.6);
+  const gs0 = Math.max(100, (100 + lv * 6) * s);
+  g.save();
+  g.globalAlpha = Math.min(0.3, nw * (0.12 + lv * 0.012) * flick);
+  g.drawImage(GLOW_WARM, bx - gs0 / 2, imgTop + 34 * s - gs0 * 0.3, gs0, gs0 * 0.72);
+  // 따뜻한 창 유리 사각형 (은은한 금빛 막)
+  g.globalAlpha = nw * (0.045 + lv * 0.008) * flick;
+  g.fillStyle = '#ffd98a';
+  const rw = 82 * s, rh = 50 * s;
+  g.beginPath();
+  if (g.roundRect) g.roundRect(cx - rw / 2, imgTop + 50 * s, rw, rh, 7 * s); else g.rect(cx - rw / 2, imgTop + 50 * s, rw, rh);
+  g.fill();
+  g.restore();
+
+  // 2) 단계별 따뜻한 램프 — Lv.1 2~3개 → Lv.5 7개
+  const lampSpots = [[-57, -4], [57, -6], [0, -3], [-44, -32], [44, -32], [-22, 7], [22, 8]];
+  const lampN = [3, 3, 4, 5, 6, 7][lv - 1];
+  for (let i = 0; i < lampN; i++) {
+    const [ox, oy] = lampSpots[i];
+    const px = bx + ox * s, py = by + oy * s;
+    const lf = 0.8 + 0.2 * Math.sin(t * 2.7 + i * 1.9);
+    const sz = Math.max(16, (20 + lv * 1.8) * s);
+    g.globalAlpha = nw * 0.42 * lf;
+    g.drawImage(GLOW_LAMP, px - sz / 2, py - sz / 2, sz, sz);
+    g.globalAlpha = nw * 0.96;
+    g.fillStyle = '#ffe4a0';
+    g.beginPath(); g.arc(px, py, Math.max(1.6, (2.0 + lv * 0.18) * s), 0, Math.PI * 2); g.fill();
+  }
+
+  // 3) 처마 전구 가랜드 — Lv.3부터 처마를 따라 매달리고, 단계가 오를수록 촘촘하고 화려하다
+  if (lv >= 3) {
+    const strings = lv === 3 ? [{ n: 12, sag: 20 }] : lv === 4 ? [{ n: 18, sag: 20 }, { n: 10, sag: -10 }] : [{ n: 30, sag: 20 }, { n: 16, sag: -9 }];
+    let idx = 0;
+    for (const st of strings) {
+      for (let i = 1; i < st.n; i++) {
+        const u = i / st.n;
+        const x = (1 - u) * (1 - u) * ex0 + 2 * (1 - u) * u * cx + u * u * ex1;
+        const y = (1 - u) * (1 - u) * eaveY + 2 * (1 - u) * u * (eaveY + st.sag * s) + u * u * eaveY;
+        const tw = 0.5 + 0.5 * Math.pow(0.5 + 0.5 * Math.sin(t * 3.1 + idx * 1.7), 2);
+        const col = lv >= 5 ? (idx % 3 === 0 ? '#ffd166' : idx % 3 === 1 ? '#ffb0d6' : '#9fe6ff') : '#ffe38f';
+        const br = Math.max(1.1, (lv >= 5 ? 1.6 : 1.4) * s);
+        g.globalAlpha = nw * 0.26 * tw;
+        g.drawImage(GLOW_LAMP, x - br * 6, y - br * 6, br * 12, br * 12);
+        g.globalAlpha = nw * (0.6 + 0.4 * tw);
+        g.fillStyle = col;
+        g.beginPath(); g.arc(x, y + 2.2 * s, br, 0, Math.PI * 2); g.fill();
+        idx++;
+      }
+    }
+  }
+
+  // 4) 달빛 등불(4단계+) — 처마 양끝에 은은한 달빛
+  if (lv >= 4) {
+    for (let k = 0; k < 2; k++) {
+      const px = bx + (k ? 46 : -46) * s, py = eaveY + 8 * s + Math.sin(t * 1.8 + k * 1.6) * 1.6 * s;
+      const sz = Math.max(14, 26 * s);
+      g.globalAlpha = nw * 0.42;
+      g.drawImage(GLOW_MOON, px - sz / 2, py - sz / 2, sz, sz);
+      g.globalAlpha = nw * 0.95; g.fillStyle = '#e8f0ff';
+      g.beginPath(); g.arc(px, py, Math.max(1.4, 2.2 * s), 0, Math.PI * 2); g.fill();
+    }
+  }
+
+  // 5) Lv.5 — 촘촘히 반짝이는 요정 조명 + 황금/오로라 후광
+  if (lv >= 5) {
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    const hx = bx, hy = imgTop + 46 * s;
+    const hr = Math.max(78, 112 * s);
+    const ha = 0.45 + 0.15 * Math.sin(t * 1.5);
+    const halo = g.createRadialGradient(hx, hy, hr * 0.22, hx, hy, hr);
+    halo.addColorStop(0, `rgba(255,226,150,${0.08 * ha * nw})`);
+    halo.addColorStop(0.4, `rgba(255,196,110,${0.15 * ha * nw})`);
+    halo.addColorStop(0.66, `rgba(140,220,255,${0.14 * ha * nw})`);
+    halo.addColorStop(0.85, `rgba(190,150,255,${0.1 * ha * nw})`);
+    halo.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = halo;
+    g.beginPath(); g.ellipse(hx, hy, hr * 1.15, hr * 0.95, 0, 0, Math.PI * 2); g.fill();
+    // 오로라 리본
+    for (let k = 0; k < 3; k++) {
+      const yy = imgTop - (24 + k * 8) * s;
+      const grad = g.createLinearGradient(ex0 - 10 * s, 0, ex1 + 10 * s, 0);
+      grad.addColorStop(0, 'rgba(120,231,255,0)');
+      grad.addColorStop(0.25, k === 0 ? `rgba(120,231,255,${0.22 * nw})` : k === 1 ? `rgba(183,156,255,${0.22 * nw})` : `rgba(255,209,102,${0.22 * nw})`);
+      grad.addColorStop(0.72, k === 0 ? `rgba(183,156,255,${0.2 * nw})` : k === 1 ? `rgba(255,180,220,${0.2 * nw})` : `rgba(120,231,255,${0.2 * nw})`);
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      g.strokeStyle = grad; g.lineWidth = Math.max(1.2, (2.4 - k * 0.35) * s);
+      g.beginPath(); g.moveTo(bx - 68 * s, yy + 7 * s);
+      g.bezierCurveTo(bx - 28 * s, yy - 8 * s + Math.sin(t * 1.1 + k) * 4 * s, bx + 24 * s, yy + 8 * s + Math.cos(t * 1.2 + k) * 4 * s, bx + 70 * s, yy - 2 * s);
+      g.stroke();
+    }
+    // 지붕을 덮는 촘촘한 요정 조명 (반짝임)
+    const seeds = [
+      [-44,-40],[-34,-44],[-24,-48],[-14,-52],[-4,-56],[6,-52],[16,-48],[26,-44],[36,-40],[46,-36],
+      [-30,-34],[-18,-38],[-6,-42],[6,-38],[18,-34],[30,-30],[42,-26],
+      [-40,-26],[-28,-22],[-16,-26],[-4,-30],[8,-26],[20,-22],[32,-18],[44,-14],
+      [-36,-12],[-18,-10],[0,-12],[18,-10],[36,-8],[-52,-18],[52,-16]
+    ];
+    for (let i = 0; i < seeds.length; i++) {
+      const [ox, oy] = seeds[i];
+      const px = bx + ox * s, py = imgTop + 58 * s + oy * s;   // imgTop+58 ≈ eaveY+6
+      const tw = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(t * 4.2 + i * 1.37), 2);
+      const br = Math.max(0.9, (1.0 + (i % 3) * 0.3) * s);
+      g.globalAlpha = nw * (0.5 + 0.5 * tw);
+      g.fillStyle = i % 4 === 0 ? '#fff7d0' : i % 4 === 1 ? '#ffe08a' : i % 4 === 2 ? '#bfe9ff' : '#ffd0ee';
+      g.beginPath(); g.arc(px, py, br, 0, Math.PI * 2); g.fill();
+      if (tw > 0.84) {
+        g.globalAlpha = nw * (tw - 0.78) * 3;
+        const sp = br * 2.6;
+        g.fillRect(px - sp, py - 0.5, sp * 2, 1);
+        g.fillRect(px - 0.5, py - sp, 1, sp * 2);
+      }
+    }
+    g.restore();
+  }
+}
+
 function envDrawNightLights(g, W, H, t, nw, left, top, zoom) {
   envGlowSprites();
   g.save();
@@ -7786,14 +8529,8 @@ function envDrawNightLights(g, W, H, t, nw, left, top, zoom) {
     const pool = Math.max(64, wvw * 0.95);
     g.drawImage(GLOW_WARM, wx - pool / 2, wy - pool * 0.34, pool, pool * 0.7);
   }
-  // 2) 온실 유리의 따뜻한 불빛
-  {
-    const { sx, sy } = tileScreen(GH_CX, GH_CY, 0);
-    const wx = (sx - left) * zoom, wy = (sy - top) * zoom;
-    const gs = Math.max(150, artW('greenhouse') * zoom * 1.5);
-    g.globalAlpha = nw * 0.4;
-    g.drawImage(GLOW_LAMP, wx - gs / 2, wy - gs * 0.72, gs, gs);
-  }
+  // 2) 온실 유리의 따뜻한 불빛 + 단계별 장식 조명(램프·전구 가랜드·요정 조명·오로라 후광)
+  envDrawGreenhouseLights(g, W, H, t, nw, left, top, zoom);
   // 3) 길가에 놓인 호롱·랜턴 불빛 (지형을 만들 때 추려 둔 위치를 그대로 쓴다)
   for (const ln of (FENCE_INFO.lanterns || [])) {
     const wx = (ln.sx - left) * zoom, wy = (ln.sy - top) * zoom;
@@ -7805,6 +8542,44 @@ function envDrawNightLights(g, W, H, t, nw, left, top, zoom) {
     g.globalAlpha = nw * 0.95;
     g.fillStyle = '#ffe4a0';
     g.beginPath(); g.arc(wx, wy, Math.max(1.6, 2.4 * zoom), 0, Math.PI * 2); g.fill();
+  }
+  // 4) 광장의 은은한 온기 — 마을 사람들이 모이는 자리
+  {
+    const { sx, sy } = tileScreen(24, 26, 0);
+    const wx = (sx - left) * zoom, wy = (sy - top) * zoom;
+    if (wx > -160 && wx < W + 160 && wy > -160 && wy < H + 200) {
+      const gs = Math.max(150, 260 * zoom);
+      g.globalAlpha = nw * (0.16 + 0.03 * Math.sin(t * 1.3));
+      g.drawImage(GLOW_WARM, wx - gs / 2, wy - gs * 0.55, gs, gs * 0.8);
+    }
+  }
+  // 5) 꾸며 둔 조명 소품(가로등·별빛 등대·석등·모닥불)이 밤·노을에 번지는 온기 — 3D·카툰 공통
+  for (const d of (T.decor || [])) {
+    if (!d || d.active === false) continue;
+    const kind = d.item;
+    if (kind !== 'lamp' && kind !== 'star_lamp' && kind !== 'lantern_stone' && kind !== 'campfire') continue;
+    const z = T.heights[idxOf(d.x, d.y)] || 0;
+    const { sx, sy } = tileScreen(d.x, d.y, z);
+    const px = (sx - left) * zoom;
+    const gy = sy + 12;
+    const py = (gy - top) * zoom;
+    const spec = kind === 'lamp' ? { oy: -26, r: 30, core: '#ffe4a0', cr: 2.3 }
+      : kind === 'star_lamp' ? { oy: -41, r: 36, core: '#ffe9a6', cr: 2.6 }
+      : kind === 'lantern_stone' ? { oy: -27, r: 32, core: '#ffe08a', cr: 2.5 }
+      : { oy: -11, r: 44, core: '#ffd27a', cr: 3.4 };
+    const cy = py + spec.oy * zoom;
+    const gsr = Math.max(22, spec.r * 2 * zoom);
+    if (px + gsr < -20 || px - gsr > W + 20 || cy + gsr < -20 || cy - gsr > H + 20) continue;
+    const fl = 0.8 + 0.2 * Math.sin(t * (kind === 'campfire' ? 7 : 2.5) + d.x * 1.7 + d.y);
+    g.globalAlpha = Math.min(1, nw * 0.82 * fl);
+    g.drawImage(kind === 'campfire' ? GLOW_LAMP : GLOW_WARM, px - gsr / 2, cy - gsr / 2, gsr, gsr);
+    g.globalAlpha = nw * 0.95;
+    g.fillStyle = spec.core;
+    g.beginPath(); g.arc(px, cy, Math.max(1.5, spec.cr * zoom), 0, Math.PI * 2); g.fill();
+    // 바닥에 번지는 작은 빛웅덩이
+    g.globalAlpha = nw * 0.22;
+    const pw = Math.max(26, 46 * zoom);
+    g.drawImage(GLOW_WARM, px - pw / 2, py - pw * 0.3, pw, pw * 0.55);
   }
   g.restore();
 }
@@ -8010,9 +8785,11 @@ function envFrame(ts, dt, rect, dpr, left, top) {
     envDrawStars(g, W, H, t, nw);
     envDrawMoon(g, W, H, t, nw);
   }
-  if (nw > 0.05) {
-    envDrawNightLights(g, W, H, t, nw, left, top, zoom);
-    envDrawFireflies(g, t, nw);
+  // 해 질 무렵(노을)에도 가로등·온실·꾸미기 조명이 은은하게 켜진다
+  const lightW = Math.max(nw, sw * 0.82);
+  if (lightW > 0.05) {
+    envDrawNightLights(g, W, H, t, lightW, left, top, zoom);
+    if (nw > 0.05) envDrawFireflies(g, t, nw);
   }
 
   // 3) 날씨 파티클
@@ -8208,6 +8985,7 @@ function audioApplyVolumes(fade) {
       AUDIO.sfxGain.gain.setTargetAtTime(sfxT, t, 0.03);
     } catch (e) { /* 무시 */ }
   }
+  try { if (typeof syncFireworksSound === 'function') syncFireworksSound(); } catch (e) { /* 무시 */ }
   const el = AUDIO.el;
   if (el) {
     if (!AUDIO.srcNode) el.volume = clamp(bgmT, 0, 1);
@@ -8529,6 +9307,19 @@ function showLevelUpBanner(m) {
   addFloat(...(() => { const { sx, sy } = tileScreen(S.pos.x, S.pos.y, 0); return [sx, sy - 46]; })(), `🏅 Lv.${lv} 달성!`, '#ffe08a');
   clearTimeout(showLevelUpBanner._t);
   showLevelUpBanner._t = setTimeout(() => el.classList.add('hidden'), 6200);
+}
+function showGreenhouseUpBanner(m) {
+  const el = $('#levelUpBanner');
+  if (!el) return;
+  const lv = m.level || 1;
+  el.innerHTML = `<div class="lu-top">🌈 온실 진화! ${m.auto ? '경험치 가득' : '증축 완료'}</div><div class="lu-title">${m.badge || '🌿'} Lv.${lv} ${escapeHtml(m.name || '')}</div><div class="lu-unlock">🪴 화분 ${m.slots || 0}칸 · ${escapeHtml(m.desc || '')}</div>`;
+  el.classList.remove('hidden', 'show'); void el.offsetWidth; el.classList.add('show');
+  addConfetti(S.pos.x, S.pos.y, 80);
+  setTimeout(() => { if (S.me) addConfetti(S.pos.x, S.pos.y, 50); }, 420);
+  const { sx, sy } = tileScreen(GH_CX, GH_CY, 0);
+  addFloat(sx, sy - 120, `🌈 온실 Lv.${lv} 진화!`, '#ffe08a');
+  clearTimeout(showGreenhouseUpBanner._t);
+  showGreenhouseUpBanner._t = setTimeout(() => el.classList.add('hidden'), 6000);
 }
 function updateRepBadge(pulse) {
   const el = $('#repBadge');
@@ -9313,6 +10104,70 @@ function drawDecorItem(g, id, sx, gy, ts, d = null) {
   g.restore();
 }
 
+/* ---------- 👻 꾸미기 배치/이동 전 고스트 미리보기 ----------
+   포인터가 가리키는 풀밭 타일 위에 회전(rot)을 반영한 반투명 소품 + 접지 그림자·풀숲을 겹쳐 보여 준다.
+   놓을 수 있는 자리면 초록빛, 물·길·건물·이미 소품이 있는 자리면 빨간빛으로 표시한다. */
+function decorGhostTileOf() {
+  const m = S.decorMode;
+  if (!m) return null;
+  if (m.tile) return m.tile;
+  // 터치 기기처럼 아직 가리킨 타일이 없으면 플레이어가 바라보는 앞 타일을 기본으로 보여 준다
+  const d = S.dir === 'up' ? [0, -1] : S.dir === 'down' ? [0, 1] : S.dir === 'left' ? [-1, 0] : [1, 0];
+  const tx = Math.floor(S.pos.x) + d[0], ty = Math.floor(S.pos.y) + d[1];
+  if (tx >= 0 && ty >= 0 && tx < MAP_N && ty < MAP_N) return { x: tx, y: ty };
+  return null;
+}
+function decorGhostTileFree(tx, ty) {
+  if (tx < 0 || ty < 0 || tx >= MAP_N || ty >= MAP_N) return false;
+  if (T.tiles[idxOf(tx, ty)] !== 'g') return false;
+  if ((T.buildings || []).some(b => b.x === tx && b.y === ty)) return false;
+  if (GH_TILES.some(([gx, gy]) => gx === tx && gy === ty)) return false;
+  if ((T.decor || []).some(d => d.x === tx && d.y === ty && !(S.decorMode && S.decorMode.kind === 'move' && d.id === S.decorMode.id))) return false;
+  return true;
+}
+function drawDecorGhost(ts) {
+  const m = S.decorMode;
+  if (!m) return;
+  const tile = decorGhostTileOf();
+  if (!tile) return;
+  const z = T.heights[idxOf(tile.x, tile.y)] || 0;
+  const { sx, sy } = tileScreen(tile.x, tile.y, z);
+  const gy = sy + 12;
+  const ok = decorGhostTileFree(tile.x, tile.y);
+  const t = ts / 1000;
+  const pulse = 0.5 + 0.5 * Math.sin(t * 4.2);
+  ctx.save();
+  // 1) 대상 타일 하이라이트 마름모
+  ctx.fillStyle = ok ? `rgba(126,214,112,${0.26 + pulse * 0.12})` : `rgba(240,110,92,${0.24 + pulse * 0.1})`;
+  ctx.strokeStyle = ok ? 'rgba(86,170,72,.95)' : 'rgba(214,80,60,.95)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(sx, sy - 1); ctx.lineTo(sx + 16, sy + 8); ctx.lineTo(sx, sy + 17); ctx.lineTo(sx - 16, sy + 8); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  // 2) 바닥 접지 그림자·풀숲 (소품이 땅에 착 붙어 보이도록)
+  groundShadow(sx, gy + 1.5, ok ? 17 : 14, 6, ok ? 0.26 : 0.16);
+  ctx.strokeStyle = ok ? 'rgba(86,150,66,.85)' : 'rgba(150,110,90,.5)';
+  ctx.lineWidth = 1.2; ctx.lineCap = 'round';
+  for (const [gx2, len, lean] of [[-9, 5, -1.6], [7, 5, 1.4], [11, 4, 1.8], [-4, 4, 1.2], [-13, 4, -1.2]]) {
+    ctx.beginPath(); ctx.moveTo(sx + gx2, gy + 2.2); ctx.quadraticCurveTo(sx + gx2 + lean * 0.5, gy - len * 0.5, sx + gx2 + lean, gy - len); ctx.stroke();
+  }
+  // 3) 반투명 고스트 — 실제 drawDecorItem 그대로(회전 반영) + 살짝 떠오르는 숨쉬기
+  ctx.globalAlpha = ok ? 0.62 : 0.38;
+  const lift = Math.sin(t * 3.1) * 0.8;
+  drawDecorItem(ctx, m.item, sx, gy - lift, ts, { rot: m.rot || 0, active: true });
+  ctx.globalAlpha = 1;
+  // 4) 회전 표시 + 놓을 수 없는 자리 안내
+  const rotArrow = ['⬆', '⬅', '⬇', '➡'][((m.rot || 0) % 4 + 4) % 4];
+  ctx.font = '900 12px system-ui, sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(43,29,20,.75)';
+  const lab = ok ? `👻 ${rotArrow}` : '✖';
+  ctx.strokeText(lab, sx, gy - 46);
+  ctx.fillStyle = ok ? '#fff6cf' : '#ffb4a6';
+  ctx.fillText(lab, sx, gy - 46);
+  ctx.restore();
+}
+
 /* ---------- 🎀 꾸미기 드로어 · 배치/이동/회수 ---------- */
 function setPanelDecor(open) {
   const dr = $('#decorDrawer');
@@ -9387,12 +10242,12 @@ function startDecorMode(kind, key) {
     const def = decorItemDef(key);
     if (!def) return;
     if ((S.me.rep?.level || 1) < def.unlock) { toast(`🔒 ${def.name}은(는) 마을 명성 Lv.${def.unlock}에서 해금돼요!`, 'bad'); return; }
-    S.decorMode = { kind: 'place', item: key, name: def.name, emoji: def.emoji, rot: 0 };
+    S.decorMode = { kind: 'place', item: key, name: def.name, emoji: def.emoji, rot: 0, tile: null };
   } else {
     const d = (T.decor || []).find(x => x.id === key);
     if (!d) return;
     const def = decorItemDef(d.item);
-    S.decorMode = { kind: 'move', id: key, item: d.item, name: def ? def.name : '소품', emoji: def ? def.emoji : '🎀', rot: d.rot || 0 };
+    S.decorMode = { kind: 'move', id: key, item: d.item, name: def ? def.name : '소품', emoji: def ? def.emoji : '🎀', rot: d.rot || 0, tile: null };
   }
   S.decorSel = kind === 'move' ? key : null;
   setPanelDecor(false);
@@ -9995,12 +10850,6 @@ function festivalNow() {
 function festivalIsActive() { return !!festivalNow().active; }
 function syncFestivalUi() {
   const f = festivalNow();
-  const pill = $('#festivalPill');
-  const txt = $('#festivalPillText');
-  if (pill) {
-    pill.classList.toggle('hidden', !f.active);
-    if (txt) txt.textContent = f.manual && f.remainingMs > 0 ? `🎆 축제 진행 중 · ${Math.ceil(f.remainingMs / 1000)}초` : '🎆 주말 축제 · 불꽃놀이 보기';
-  }
   const card = $('#thFest');
   if (card) {
     card.classList.toggle('active', !!f.active);
@@ -10015,18 +10864,37 @@ function syncFestivalUi() {
       startBtn.disabled = !!f.active || festCooldownLeft() > 0;
       startBtn.textContent = f.active ? '🎆 축제 진행 중' : (festCooldownLeft() > 0 ? `⏳ ${Math.ceil(festCooldownLeft() / 1000)}초 뒤` : '🎉 지금 축제 시작');
     }
-    const viewBtn = $('#thFestViewBtn');
-    if (viewBtn) viewBtn.textContent = f.active ? '🎆 불꽃놀이 보기' : '🎆 불꽃놀이 미리보기';
   }
-  // 축제가 진행 중이면 마을 위 상공 불꽃놀이를 자동으로 띄운다 (사용자가 닫기 바를 누르면 그 축제 동안은 다시 강제로 띄우지 않음)
+  // 축제가 진행 중이면 마을 위 상공 불꽃놀이를 자동으로 띄운다 (사용자가 끄기 버튼을 누르면 그 축제 동안은 다시 강제로 띄우지 않음)
   if (typeof FW !== 'undefined' && FW) {
     if (!f.active) FW.autoSuppressed = false;
     else if (S.me && !FW.open && !FW.autoSuppressed && !$('#game')?.classList.contains('hidden')) openFireworks({ silent: true });
   }
+  if (typeof syncFireworksToggle === 'function') syncFireworksToggle();
+}
+/** 상단 왼쪽 불꽃놀이 버튼 하나로 보기 ↔ 끄기 토글 (시간·소리·닫기 팝업 없음) */
+function syncFireworksToggle() {
+  const f = festivalNow();
+  const pill = $('#festivalPill');
+  if (pill) {
+    pill.classList.toggle('hidden', !f.active && !FW.open);
+    pill.classList.toggle('on', !!FW.open);
+    pill.setAttribute('aria-pressed', FW.open ? 'true' : 'false');
+    pill.setAttribute('aria-label', FW.open ? '불꽃놀이 끄기' : '주말 축제 불꽃놀이 보기');
+    pill.title = FW.open ? '불꽃놀이 끄기' : '주말 축제 불꽃놀이 보기';
+    const txt = $('#festivalPillText');
+    if (txt) txt.textContent = FW.open ? '불꽃놀이 끄기' : '주말 축제 · 불꽃놀이 보기';
+  }
+  const viewBtn = $('#thFestViewBtn');
+  if (viewBtn) viewBtn.textContent = FW.open ? '🎆 불꽃놀이 보는 중' : (f.active ? '🎆 불꽃놀이 보기' : '🎆 불꽃놀이 미리보기');
+}
+function toggleFireworks() {
+  if (FW.open) closeFireworks();
+  else openFireworks();
 }
 
 /* ---------- 🎆 28초 47발 불꽃놀이 루프 오버레이 (PorongFireworks) ---------- */
-const FW = { engine: null, sfx: null, raf: 0, last: 0, open: false, audioOn: false, paused: false, lastTimeText: '', suppressNpcReact: false, lastBurstInfo: null };
+const FW = { engine: null, sfx: null, raf: 0, last: 0, open: false, audioOn: false, audioOnWanted: true, paused: false, suppressNpcReact: false, lastBurstInfo: null };
 function handleFireworkBurst(info) {
   FW.lastBurstInfo = info;
   S.lastBurstInfo = info;
@@ -10058,10 +10926,6 @@ function drawFireworksFrame() {
   if (!c || !FW.engine) return;
   const g = c.getContext('2d');
   FW.engine.drawFireworksOnly(g, c.width, c.height);
-  const t = FW.engine.time;
-  const txt = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')} / 0:28`;
-  if (txt !== FW.lastTimeText) { FW.lastTimeText = txt; const el = $('#fwTime'); if (el) el.textContent = txt; }
-  const sb = $('#fwSoundBtn'); if (sb) sb.textContent = FW.audioOn ? '🔊 소리 켜짐' : '🔇 소리 꺼짐';
 }
 function fwFrame(ts) {
   if (!FW.open) { FW.raf = 0; return; }
@@ -10073,7 +10937,7 @@ function fwFrame(ts) {
   if (c) {
     if (!FW.paused) {
       FW.engine.step(dt);
-      if (FW.audioOn && FW.sfx) { try { FW.sfx.update(FW.engine.time, dt); } catch (e) { /* ignore */ } }
+      if (FW.audioOn && FW.sfx && !AUDIO.cfg.muted && AUDIO.cfg.sfxOn) { try { FW.sfx.update(FW.engine.time, dt); } catch (e) { /* ignore */ } }
     }
     drawFireworksFrame();
   }
@@ -10085,7 +10949,7 @@ function openFireworks(opts = {}) {
   if (!layer) return false;
   layer.classList.remove('hidden');
   layer.setAttribute('aria-hidden', 'false');
-  FW.open = true; FW.paused = false; FW.last = 0; FW.lastTimeText = '';
+  FW.open = true; FW.paused = false; FW.last = 0;
   resizeFireworksCanvas();
   FW.engine.reset(true);
   if (opts.seek !== undefined && opts.seek !== null) {
@@ -10094,13 +10958,25 @@ function openFireworks(opts = {}) {
     FW.suppressNpcReact = false;
     if (opts.pause) FW.paused = true;
   }
-  // 소리: 클릭(사용자 제스처) 안에서 잠금 해제 시도 · 전체 음소거가 아닐 때
-  if (!AUDIO.cfg.muted && AUDIO.cfg.sfxOn && opts.silent !== true) {
-    try { if (FW.sfx.unlock()) { FW.audioOn = true; FW.sfx.setEnabled(true); FW.sfx.sync(FW.engine.time); } } catch (e) { FW.audioOn = false; }
-  }
+  // 소리: 메인 음소거(#btnMute)·효과음 설정과 그대로 연동 (따로 켜고 끄는 팝업 없음)
+  FW.audioOnWanted = opts.silent !== true;
+  syncFireworksSound();
   drawFireworksFrame();
+  syncFireworksToggle();
   if (!FW.raf) FW.raf = requestAnimationFrame(fwFrame);
   return true;
+}
+/** 불꽃놀이 소리를 메인 사운드 설정(음소거·효과음 ON/OFF)에 맞춘다 */
+function syncFireworksSound() {
+  if (FW.sfx) {
+    const allowed = !AUDIO.cfg.muted && AUDIO.cfg.sfxOn && FW.audioOnWanted !== false;
+    if (FW.open && allowed) {
+      try { if (FW.sfx.unlock()) { FW.audioOn = true; FW.sfx.setEnabled(true); FW.sfx.sync(FW.engine.time); } } catch (e) { FW.audioOn = false; }
+    } else {
+      FW.audioOn = false;
+      try { FW.sfx.setEnabled(false); } catch (e) { /* ignore */ }
+    }
+  }
 }
 function closeFireworks() {
   FW.open = false; FW.paused = false;
@@ -10110,6 +10986,7 @@ function closeFireworks() {
   if (FW.raf) { cancelAnimationFrame(FW.raf); FW.raf = 0; }
   if (FW.sfx) { try { FW.sfx.setEnabled(false); } catch (e) { /* ignore */ } }
   FW.audioOn = false;
+  syncFireworksToggle();
 }
 function seekFireworks(t, pause = true) {
   if (!ensureFireworks()) return false;
@@ -10123,9 +11000,8 @@ function seekFireworks(t, pause = true) {
 }
 function toggleFwSound() {
   if (!ensureFireworks()) return;
-  if (FW.audioOn) { FW.audioOn = false; try { FW.sfx.setEnabled(false); } catch (e) { /* ignore */ } }
-  else { try { if (FW.sfx.unlock()) { FW.audioOn = true; FW.sfx.setEnabled(true); FW.sfx.sync(FW.engine.time); } } catch (e) { FW.audioOn = false; } }
-  const sb = $('#fwSoundBtn'); if (sb) sb.textContent = FW.audioOn ? '🔊 소리 켜짐' : '🔇 소리 꺼짐';
+  FW.audioOnWanted = !(FW.audioOn && FW.audioOnWanted);
+  syncFireworksSound();
 }
 /* 🎆 밤 색조 위로도 등불이 또렷하게 빛나도록 화면 공간 빛망울 추가 */
 function drawFestivalLights(ts, rect, dpr) {
@@ -10412,10 +11288,8 @@ function renderPetWardrobe() {
 
 function initPhase9ExtraUi() {
   const on = (sel, ev, fn) => { const el = $(sel); if (el) el.addEventListener(ev, fn); };
-  on('#festivalPill', 'click', () => openFireworks());
-  on('#fwCloseBtn', 'click', () => closeFireworks());
-  on('#fwSoundBtn', 'click', () => toggleFwSound());
-  on('#thFestViewBtn', 'click', () => { closeModal('#mTownhall'); openFireworks(); });
+  on('#festivalPill', 'click', () => { toggleFireworks(); sfxPlay('click'); });
+  on('#thFestViewBtn', 'click', () => { closeModal('#mTownhall'); if (!FW.open) openFireworks(); else { syncFireworksSound(); syncFireworksToggle(); } });
   on('#thFestStartBtn', 'click', () => {
     if (festCooldownLeft() > 0) { toast(`⏳ 축제는 ${Math.ceil(festCooldownLeft() / 1000)}초 뒤에 다시 시작할 수 있어요.`, ''); return; }
     send({ t: 'festival_start' });
@@ -10697,7 +11571,7 @@ window.__porong = {
   get meta() { return S.meta; },
   get fishCast() { return S.fishCast; },
   get creatures() { return S.creatures; },
-  get decorMode() { return S.decorMode; },
+  get decorMode() { return S.decorMode; }, decorGhostInfo: () => { const t = decorGhostTileOf(); return S.decorMode ? { item: S.decorMode.item, rot: S.decorMode.rot || 0, tile: t, ok: t ? decorGhostTileFree(t.x, t.y) : false } : null; },
   get decorSel() { return S.decorSel; },
   get muralDraft() { return S.muralDraft; },
   get muralPending() { return S.muralPending; },
@@ -10737,7 +11611,7 @@ window.__porong = {
   },
   /* 🧺 시세·가판대 · 🎆 주말 축제 불꽃놀이 · 🐾 따라다니는 펫 검수 훅 */
   STALL_SITE, FESTIVAL_LANTERNS,
-  openFireworks, closeFireworks, seekFireworks, toggleFwSound, festivalNow, festivalIsActive, syncFestivalUi,
+  openFireworks, closeFireworks, seekFireworks, toggleFwSound, toggleFireworks, syncFireworksToggle, festivalNow, festivalIsActive, syncFestivalUi,
   openReputation, renderReputationModal, showLevelUpBanner,
   openMarketModal, setMarketTab, renderMarket, renderMarketStall, tapStall, renderPetWardrobe, drawPetSprite, updatePetFollow,
   get market() { return S.market; },
@@ -10771,7 +11645,103 @@ window.__porong = {
     const p = worldToClient(sx, sy + 4);
     const v = localToViewport(p.x, p.y);
     return { x: v.x, y: v.y };
-  }
+  },
+  /* ---------- Phase 10.5 검수용 훅: NPC 일상 상태 스냅샷·강제 행동, 온실 단계 미리보기 ---------- */
+  npcLifeSnapshot() {
+    return S.npcs.map(n => {
+      const r = S.npcRoam.get(n.id);
+      return { id: n.id, name: n.name, templateId: n.templateId, x: r ? +r.x.toFixed(2) : null, y: r ? +r.y.toFixed(2) : null,
+        act: r && r.act ? { kind: r.act.kind, phase: r.act.phase, sit: !!r.act.sit, emoji: r.act.emoji || '' } : null };
+    });
+  },
+  npcForceAct(kind, npcIdx = 0, decorIdx = null) {
+    const n = S.npcs[npcIdx % Math.max(1, S.npcs.length)];
+    const rp = n && S.npcRoam.get(n.id);
+    if (!n || !rp) return null;
+    const ts = performance.now();
+    const spots = npcSpots();
+    const setDo = (r2, pt, act) => {
+      r2.x = pt.x; r2.y = pt.y; r2.tx = pt.x; r2.ty = pt.y; r2.npcPath = null; r2.moving = false; r2.dashing = false;
+      r2.act = Object.assign({ phase: 'do', startedAt: ts, until: ts + 22000 }, act);
+      if (act.face !== undefined) r2.facing = act.face;
+    };
+    npcCancelAct(rp);
+    if (kind === 'chat_npc') {
+      const o = S.npcs[(npcIdx + 1) % S.npcs.length];
+      const op = o && S.npcRoam.get(o.id);
+      if (!o || !op || o.id === n.id) return null;
+      npcCancelAct(op);
+      // 광장(또는 가판대 앞)에서 서로 마주 설 두 자리를 찾는다
+      let pa = null, pb = null;
+      for (const pool of [spots.stall, spots.plaza, spots.gh]) {
+        for (const p of pool) { for (const q of pool) { if (p === q) continue; const d = Math.hypot(p.x - q.x, p.y - q.y); if (d >= 0.9 && d <= 1.25) { pa = p; pb = q; break; } } if (pa) break; }
+        if (pa) break;
+      }
+      if (!pa) return null;
+      setDo(rp, pa, { kind, partnerId: o.id, face: (((pb.x - pa.x) - (pb.y - pa.y)) >= 0) ? 1 : -1, startedAt: ts, until: ts + 22000 });
+      setDo(op, pb, { kind, partnerId: n.id, face: (((pa.x - pb.x) - (pa.y - pb.y)) >= 0) ? 1 : -1, startedAt: ts, until: ts + 22000 });
+      npcExpress(n.id, '💬', '수다수다~', 2400);
+      npcExpress(o.id, '😄', '맞아맞아!', 2400, { startAt: ts + 1000 });
+      return { kind, a: n.id, b: o.id, x: pa.x, y: pa.y };
+    }
+    if (kind === 'inspect_crop' || kind === 'water_garden') {
+      const pt = spots.gh[(npcIdx % Math.max(1, spots.gh.length))];
+      if (!pt) return null;
+      const act = kind === 'inspect_crop'
+        ? { kind, emoji: '🔍', text: '잎이 싱싱하다!', lean: 0.12 }
+        : { kind, emoji: '💧', text: '물 한 모금~', lean: 0.16 };
+      setDo(rp, pt, act); npcExpress(n.id, act.emoji, act.text, 2600);
+      return { kind, npc: n.id };
+    }
+    if (kind === 'fish_watch') {
+      const wt = spots.water[0]; if (!wt) return null;
+      setDo(rp, wt, { kind, emoji: '🎣', text: '물결이 잔잔하네~', lean: 0.05 });
+      npcExpress(n.id, '🎣', '물결이 잔잔하네~', 2600);
+      return { kind, npc: n.id };
+    }
+    if (kind === 'browse_stall') {
+      const pt = spots.stall[0]; if (!pt) return null;
+      setDo(rp, pt, { kind, emoji: '🧺', text: '뭐가 있나~', lean: 0.04 });
+      npcExpress(n.id, '🧺', '뭐가 있나~', 2600);
+      return { kind, npc: n.id };
+    }
+    if (kind === 'use_decor') {
+      const decor = (T.decor || []).filter(d => d && d.active !== false);
+      const d = decor[(decorIdx == null ? npcIdx : decorIdx) % Math.max(1, decor.length)];
+      if (!d) return null;
+      const near = [[d.x + 1, d.y], [d.x - 1, d.y], [d.x, d.y + 1], [d.x, d.y - 1], [d.x, d.y]].filter(([x, y]) => x >= 0 && y >= 0 && x < MAP_N && y < MAP_N && walkable(x, y));
+      if (!near.length) return null;
+      const [nx, ny] = near[0];
+      const info = npcDecorAct(d);
+      const face = (((d.x - nx) - (d.y - ny)) >= 0) ? 1 : -1;
+      setDo(rp, { x: nx + 0.5, y: ny + 0.5 }, { kind, sit: info.sit, emoji: info.emoji, face, decorItem: d.item });
+      npcExpress(n.id, info.emoji, info.texts[0], 2600);
+      return { kind, npc: n.id, item: d.item, x: nx + 0.5, y: ny + 0.5 };
+    }
+    if (kind === 'sprint') {
+      const pt = spots.plaza[0] || spots.gh[0]; if (!pt) return null;
+      setDo(rp, pt, { kind, emoji: '💨', text: '빠샤—!', sprint: true });
+      return { kind, npc: n.id };
+    }
+    return null;
+  },
+  setGhPreviewLevel(lv) {
+    if (!S.me || !S.me.garden) return false;
+    const n = Math.max(1, Math.min(5, Math.floor(Number(lv) || 1)));
+    const g = S.me.garden;
+    g.level = n;
+    g.slots = [6, 9, 12, 16, 20][n - 1];
+    g.levelName = ['새싹 온실', '햇살 온실', '별빛 온실', '달빛 온실', '오로라 온실'][n - 1];
+    g.levelBadge = '🌿'.repeat(n);
+    g.xpNext = [80, 160, 300, 500, null][n - 1];
+    if (!(Number(g.xp) >= 0)) g.xp = 0;
+    if (!Array.isArray(g.plots)) g.plots = [];
+    while (g.plots.length < g.slots) g.plots.push(null);
+    if (g.plots.length > g.slots) g.plots.length = g.slots;
+    if ($('#mGreenhouse')?.classList.contains('open')) renderGreenhouse();
+    updateHarvest();
+    return n;
+  },
 };
 
 document.addEventListener('DOMContentLoaded', boot);
