@@ -128,6 +128,54 @@ def main():
                page.evaluate("document.documentElement.scrollHeight <= window.innerHeight + 1 && document.documentElement.scrollWidth <= window.innerWidth + 1"),
                str(page.evaluate("[document.documentElement.scrollWidth, document.documentElement.scrollHeight, window.innerWidth, window.innerHeight]")))
             ok(f"{name}: 전체화면 버튼 표시", page.is_visible("#btnFullscreen"))
+            ok(f"{name}: 📋 미션 버튼 표시", page.is_visible("#btnMission"))
+            ok(f"{name}: 3D 렌더 앤티앨리어싱 켜짐", page.evaluate("window.__porong.smoothing") is True,
+               str(page.evaluate("window.__porong.smoothing")))
+            spr = page.evaluate("window.__porong.spriteSizes")
+            ok(f"{name}: 3D 스프라이트 고해상도 로드(≥140px)",
+               len(spr) >= 16 and all(v[0] >= 140 for v in spr.values()),
+               json.dumps({k: v for k, v in spr.items() if v[0] < 140}))
+            ok(f"{name}: 스타일 카드 썸네일 픽셀화 해제",
+               page.evaluate("getComputedStyle(document.querySelector('.style-card img')).imageRendering") == "auto")
+
+            # 📋 미션 모달 (데일리·위클리·출석 20일)
+            page.click("#btnMission"); page.wait_for_timeout(350)
+            ok(f"{name}: 미션 모달 3탭(데일리·위클리·출석)", page.locator("#missionTabs .tab").count() == 3)
+            ok(f"{name}: 데일리 미션 4종", page.locator("#missionBody .mission-row").count() == 4,
+               str(page.locator("#missionBody .mission-row").count()))
+            page.click('#missionTabs .tab[data-mtab="weekly"]'); page.wait_for_timeout(250)
+            ok(f"{name}: 위클리 미션 5종", page.locator("#missionBody .mission-row").count() == 5,
+               str(page.locator("#missionBody .mission-row").count()))
+            page.click('#missionTabs .tab[data-mtab="attend"]'); page.wait_for_timeout(250)
+            ok(f"{name}: 20일 출석판 20칸", page.locator("#missionBody .attend-cell").count() == 20,
+               str(page.locator("#missionBody .attend-cell").count()))
+            fit = page.evaluate("""() => {
+              const c = document.querySelector('#mMission .modal-card').getBoundingClientRect();
+              const app = document.getElementById('app').getBoundingClientRect();
+              return { cw: c.width, ch: c.height, aw: app.width, ah: app.height };
+            }""")
+            ok(f"{name}: 미션 모달이 무대 안에 들어옴(넘침 없음)", fit["cw"] <= fit["aw"] + 1 and fit["ch"] <= fit["ah"] + 1, json.dumps(fit))
+            ok(f"{name}: 미션 모달에 넘침(스크롤) 없음",
+               page.evaluate("(()=>{const b=document.querySelector('#mMission .mbody'); return b.scrollHeight <= b.clientHeight + 6;})()") is True,
+               str(page.evaluate("(()=>{const b=document.querySelector('#mMission .mbody'); return [b.scrollHeight, b.clientHeight];})()")))
+            if name == "land915":
+                page.screenshot(path=os.path.join(EVID, "porong-missions-modal.png"))
+            page.click("#mMission .x"); page.wait_for_timeout(200)
+            ok(f"{name}: 미션 모달 닫힘", not page.is_visible("#mMission .modal-card") or not page.evaluate("document.getElementById('mMission').classList.contains('open')"))
+
+            # 🌿 온실 안 (화분 6칸 · 씨앗 심기)
+            page.evaluate("window.__porong.openGreenhouse()"); page.wait_for_timeout(400)
+            ok(f"{name}: 온실 안 모달 · 화분 6칸", page.locator("#ghPlots .gh-plot").count() == 6,
+               str(page.locator("#ghPlots .gh-plot").count()))
+            page.click(".gh-plot.empty .gh-act"); page.wait_for_timeout(300)
+            ok(f"{name}: 심을 씨앗 4종 고르기", page.locator("#ghSeedBar .gh-seed").count() == 4,
+               str(page.locator("#ghSeedBar .gh-seed").count()))
+            if name == "land915":
+                page.screenshot(path=os.path.join(OUT, "greenhouse-modal.png"))
+            page.locator("#ghSeedBar .gh-seed").first.click(); page.wait_for_timeout(900)
+            crop = page.evaluate("window.__porong.S.me.garden.plots[0].crop")
+            ok(f"{name}: 화분에 바질 심기", crop == "basil", str(crop))
+            page.click("#mGreenhouse .x"); page.wait_for_timeout(200)
             # 모바일은 기본 1.7× 확대
             z = page.evaluate("window.__porong.S.zoom")
             ok(f"{name}: 기본 줌 1.7× (모바일·터치)", abs(z - 1.7) < 0.02, str(z))
@@ -205,7 +253,11 @@ def main():
         page.wait_for_timeout(250)
         page.click("#btnBuild"); page.wait_for_timeout(200)
         ok("🛠 버튼으로 공사 드로어 펼침", page.evaluate("document.getElementById('buildDrawer').classList.contains('open')"))
-        page.click('#toolWrap .tool[data-op="path"]'); page.wait_for_timeout(150)
+        page.click('#toolWrap .tool[data-op="path"]'); page.wait_for_timeout(300)
+        ok("공사 도구를 고르면 드로어가 자동으로 접힘",
+           not page.evaluate("document.getElementById('buildDrawer').classList.contains('open')"))
+        ok("공사 도구 선택 안내 pill 표시(맵을 가리지 않음)",
+           page.is_visible("#buildPill") and "지형을 탭하세요" in page.inner_text("#buildPill"))
         vis_tile = page.evaluate("""() => {
           const P = window.__porong;
           const r = document.getElementById('world').getBoundingClientRect();
@@ -221,13 +273,25 @@ def main():
         sel = page.evaluate("window.__porong.S.blockSel")
         ok(f"줌인 상태 타일 탭 → 블록 선택 ({vis_tile})",
            sel is not None and sel["bx"] == vis_tile[0] // 3 and sel["by"] == vis_tile[1] // 3, str(sel))
-        ok("탭 후 공사 실행 버튼 표시", page.is_visible("#btnApply"))
+        ok("탭 후 pill에 공사 실행 버튼 표시", page.is_visible("#buildPillApply"))
+        ok("선택한 블록이 pill에 표시", "블록" in page.inner_text("#buildPill"), page.inner_text("#buildPill"))
         page.screenshot(path=os.path.join(OUT, "zoom-tap-block.png"))
-        page.evaluate("window.__porong.S.blockSel = null; document.getElementById('btnApply').hidden = true")
+        sel_before_drag = page.evaluate("window.__porong.S.blockSel")
         page.mouse.move(450, 200); page.mouse.down(); page.mouse.move(400, 180, steps=5); page.mouse.up()
         page.wait_for_timeout(200)
-        ok("드래그는 타일 탭으로 처리되지 않음", page.evaluate("window.__porong.S.blockSel") is None)
-        page.click("#btnBuild"); page.wait_for_timeout(150)
+        ok("드래그는 타일 탭으로 처리되지 않음", page.evaluate("window.__porong.S.blockSel") == sel_before_drag)
+        # 취소하면 3×3 하이라이트까지 즉시 사라진다
+        page.click("#buildPillCancel"); page.wait_for_timeout(250)
+        ok("공사 취소 → 선택 블록·3×3 하이라이트 제거",
+           page.evaluate("window.__porong.S.blockSel") is None and page.evaluate("window.__porong.S.tool") is None
+           and not page.is_visible("#buildPill"))
+        # 공사 창을 다시 열었다 닫아도 선택이 남지 않는다
+        page.click("#btnBuild"); page.wait_for_timeout(200)
+        page.click('#toolWrap .tool[data-op="water"]'); page.wait_for_timeout(250)
+        page.click("#btnBuild"); page.wait_for_timeout(200)   # 도구를 든 채 드로어 다시 열기
+        page.click("#btnBuild"); page.wait_for_timeout(250)   # 닫기
+        ok("공사 창을 닫으면 도구·하이라이트가 함께 해제됨",
+           page.evaluate("window.__porong.S.blockSel") is None and page.evaluate("window.__porong.S.tool") is None)
 
         # 접이식 패널: 다시 누르면 닫힘, 다른 버튼 열면 이전 닫힘, 바깥 탭하면 닫힘
         page.click("#btnEmote"); page.wait_for_timeout(150)
@@ -359,7 +423,7 @@ def main():
         page.evaluate("window.__porong.resetCamera()")
         page.wait_for_timeout(200)
         page.click("#btnBuild"); page.wait_for_timeout(200)
-        page.click('#toolWrap .tool[data-op="path"]'); page.wait_for_timeout(150)
+        page.click('#toolWrap .tool[data-op="path"]'); page.wait_for_timeout(300)
         vis = page.evaluate("""() => {
           const P = window.__porong;
           for (let ty = 8; ty < 18; ty++) for (let tx = 8; tx < 18; tx++) {
@@ -378,8 +442,8 @@ def main():
         sel = page.evaluate("window.__porong.S.blockSel")
         ok(f"세로 폰(회전): 타일 탭 → 의도한 블록 선택 ({vis})",
            sel is not None and sel["bx"] == vis[0] // 3 and sel["by"] == vis[1] // 3, str(sel))
-        page.click("#btnBuild"); page.wait_for_timeout(150)
-        page.evaluate("window.__porong.setTool(null); window.__porong.S.blockSel = null")
+        page.click("#buildPillCancel"); page.wait_for_timeout(200)
+        page.evaluate("window.__porong.clearBuildTool()")
 
         # 4-5) 회전 화면에서 나무 탭 → 걸어가서 수확 (자원 증가 + 쿨다운 + 떠오르는 텍스트)
         page.evaluate("window.__porong.resetCamera()"); page.wait_for_timeout(250)

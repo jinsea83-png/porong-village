@@ -4,3 +4,6 @@ data/
 .env
 .DS_Store
 browser/
+tools/raw3d/
+tools/preview3d/
+tmp-art/

@@ -106,6 +106,9 @@ async def main():
     check("관계 태그 설정 제거(relationshipPresets 없음)", "relationshipPresets" not in meta, str(list(meta.keys())))
     check("역할(role)·정원 8명", "roles" not in meta and meta.get("maxPlayers") == 8)
     check("나무 쿨다운 30초 설정 노출", (meta.get("config") or {}).get("treeCooldownMs") == 30000, str((meta.get("config") or {}).get("treeCooldownMs")))
+    check("랜덤 직업(칭호) 풀", isinstance(meta.get("jobs"), list) and len(meta["jobs"]) >= 8, str(meta.get("jobs")))
+    check("온실 작물 4종 · 화분 6칸 · 출석 20일", len(meta.get("crops") or []) == 4 and meta.get("gardenPlots") == 6 and meta.get("attendDays") == 20,
+          json.dumps({k: meta.get(k) for k in ("gardenPlots", "attendDays")}, ensure_ascii=False))
 
     # 강제 가로모드·스플래시·PWA manifest 서빙
     html = requests.get(BASE + "/", timeout=60).text
@@ -126,6 +129,16 @@ async def main():
     for asset in ("/assets/splash-bg.png", "/assets/icon-192.png", "/assets/icon-512.png"):
         rr = requests.get(BASE + asset, timeout=60)
         check(f"에셋 서빙 {asset}", rr.status_code == 200 and len(rr.content) > 1000, f"{rr.status_code} {len(rr.content)}")
+    sprites = ["/assets/greenhouse.png", "/assets/house1.png", "/assets/house2.png", "/assets/tree-apple.png",
+               "/assets/tree-oak.png", "/assets/bush-flower.png", "/assets/rock.png", "/assets/log.png", "/assets/seeds.png",
+               "/assets/char_gardener.png", "/assets/char_florist.png", "/assets/char_traveler.png", "/assets/char_leaf.png",
+               "/assets/char_slime.png", "/assets/char_mushroom.png", "/assets/char_fox.png"]
+    small = []
+    for asset in sprites:
+        rr = requests.get(BASE + asset, timeout=60)
+        if rr.status_code != 200 or len(rr.content) < 8000:
+            small.append((asset, rr.status_code, len(rr.content)))
+    check("3D 미니어처 스프라이트 16종 서빙(고해상도 PNG)", not small, json.dumps(small))
 
     before = requests.get(f"{BASE}/api/room/{ROOM}", timeout=30).json()
     n_before = len(before.get("players", []))
@@ -145,6 +158,13 @@ async def main():
     check("닉네임·외형 저장 · 관계 필드 없음", me_a.get("nick") == "스모크지우" and me_a.get("style") == "slime" and "relationship" not in me_a and "relationship" not in me_b)
     check("플레이어 ID 고유", a.get("playerId") != b.get("playerId") and str(a.get("playerId", "")).startswith("p_"))
     check("스냅샷에 role/child/curfew 없음", all(k not in me_a for k in ("role", "child", "curfew")))
+    check("랜덤 직업(칭호) 보유", me_a.get("job") in (meta.get("jobs") or []), str(me_a.get("job")))
+    ms = me_a.get("missions") or {}
+    check("스냅샷에 미션·출석 정보", len((ms.get("daily") or {}).get("items") or []) == 4
+          and len((ms.get("weekly") or {}).get("items") or []) == 5
+          and (ms.get("attend") or {}).get("total") == 20,
+          json.dumps({k: (list(v) if isinstance(v, dict) else v) for k, v in ms.items()}, ensure_ascii=False)[:200])
+    check("스냅샷에 온실 화단(6칸)", len((me_a.get("garden") or {}).get("plots") or []) == 6)
     village_a = (a.get("snapshot") or {}).get("village", {})
     map_a = village_a.get("map", {})
     tiles = map_a.get("tiles", [])
@@ -182,6 +202,47 @@ async def main():
             await w1.send(json.dumps({"t": "move", "x": 10.5, "y": 12.5, "dir": "right", "moving": True}))
             mv = await wait_for(w2, "move", lambda m: m.get("id") == a["playerId"])
             check("이동 동기화(24×24 좌표)", abs(mv.get("x", 0) - 10.5) < 0.05, json.dumps(mv, ensure_ascii=False))
+
+            # ---- 데일리 미션 · 출석 · 온실 화단 (원격) ----
+            await w1.send(json.dumps({"t": "missions"}))
+            mv2 = await wait_for(w1, "missions")
+            daily = mv2["missions"]["daily"]["items"]
+            check("미션 메시지: 데일리 4 · 위클리 5 · 출석 20",
+                  len(daily) == 4 and len(mv2["missions"]["weekly"]["items"]) == 5 and mv2["missions"]["attend"]["total"] == 20,
+                  json.dumps([i["id"] for i in daily]))
+            social = next((i for i in daily if i["id"] == "social"), None)
+            check("채팅 → '감정·채팅 1회' 미션 달성", bool(social) and social.get("progress", 0) >= 1 and social.get("claimable") is True,
+                  json.dumps(social, ensure_ascii=False))
+            await w1.send(json.dumps({"t": "claim", "kind": "daily", "id": "social"}))
+            done = await wait_for(w1, "toast", lambda m: "완료" in m.get("text", ""), timeout=10)
+            check("데일리 미션 보상 수령", done.get("kind") == "good", done.get("text", ""))
+            await w1.send(json.dumps({"t": "claim", "kind": "daily", "id": "social"}))
+            dup = await wait_for(w1, "toast", lambda m: m.get("kind") == "bad", timeout=10)
+            check("같은 미션 중복 수령 거부", "이미" in dup.get("text", ""), dup.get("text", ""))
+
+            await w1.send(json.dumps({"t": "checkin"}))
+            ci = await wait_for(w1, "toast", lambda m: "출석" in m.get("text", ""), timeout=10)
+            check("오늘 출석 체크", "출석" in ci.get("text", "") and ci.get("kind") == "good", ci.get("text", ""))
+            await w1.send(json.dumps({"t": "checkin"}))
+            ci2 = await wait_for(w1, "toast", lambda m: m.get("kind") == "bad", timeout=10)
+            check("같은 날 두 번째 출석 거부", "이미" in ci2.get("text", ""), ci2.get("text", ""))
+
+            await w1.send(json.dumps({"t": "move", "x": 10.5, "y": 13.5, "dir": "down", "moving": False}))
+            await asyncio.sleep(0.2)
+            await w1.send(json.dumps({"t": "plant", "plot": 0, "crop": "basil"}))
+            gd = await wait_for(w1, "garden", lambda m: (m.get("garden", {}).get("plots") or [{}])[0].get("crop") == "basil", timeout=10)
+            check("온실 화분에 씨앗 심기(원격)", gd["garden"]["plots"][0]["crop"] == "basil", json.dumps(gd["garden"]["plots"][0], ensure_ascii=False))
+            await w1.send(json.dumps({"t": "tend", "plot": 0}))
+            gt = await wait_for(w1, "garden", lambda m: (m.get("garden", {}).get("plots") or [{}])[0].get("waters") == 1, timeout=10)
+            check("화분에 물 주기(원격)", gt["garden"]["plots"][0]["waters"] == 1)
+
+            # 물 비율 제한(20~60%) 제거 확인
+            await w1.send(json.dumps({"t": "terra", "op": "water", "bx": 0, "by": 0}))
+            try:
+                tt = await wait_for(w1, "toast", timeout=6)
+                check("물 비율 제한 없음(공사 가드 메시지 없음)", "물 비율" not in tt.get("text", ""), tt.get("text", ""))
+            except TimeoutError:
+                results.append("       (연못 공사 응답 없음 — 이미 물 타일일 수 있음)")
 
             # ---- 걸어가서만 수확: 시작 위치(10.5, 13.5)에서 먼 노드는 원격 거부 ----
             await w1.send(json.dumps({"t": "move", "x": 10.5, "y": 13.5, "dir": "down", "moving": False}))

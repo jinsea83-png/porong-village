@@ -7,7 +7,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { WebSocket } from 'ws';
-import { terraform, gather, harvestTree, harvest, BLOCKED_BY_WATER } from '../src/world.js';
+import {
+  terraform, gather, harvestTree, harvest, BLOCKED_BY_WATER,
+  checkIn, missionsView, claimMission, attendReward, plantCrop, tendCrop, harvestCrop,
+  gardenView, kstDate, kstWeekKey, JOB_POOL, CROPS, GARDEN_PLOTS, ATTEND_DAYS
+} from '../src/world.js';
 import { generateVillage, blockProtected, BLOCK, MAP_N, blockCount, MAP_TILES, PLAZA, GH } from '../src/terrain.js';
 
 const PORT = 4311;
@@ -31,7 +35,8 @@ function startServer() {
       DISPATCH_ARRIVE_SEC: '2',
       DISPATCH_DURATION_SEC: '5',
       NODE_RESPAWN_SEC: '3',
-      HARVEST_COOLDOWN_SEC: '10'
+      HARVEST_COOLDOWN_SEC: '10',
+      CROP_GROW_SCALE: '0.02'
     },
     stdio: ['ignore', 'pipe', 'pipe']
   });
@@ -151,6 +156,9 @@ const run = async () => {
     check('나무 쿨다운 설정 노출(30초)', meta.config?.treeCooldownMs === 30000, String(meta.config?.treeCooldownMs));
     check('정원 8명 · 기본 방 PORONG-HOME', meta.maxPlayers === 8 && meta.defaultRoom === 'PORONG-HOME');
     check('역할(role) 고정 목록 없음', !('roles' in meta));
+    check('랜덤 직업(칭호) 풀 제공', Array.isArray(meta.jobs) && meta.jobs.length >= 8, JSON.stringify(meta.jobs));
+    check('온실 작물 4종 정보 제공', Array.isArray(meta.crops) && meta.crops.length === 4 && meta.gardenPlots === 6,
+      JSON.stringify(meta.crops?.map(c => c.name)));
 
     // ---- 자유 입장: 방 코드·닉네임·캐릭터 외형 (관계 태그 없음) ----
     const jA = await join({ nick: '지우', style: 'florist', avatar: { skin: 0, outfit: 0, hat: 0 } });
@@ -263,19 +271,24 @@ const run = async () => {
     const youUndo = await a.waitFor('you', 3000, m => m.me.canUndo === false, mUndo);
     check('되돌리기 50% 환급', youUndo.me.coins === wA.welcome.me.coins - 75, String(youUndo.me.coins));
 
-    // 보호 구역(온실·광장 블록) 공사 거부
-    const prot = blockProtected(3, 3) || blockProtected(4, 4);
-    check('온실·광장 블록은 보호 구역', prot === true);
-    let protErr = null;
+    // 온실 발자국은 공사해도 덮어쓰지 않는다 (그 외 지형은 자유)
     {
+      const mBefore = a.mark(); a.send({ t: 'sync' });
+      const wB = await a.waitFor('welcome', 3000, null, mBefore);
+      const ghNow = GH.every(([x, y]) => wB.welcome.village.map.tiles[y * MAP_N + x] !== 'w');
+      check('온실 자리는 물로 덮이지 않음', ghNow, JSON.stringify(GH.map(([x, y]) => wB.welcome.village.map.tiles[y * MAP_N + x])));
       const mP = a.mark();
-      a.send({ t: 'terra', op: 'path', bx: 3, by: 3 });
-      const err = await a.waitFor('toast', 3000, null, mP).catch(() => null);
-      protErr = err?.text || null;
+      a.send({ t: 'terra', op: 'water', bx: 3, by: 3 });
+      const okT = await a.waitFor('toast', 3000, null, mP).catch(() => null);
+      check('온실 블록 공사 요청은 정상 처리(온실 타일만 제외)', !!okT && !String(okT.text || '').includes('보호'), String(okT?.text));
+      const mAfter = a.mark(); a.send({ t: 'sync' });
+      const wA2 = await a.waitFor('welcome', 3000, null, mAfter);
+      check('공사 후에도 온실 2×2 타일은 그대로',
+        GH.every(([x, y]) => wA2.welcome.village.map.tiles[y * MAP_N + x] === 'g'),
+        JSON.stringify(GH.map(([x, y]) => wA2.welcome.village.map.tiles[y * MAP_N + x])));
     }
-    check('보호 구역 공사 거부 안내', !!protErr && protErr.includes('보호'), String(protErr));
 
-    // 물 비율 60% / 20% 가드 — 단위 테스트(자원 무제한 가짜 플레이어)
+    // 물 비율 제한 없음 — 물·땅을 마음대로 공사할 수 있다 (단위 테스트: 자원 무제한 가짜 플레이어)
     const fake = {
       id: 'p_test', nick: '테스트', style: 'gardener',
       map: generateVillage('pond', 1234567),
@@ -286,23 +299,27 @@ const run = async () => {
       preset: 'pond', seed: 1234567, avatar: { skin: 0, outfit: 0, hat: 0 }
     };
     const fakeRoom = { code: 'TEST', players: { p_test: fake }, chats: [], respawns: [] };
-    let guardMsg = null;
-    for (let by = 0; by < blockCount && !guardMsg; by++) {
-      for (let bx = 0; bx < blockCount && !guardMsg; bx++) {
+    let waterBlocks = 0;
+    for (let by = 0; by < blockCount; by++) {
+      for (let bx = 0; bx < blockCount; bx++) {
         const r = terraform(fake, fakeRoom, 'water', bx, by);
-        if (!r.ok && r.error.includes('물 비율')) guardMsg = r.error;
+        if (r.ok) waterBlocks++;
       }
     }
-    check('물 60% 상한 가드 (576타일 기준)', !!guardMsg, guardMsg || '가드 미발동');
+    const flooded = fake.map.tiles.filter(t => t === 'w').length;
+    check('물 비율 제한 없이 연못 공사 가능(60% 초과 허용)', waterBlocks > 0 && flooded / MAP_TILES > 0.6,
+      `물 ${flooded}타일 (${Math.round(flooded / MAP_TILES * 100)}%)`);
 
-    let lowGuard = null;
-    for (let by = 0; by < blockCount && !lowGuard; by++) {
-      for (let bx = 0; bx < blockCount && !lowGuard; bx++) {
+    let landBlocks = 0;
+    for (let by = 0; by < blockCount; by++) {
+      for (let bx = 0; bx < blockCount; bx++) {
         const r = terraform(fake, fakeRoom, 'land', bx, by);
-        if (!r.ok && r.error.includes('물 비율')) lowGuard = r.error;
+        if (r.ok) landBlocks++;
       }
     }
-    check('물 20% 하한 가드 (576타일 기준)', !!lowGuard, lowGuard || '하한 미발동');
+    const dry = fake.map.tiles.filter(t => t === 'w').length;
+    check('물 비율 제한 없이 매립 가능(20% 미만 허용)', landBlocks > 0 && dry / MAP_TILES < 0.2,
+      `물 ${dry}타일 (${Math.round(dry / MAP_TILES * 100)}%)`);
 
     // ---- 채집 / 수확 (걸어가서만 수확 · 물 건너 원격 수확 금지) ----
     const mSync = a.mark();
@@ -477,6 +494,150 @@ const run = async () => {
     b.send({ t: 'profile', patch: { nick: 'ㅅㅂ' } });
     const badToast = await b.waitFor('toast', 3000, null, mBad);
     check('욕설 닉네임 변경 거부 안내', badToast.kind === 'bad' && badToast.text.includes('차단'), JSON.stringify(badToast));
+
+    // ---- 온실 화단 (씨앗 심기 · 물 주기 · 수확) ----
+    a.send({ t: 'move', x: 10.5, y: 13.5, dir: 'down', moving: false });
+    await sleep(150);
+    const mPlant = a.mark();
+    a.send({ t: 'plant', plot: 0, crop: 'basil' });
+    const gardenAfterPlant = await a.waitFor('garden', 5000, m => m.garden.plots[0].crop === 'basil', mPlant).catch(() => null);
+    check('온실 화분에 바질 심기', !!gardenAfterPlant && gardenAfterPlant.garden.plots[0].seed === 2,
+      JSON.stringify(gardenAfterPlant?.garden.plots[0] || null));
+
+    const mTend = a.mark();
+    a.send({ t: 'tend', plot: 0 });
+    const tendG = await a.waitFor('garden', 4000, m => m.garden.plots[0].waters === 1, mTend).catch(() => null);
+    check('화분에 물 주기(성장 시간 단축)', !!tendG, 'tend');
+
+    const mDupPlant = a.mark();
+    a.send({ t: 'plant', plot: 0, crop: 'lavender' });
+    const dupPlant = await a.waitFor('toast', 3000, m => m.kind === 'bad', mDupPlant);
+    check('이미 작물이 있는 화분은 다시 심기 거부', /이미/.test(dupPlant.text || ''), dupPlant.text);
+
+    await sleep(2600); // CROP_GROW_SCALE=0.02 → 바질 1.2초(물 주기로 더 단축)
+    const mBeforeCrop = a.mark(); a.send({ t: 'sync' });
+    const wBeforeCrop = await a.waitFor('welcome', 4000, null, mBeforeCrop);
+    const mCrop = a.mark();
+    a.send({ t: 'crop', plot: 0 });
+    const cropToast = await a.waitFor('toast', 4000, m => /수확/.test(m.text || ''), mCrop).catch(() => null);
+    check('다 자란 바질 수확(코인·자재 보상)', !!cropToast && /바질/.test(cropToast.text || ''), cropToast?.text);
+    const mCropPlot = a.mark(); a.send({ t: 'garden' });
+    const gardenAfterCrop = await a.waitFor('garden', 3000, m => m.garden.plots[0].crop === null, mCropPlot).catch(() => null);
+    check('수확한 화분은 다시 비어 있음', !!gardenAfterCrop);
+
+    const mEmptyCrop = a.mark();
+    a.send({ t: 'crop', plot: 0 });
+    const emptyCrop = await a.waitFor('toast', 3000, m => m.kind === 'bad', mEmptyCrop);
+    check('빈 화분 수확 거부 안내', /작물이 없어요/.test(emptyCrop.text || ''), emptyCrop.text);
+
+    // ---- 데일리/위클리 미션 진행·보상 ----
+    const mSyncM = a.mark(); a.send({ t: 'sync' });
+    const wM = await a.waitFor('welcome', 4000, null, mSyncM);
+    const dailyItems = wM.welcome.me.missions.daily.items;
+    const weeklyItems = wM.welcome.me.missions.weekly.items;
+    check('데일리 미션 4종 제공', dailyItems.length === 4, JSON.stringify(dailyItems.map(i => i.label)));
+    check('위클리 미션 5종 제공', weeklyItems.length === 5, JSON.stringify(weeklyItems.map(i => i.label)));
+    const harvestMission = dailyItems.find(i => i.id === 'harvest');
+    const gatherMission = dailyItems.find(i => i.id === 'gather');
+    const terraMission = dailyItems.find(i => i.id === 'terra');
+    check('온실 수확 → 데일리 미션 진행도 반영', harvestMission && harvestMission.progress >= 1, JSON.stringify(harvestMission));
+    check('나무·자재 채집 → 데일리 미션 진행도 반영', gatherMission && gatherMission.progress >= 2, JSON.stringify(gatherMission));
+    check('지형 공사 → 데일리 미션 진행도 반영', terraMission && terraMission.progress >= 1, JSON.stringify(terraMission));
+    const weeklyFarm = weeklyItems.find(i => i.id === 'harvest15');
+    check('위클리 수확·채집 진행도 누적', weeklyFarm && weeklyFarm.progress >= 3, JSON.stringify(weeklyFarm));
+
+    const coinsBeforeClaim = wM.welcome.me.coins;
+    const woodBeforeClaim = wM.welcome.me.mats.wood;
+    const mClaim = a.mark();
+    a.send({ t: 'claim', kind: 'daily', id: 'harvest' });
+    const claimYou = await a.waitFor('you', 4000, m => m.me.coins !== coinsBeforeClaim, mClaim).catch(() => null);
+    check('데일리 미션 보상 받기(코인 +40 · 목재 +5)',
+      !!claimYou && claimYou.me.coins === coinsBeforeClaim + 40 && claimYou.me.mats.wood === woodBeforeClaim + 5,
+      JSON.stringify(claimYou ? { coins: claimYou.me.coins, wood: claimYou.me.mats.wood } : null));
+
+    const mClaimDup = a.mark();
+    a.send({ t: 'claim', kind: 'daily', id: 'harvest' });
+    const dupClaim = await a.waitFor('toast', 3000, m => m.kind === 'bad', mClaimDup);
+    check('같은 미션 보상 중복 수령 거부', /이미/.test(dupClaim.text || ''), dupClaim.text);
+
+    const mClaimEarly = a.mark();
+    a.send({ t: 'claim', kind: 'weekly', id: 'dispatch3' });
+    const earlyClaim = await a.waitFor('toast', 3000, m => m.kind === 'bad', mClaimEarly);
+    check('목표를 못 채운 미션은 보상 거부', /아직/.test(earlyClaim.text || ''), earlyClaim.text);
+
+    // ---- 20일 출석 (하루 1회) ----
+    const mCheck = a.mark();
+    a.send({ t: 'checkin' });
+    const checkToast = await a.waitFor('toast', 5000, m => /출석/.test(m.text || ''), mCheck).catch(() => null);
+    check('오늘 출석 체크 1일차', !!checkToast && /1일차/.test(checkToast.text), checkToast?.text);
+    const checkMissions = await a.waitFor('missions', 3000, m => m.missions.attend.count === 1, mCheck).catch(() => null);
+    check('출석판에 1일차 도장', !!checkMissions, JSON.stringify(checkMissions?.missions.attend.count));
+
+    const mCheckDup = a.mark();
+    a.send({ t: 'checkin' });
+    const dupCheck = await a.waitFor('toast', 3000, m => m.kind === 'bad', mCheckDup);
+    check('같은 날 두 번째 출석 거부', /이미/.test(dupCheck.text || ''), dupCheck.text);
+
+    // 출석·미션 규칙 단위 검증 (날짜/주 롤오버, 스페셜 보상)
+    {
+      const mkP = () => ({
+        id: 'p_m', nick: '미션', style: 'gardener', coins: 0, gems: 0, mats: { wood: 0, seed: 0, stone: 0 },
+        missions: null, attend: null, map: generateVillage('pond', 7),
+        scout: { run: null, daily: { date: kstDate(), mat: 0, coin: 0 }, news: [] },
+        exchange: { date: kstDate(), spent: 0 }, terra: { undo: null }, treeCd: {}, harvestAt: 0,
+        preset: 'pond', seed: 7, lang: 'ko', autoTranslate: true, avatar: { skin: 0, outfit: 0, hat: 0 }
+      });
+      const p1 = mkP();
+      const v1 = missionsView(p1);
+      check('출석판 20칸 · 5/10/15/20일차 스페셜',
+        v1.attend.days.length === 20 && [5, 10, 15, 20].every(d => v1.attend.specialDays.includes(d)),
+        JSON.stringify(v1.attend.specialDays));
+      const r4 = attendReward(4), r20 = attendReward(20);
+      check('20일차 스페셜 보상이 일반보다 큼', r20.coins > r4.coins && r20.gems > 0,
+        JSON.stringify({ r4, r20 }));
+
+      const p2 = mkP();
+      p2.missions = {
+        daily: { date: '2026-01-01', prog: { harvest: 1 }, claimed: { harvest: true } },
+        weekly: { week: '2020-W01', prog: { terra5: 5 }, claimed: {} }
+      };
+      const v2 = missionsView(p2);
+      check('데일리 미션은 날짜가 바뀌면 초기화',
+        v2.daily.date === kstDate() && v2.daily.items.every(i => i.progress === 0 && !i.claimed), JSON.stringify(v2.daily.date));
+      check('위클리 미션은 주가 바뀌면 초기화',
+        v2.weekly.week === kstWeekKey() && v2.weekly.items.every(i => i.progress === 0), JSON.stringify(v2.weekly.week));
+
+      const p3 = mkP();
+      p3.attend = { month: kstDate().slice(0, 7), count: 19, last: null };
+      const c1 = checkIn(p3);
+      check('19일차 다음 출석은 20일차 스페셜 보상', c1.ok && c1.day === 20 && c1.special === true && p3.gems >= 15, JSON.stringify(c1.reward));
+      const c2 = checkIn(p3);
+      check('20일 완주 후에는 출석 불가 안내', !c2.ok && /모두 채웠/.test(c2.error), c2.error);
+
+      const p4 = mkP();
+      p4.attend = { month: '2000-01', count: 20, last: '2000-01-31' };
+      const c3 = checkIn(p4);
+      check('달이 바뀌면 출석판이 새로 시작', c3.ok && c3.day === 1 && p4.attend.count === 1, JSON.stringify(p4.attend));
+
+      // 화분 성장: 물을 두 번까지, 다 자라기 전 수확 거부
+      const p5 = mkP();
+      p5.map = fake.map; p5.harvestAt = 0; p5.treeCd = {}; p5.terra = { undo: null };
+      p5.scout = { run: null, daily: { date: kstDate(), mat: 0, coin: 0 }, news: [] };
+      p5.exchange = { date: kstDate(), spent: 0 };
+      p5.coins = 500; p5.mats = { wood: 50, seed: 50, stone: 50 };
+      const room5 = { code: 'GARDEN', players: { p5 }, chats: [], respawns: [] };
+      const plantRes = plantCrop(p5, room5, 1, 'goldapple', { x: 10.5, y: 13.5 });
+      check('황금사과묘목 심기(씨앗·코인 차감)', plantRes.ok === true && p5.mats.seed === 44 && p5.coins === 240, JSON.stringify(plantRes.error || p5.mats));
+      const earlyCrop = harvestCrop(p5, room5, 1, { x: 10.5, y: 13.5 });
+      check('다 자라기 전 수확 거부', !earlyCrop.ok && earlyCrop.code === 'growing', JSON.stringify(earlyCrop.error));
+      const t1 = tendCrop(p5, room5, 1, { x: 10.5, y: 13.5 });
+      const t2 = tendCrop(p5, room5, 1, { x: 10.5, y: 13.5 });
+      const t3 = tendCrop(p5, room5, 1, { x: 10.5, y: 13.5 });
+      check('물 주기는 두 번까지', t1.ok && t2.ok && !t3.ok, JSON.stringify(t3.error));
+      const tooFarPlant = plantCrop(p5, room5, 2, 'basil', { x: 2.5, y: 2.5 });
+      check('온실에서 멀리서는 심기 불가', !tooFarPlant.ok, JSON.stringify(tooFarPlant.error || ''));
+      check('화분 수는 6칸', gardenView(p5).plots.length === GARDEN_PLOTS && GARDEN_PLOTS === 6);
+    }
 
     // ---- 저장 확인 ----
     await sleep(900);

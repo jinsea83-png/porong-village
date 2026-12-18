@@ -10,7 +10,9 @@ import {
   loadState, saveNow, getState, getRoom, joinRoom, leaveRoom, findPlayer, snapshotFor, villageView,
   meView, say, gather, harvestTree, harvest, terraform, undo, shop, dispatch, greet, tick,
   profile, publicPlayers, CONFIG, PRESETS, PRESET_ORDER, OPS, MAT_INFO,
-  STYLE_INFO, STYLE_ORDER, NICK_SUGGESTIONS
+  STYLE_INFO, STYLE_ORDER, NICK_SUGGESTIONS, JOB_POOL,
+  claimMission, checkIn, missionsView, gardenView, plantCrop, tendCrop, harvestCrop,
+  bumpMission, CROPS, ATTEND_DAYS, GARDEN_PLOTS
 } from './src/world.js';
 import { START_POS, MAP_N, MAP_TILES, blockCount } from './src/terrain.js';
 
@@ -54,6 +56,10 @@ app.get('/api/meta', (req, res) => {
     presets: PRESET_ORDER.map(k => ({ key: k, ...PRESETS[k] })),
     ops: Object.fromEntries(Object.entries(OPS).map(([k, v]) => [k, { ...v, matName: MAT_INFO[v.mat].name }])),
     styles: STYLE_ORDER.map(k => ({ key: k, ...STYLE_INFO[k] })),
+    jobs: JOB_POOL,
+    crops: Object.values(CROPS),
+    gardenPlots: GARDEN_PLOTS,
+    attendDays: ATTEND_DAYS,
     nickSuggestions: NICK_SUGGESTIONS,
     config: {
       dispatchCost: CONFIG.dispatchCost,
@@ -81,8 +87,8 @@ app.get('/api/room/:code', (req, res) => {
 });
 
 app.post('/api/join', (req, res) => {
-  const { room, nick, style, avatar, token } = req.body || {};
-  const out = joinRoom({ room: room || CONFIG.defaultRoom, nick, style, avatar, token });
+  const { room, nick, style, avatar, job, token } = req.body || {};
+  const out = joinRoom({ room: room || CONFIG.defaultRoom, nick, style, avatar, job, token });
   if (!out.ok) {
     const status = out.code === 'token-expired' ? 404 : out.code === 'room-full' ? 409 : 400;
     return res.status(status).json(out);
@@ -276,6 +282,7 @@ wss.on('connection', (ws, req) => {
         case 'goto': {
           const target = r.players[String(msg.place || '')];
           const place = target ? target.id : p.id;
+          if (target && place !== p.id) bumpMission(p, 'visit');
           if (prs) { prs.place = place; prs.x = START_POS.x; prs.y = START_POS.y; prs.moving = false; }
           send(ws, { t: 'place', place, village: villageView(r, place), presence: roomPresences(r.code) });
           return broadcastRoom(r.code, { t: 'presence', presence: roomPresences(r.code), players: publicPlayers(r) });
@@ -284,6 +291,7 @@ wss.on('connection', (ws, req) => {
         case 'chat': {
           const out = say(p, r, msg.text, msg.lang || p.lang);
           if (!out.ok) return send(ws, { t: 'chat-error', code: out.code, error: out.error });
+          bumpMission(p, 'social');
           broadcastRoom(r.code, { t: 'chat', msg: out.msg });
           if (out.masked) return send(ws, { t: 'toast', text: '비속어는 **로 가려서 보내요. (마스킹)', kind: 'bad' });
           return;
@@ -291,6 +299,7 @@ wss.on('connection', (ws, req) => {
 
         case 'emote': {
           if (!prs) return;
+          bumpMission(p, 'social');
           prs.emote = { emoji: String(msg.emoji || '😊').slice(0, 4), at: Date.now() };
           broadcastPlace(r.code, prs.place, { t: 'emote', id: p.id, emoji: prs.emote.emoji }, ws);
           return;
@@ -342,6 +351,44 @@ wss.on('connection', (ws, req) => {
           const out = greet(p, r, String(msg.fromId || ''));
           if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad' });
           return dispatchEvents(out.events, r.code);
+        }
+
+        case 'claim': {
+          const out = claimMission(p, String(msg.kind || 'daily'), String(msg.id || ''));
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'checkin': {
+          const out = checkIn(p);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'plant': {
+          const out = plantCrop(p, r, msg.plot, msg.crop, prs ? { x: prs.x, y: prs.y } : null);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'tend': {
+          const out = tendCrop(p, r, msg.plot, prs ? { x: prs.x, y: prs.y } : null);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'crop': {
+          const out = harvestCrop(p, r, msg.plot, prs ? { x: prs.x, y: prs.y } : null);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'garden': {
+          return send(ws, { t: 'garden', garden: gardenView(p) });
+        }
+
+        case 'missions': {
+          return send(ws, { t: 'missions', missions: missionsView(p) });
         }
 
         case 'profile': {

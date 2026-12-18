@@ -75,7 +75,10 @@ def main():
         ok("공사 드로어 기본 닫힘", not pg.evaluate("document.getElementById('buildDrawer').classList.contains('open')"))
         pg.click("#btnBuild"); pg.wait_for_timeout(300)
         ok("🛠 버튼으로 공사 드로어 펼침", pg.evaluate("document.getElementById('buildDrawer').classList.contains('open')"))
-        pg.click('#toolWrap .tool[data-op="path"]'); pg.wait_for_timeout(200)
+        pg.click('#toolWrap .tool[data-op="path"]'); pg.wait_for_timeout(350)
+        ok("공사 도구 선택 시 드로어 자동 접힘(맵 가리지 않음)",
+           not pg.evaluate("document.getElementById('buildDrawer').classList.contains('open')"))
+        ok("공사 도구 안내 pill 표시", pg.is_visible("#buildPill") and "길" in pg.inner_text("#buildPill"))
         vis = pg.evaluate("""() => {
           const P = window.__porong; const r = document.getElementById('world').getBoundingClientRect();
           const N = P.MAP_N;
@@ -105,17 +108,45 @@ def main():
         pg.mouse.click(c["x"], c["y"])
         pg.wait_for_timeout(300)
         ok("블록 선택(탭)", pg.evaluate("!!window.__porong.S.blockSel"), str(pg.evaluate("window.__porong.S.blockSel")))
-        ok("공사 실행 버튼 표시", pg.is_visible("#btnApply"))
+        ok("공사 실행 버튼이 pill에 표시", pg.is_visible("#buildPillApply"))
         coins_before = pg.evaluate("window.__porong.S.me.coins")
-        pg.click("#btnApply"); pg.wait_for_timeout(900)
+        pg.click("#buildPillApply"); pg.wait_for_timeout(900)
         coins_after = pg.evaluate("window.__porong.S.me.coins")
         ok("길 공사로 코인 차감(60)", coins_after == coins_before - 60, f"{coins_before} → {coins_after}")
         ok("공사 후 되돌리기 활성", pg.evaluate("!document.getElementById('btnUndo').disabled"))
         pg.screenshot(path=os.path.join(OUT, "flow-terra.png"))
+        pg.click("#btnBuild"); pg.wait_for_timeout(250)   # 되돌리기는 공사 드로어 안에 있다
         pg.click("#btnUndo"); pg.wait_for_timeout(800)
         ok("되돌리기 후 재화 50% 환급", pg.evaluate("window.__porong.S.me.coins") == coins_after + 30,
            str(pg.evaluate("window.__porong.S.me.coins")))
-        pg.click("#btnBuild"); pg.wait_for_timeout(200)
+        ok("공사 후 도구·선택 해제", pg.evaluate("window.__porong.S.tool") is None and pg.evaluate("window.__porong.S.blockSel") is None)
+
+        # 2-1) 📋 미션: 공사 1회 → 데일리 미션 보상 → 출석 체크
+        pg.click("#btnMission"); pg.wait_for_timeout(400)
+        ok("미션 모달 3탭", pg.locator("#missionTabs .tab").count() == 3)
+        daily_rows = pg.locator("#missionBody .mission-row").count()
+        ok("데일리 미션 4종 표시", daily_rows == 4, str(daily_rows))
+        terra_claim = pg.evaluate("""() => {
+          const items = window.__porong.S.me.missions.daily.items;
+          const t = items.find(i => i.id === 'terra');
+          return t ? { progress: t.progress, claimable: t.claimable } : null;
+        }""")
+        ok("지형 공사 → 데일리 미션 달성", bool(terra_claim) and terra_claim["progress"] >= 1, json.dumps(terra_claim))
+        coins_m0 = pg.evaluate("window.__porong.S.me.coins")
+        if terra_claim and terra_claim["claimable"]:
+            pg.click('#missionBody .mission-row.ready .btn'); pg.wait_for_timeout(900)
+        coins_m1 = pg.evaluate("window.__porong.S.me.coins")
+        ok("데일리 미션 보상 수령(+60)", coins_m1 == coins_m0 + 60, f"{coins_m0} → {coins_m1}")
+        ok("보상 받은 미션은 완료 표시", pg.locator("#missionBody .mission-row.done").count() >= 1)
+        pg.click('#missionTabs .tab[data-mtab="attend"]'); pg.wait_for_timeout(300)
+        ok("출석판 20칸", pg.locator("#missionBody .attend-cell").count() == 20)
+        pg.click("#attendBtn"); pg.wait_for_timeout(900)
+        ok("오늘 출석 체크 → 1일차 도장", pg.evaluate("window.__porong.S.me.missions.attend.count") == 1
+           and pg.locator("#missionBody .attend-cell.on").count() == 1,
+           str(pg.evaluate("window.__porong.S.me.missions.attend.count")))
+        ok("출석 후 버튼 비활성(중복 방지)", pg.evaluate("document.getElementById('attendBtn').disabled") is True)
+        pg.screenshot(path=os.path.join(OUT, "flow-mission-attend.png"))
+        pg.click("#mMission .x"); pg.wait_for_timeout(250)
 
         # 3) 채팅: 💬 버튼 → 퀵 문구 + 일본어 번역
         pg.click("#btnChat"); pg.wait_for_timeout(300)

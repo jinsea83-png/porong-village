@@ -81,8 +81,10 @@
           <button type="button" class="style-card" data-style="fox"><img src="/assets/char_fox.png" alt="아기 여우"><b>아기 여우</b></button>
         </div>
         <div class="avatar-row">
-          <div class="avatar-preview"><canvas id="joinPreview" width="56" height="62"></canvas></div>
+          <div class="avatar-preview"><canvas id="joinPreview" width="72" height="82"></canvas></div>
           <div class="avatar-opts">
+            <button type="button" class="btn dice-roll" id="lobbyDice">🎲 랜덤 뽑기 <small>외형·색·직업</small></button>
+            <div class="job-chip" id="lobbyJobChip">직업 · <b id="lobbyJob">정원사</b></div>
             <div class="opt-line" id="skinOpts"><span class="opt-label">피부</span></div>
             <div class="opt-line" id="outfitOpts"><span class="opt-label">옷</span></div>
           </div>
@@ -117,6 +119,9 @@
 
   <!-- 상단 오른쪽: 참여자 · 채팅 · 설정 -->
   <div id="topActions">
+    <button class="round-btn mission-btn" id="btnMission" aria-label="미션" title="미션 · 출석">
+      📋<i id="missionDot" class="reddot hidden"></i>
+    </button>
     <button class="round-btn" id="btnPeople" aria-label="참여자" title="참여자" aria-pressed="false">
       👥<i id="peopleCount" class="cnt">1</i>
     </button>
@@ -158,6 +163,14 @@
     <button class="emote" data-emote="🎉">🎉</button>
   </div>
 
+  <!-- 공사 도구 선택 중 안내 pill -->
+  <div id="buildPill" class="build-pill hidden">
+    <span id="buildPillText">🛠 공사 선택 중</span>
+    <span class="bp-hint" id="buildPillHint">지형을 탭하세요</span>
+    <button type="button" id="buildPillApply" class="hidden">실행</button>
+    <button type="button" id="buildPillCancel">취소</button>
+  </div>
+
   <!-- 공사 드로어 -->
   <div id="buildDrawer" class="drawer bottom-left">
     <div class="drawer-head">
@@ -168,8 +181,6 @@
     <div class="drawer-foot">
       <div id="mapInfo" class="map-info-inline">
         <span id="mapEmoji">🌊</span><b id="mapPreset">강변 온실</b>
-        <span class="mi-sep">·</span><span>물 비율 <b id="mapWaterTxt">0%</b></span>
-        <span class="waterbar mini"><span class="band"></span><span class="fill" id="waterFill"></span></span>
         <span class="mi-sep">·</span><span>선택 블록 <b id="mapBlock">없음</b></span>
         <span id="mapSeed" hidden>—</span>
         <span id="mapWaterNum" hidden>0/576</span>
@@ -276,6 +287,44 @@
   </div>
 </div>
 
+<!-- ================= 모달: 미션 · 출석 ================= -->
+<div class="modal" id="mMission">
+  <div class="modal-card wide mission-card">
+    <div class="mhead"><b>📋 미션 · 출석</b><span class="sub" id="missionSub">데일리는 매일 00시 · 위클리는 월요일에 새로 열려요</span></div>
+    <button class="x" data-close>✕</button>
+    <div class="mbody">
+      <div class="tabs" id="missionTabs">
+        <button class="tab on" data-mtab="daily">데일리</button>
+        <button class="tab" data-mtab="weekly">위클리</button>
+        <button class="tab" data-mtab="attend">출석 (20일)</button>
+      </div>
+      <div id="missionBody"></div>
+    </div>
+    <div class="mfoot">
+      <span class="muted left" id="missionFoot">목표를 채우면 보상을 바로 받을 수 있어요.</span>
+      <button class="btn ghost" data-close>닫기</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 모달: 온실 안 ================= -->
+<div class="modal" id="mGreenhouse">
+  <div class="modal-card wide gh-card">
+    <div class="mhead"><b>🌿 온실 안</b><span class="sub">화단 6칸 · 씨앗을 심고 물을 주세요</span></div>
+    <button class="x" data-close>✕</button>
+    <div class="mbody">
+      <div id="ghPlots" class="gh-plots"></div>
+      <div id="ghSeedBar" class="gh-seedbar hidden"></div>
+      <div class="divider"></div>
+      <div class="muted" id="ghHint">빈 화분의 <b>🌱 심기</b>를 눌러 씨앗을 고르세요. 다 자라면 <b>🌾 수확</b>으로 코인·자재를 받아요.</div>
+    </div>
+    <div class="mfoot">
+      <span class="muted left" id="ghFoot">💧 물 주기: 남은 성장 시간 25% 단축 (화분당 2회)</span>
+      <button class="btn ghost" data-close>닫기</button>
+    </div>
+  </div>
+</div>
+
 <!-- ================= 모달: 설정 ================= -->
 <div class="modal" id="mSettings">
   <div class="modal-card wide">
@@ -286,6 +335,10 @@
       <div class="field">
         <label for="setNick">닉네임</label>
         <input id="setNick" type="text" maxlength="12">
+      </div>
+      <div class="field">
+        <label>직업 · 칭호</label>
+        <div class="job-chip big" id="setJobChip">직업 · <b id="setJob">정원사</b></div>
       </div>
       <div class="field">
         <label for="setStyle">캐릭터 외형</label>

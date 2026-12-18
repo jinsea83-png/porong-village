@@ -268,7 +268,11 @@ body[data-theme="cbb"] .btn { box-shadow: 0 4px 0 var(--line); }
   box-shadow: var(--shadow), inset 0 0 0 3px rgba(255, 255, 255, .6);
   overflow: hidden;
   margin: auto;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
 }
+.join-body { overflow-y: auto; -webkit-overflow-scrolling: touch; }
 .join-head {
   display: flex;
   align-items: center;
@@ -1008,4 +1012,231 @@ body[data-theme="cbb"] .tab.on { background: linear-gradient(#ffe3d6, #ffc8b2); 
 
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: .001s !important; transition-duration: .001s !important; }
+}
+
+/* ================= 3D 아트 · 미션 · 온실 화면 (Phase 2) ================= */
+/* 스타일 카드 썸네일도 부드러운 3D 이미지로 */
+.style-card img { image-rendering: auto; object-fit: contain; }
+.avatar-preview canvas { image-rendering: auto; }
+
+/* 상단 미션 버튼 · 알림 점 */
+.round-btn.mission-btn { position: relative; }
+.round-btn.mission-btn.ready { background: linear-gradient(#fff4d8, #ffe2a8); border-color: var(--gold2); }
+.reddot {
+  position: absolute; top: -3px; right: -3px;
+  width: 11px; height: 11px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ff8a7a, #e0432c);
+  border: 2px solid #fff8ea;
+  box-shadow: 0 0 0 1px rgba(120, 40, 20, .25);
+  animation: dotPulse 1.6s ease-in-out infinite;
+}
+@keyframes dotPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.18); } }
+
+/* 미션 목록 */
+.mission-list { display: flex; flex-direction: column; gap: 7px; }
+.mission-row {
+  display: flex; align-items: center; gap: 9px;
+  border: 2px solid var(--line); border-radius: 13px;
+  background: linear-gradient(#fffdf6, var(--panel));
+  padding: 8px 10px;
+}
+.mission-row .mi { font-size: 20px; width: 26px; text-align: center; flex: none; }
+.mission-row .mtxt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mission-row .mtxt b { font-size: 13px; font-weight: 900; }
+.mission-row .mtxt small { font-size: 10.5px; color: var(--ink2); font-weight: 700; }
+.mission-row.ready { border-color: var(--gold2); background: linear-gradient(#fffaea, #fff1cf); }
+.mission-row.done { opacity: .62; }
+.mission-row .btn { min-width: 84px; }
+.mini-bar {
+  display: block; height: 7px; border-radius: 5px; background: #e9dec9;
+  border: 1.5px solid var(--line); overflow: hidden; margin-top: 2px;
+}
+.mini-bar > i { display: block; height: 100%; width: 0; background: linear-gradient(#b8e8b9, #6fbf7d); transition: width .3s; }
+
+/* 20일 출석판 */
+.attend-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.attend-head b { font-size: 13.5px; }
+.attend-head span { font-size: 11.5px; font-weight: 800; color: var(--ink2); }
+.attend-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 10px; }
+.attend-cell {
+  position: relative;
+  border: 2px solid var(--line); border-radius: 11px;
+  background: linear-gradient(#fffdf6, #f4ead6);
+  min-height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  font-weight: 900; color: var(--ink2);
+}
+.attend-cell .ad { font-size: 10px; letter-spacing: -.2px; }
+.attend-cell .astamp { font-size: 14px; line-height: 1; }
+.attend-cell.special { border-color: var(--gold2); background: linear-gradient(#fff8e2, #ffeec2); }
+.attend-cell.on { background: linear-gradient(#e9fbe4, #c8eec3); border-color: var(--green3); color: #16401f; }
+.attend-cell.next { box-shadow: 0 0 0 3px rgba(240, 184, 74, .45) inset; }
+
+/* 온실 안 화단 */
+.gh-plots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.gh-plot {
+  position: relative;
+  border: 2px solid var(--line); border-radius: 14px;
+  background: linear-gradient(#fffdf6, #f6eddc);
+  padding: 9px 8px; display: flex; flex-direction: column; align-items: center; gap: 4px;
+  min-height: 108px; text-align: center;
+}
+.gh-plot b { font-size: 12.5px; font-weight: 900; }
+.gh-plot small { font-size: 10px; color: var(--ink2); font-weight: 700; }
+.gh-plot .gh-emoji { font-size: 26px; line-height: 1.1; }
+.gh-plot.empty { border-style: dashed; }
+.gh-plot.ready { border-color: var(--gold2); background: linear-gradient(#fffaea, #ffeec4); box-shadow: 0 0 0 3px rgba(240, 184, 74, .2) inset; }
+.gh-plot .mini-bar { width: 100%; }
+.gh-plot .gh-act { margin-top: auto; width: 100%; }
+.gh-water { color: #3b7fa8 !important; }
+.gh-seeds {
+  position: absolute; left: 4px; right: 4px; top: calc(100% + 4px);
+  z-index: 5; background: #fffaf0; border: 2px solid var(--line); border-radius: 12px;
+  box-shadow: 0 10px 22px rgba(50, 34, 18, .28);
+  padding: 5px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px;
+}
+.gh-seeds::before {
+  content: '씨앗 고르기'; position: absolute; top: -18px; left: 6px;
+  font-size: 10px; font-weight: 900; color: var(--line2);
+  background: #fffaf0; padding: 0 4px; border-radius: 4px;
+}
+.gh-seed {
+  display: flex; flex-direction: column; align-items: center; gap: 1px;
+  border: 1.5px solid var(--line); border-radius: 9px; background: #fff;
+  padding: 4px 2px; font-size: 10px; font-weight: 800; min-height: 44px;
+}
+.gh-seed .se { font-size: 15px; line-height: 1; }
+.gh-seed small { font-size: 9px; color: var(--ink2); }
+
+/* 공사 도구 선택 중 안내 pill */
+.build-pill {
+  position: absolute; left: 10px; bottom: 92px; z-index: 30;
+  display: flex; align-items: center; gap: 7px;
+  padding: 7px 9px; border-radius: 999px;
+  background: linear-gradient(#fff8e6, #ffeccb);
+  border: 2px solid var(--line);
+  box-shadow: 0 6px 16px rgba(50, 34, 18, .22);
+  font-size: 12px; font-weight: 900; color: var(--line2);
+}
+.build-pill .bp-hint { font-size: 10.5px; font-weight: 700; color: var(--ink2); }
+.build-pill button {
+  min-height: 30px; padding: 2px 10px; border-radius: 999px;
+  border: 2px solid var(--line); background: #fff; font-size: 11.5px; font-weight: 900;
+}
+
+/* 직업 칩 · 랜덤 주사위 */
+.job-chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 4px 9px; border-radius: 999px;
+  background: #f4f7ff; border: 2px solid #b7c6e8; color: #33477c;
+  font-size: 11.5px; font-weight: 800;
+}
+.job-chip.big { font-size: 13px; padding: 6px 12px; }
+.job-chip b { font-weight: 900; color: #22305a; }
+.dice-roll {
+  display: inline-flex; align-items: center; gap: 6px; justify-content: center;
+  background: linear-gradient(#fff3d6, #ffdfa2); color: #6a4412;
+  font-size: 13px; font-weight: 900; border-radius: 12px; min-height: 40px;
+}
+.dice-roll small { font-size: 10px; font-weight: 800; color: #8a6427; }
+.dice-roll.roll { animation: diceShake .45s ease-out; }
+@keyframes diceShake {
+  0% { transform: rotate(0) scale(1); }
+  25% { transform: rotate(-6deg) scale(1.04); }
+  50% { transform: rotate(5deg) scale(1.06); }
+  75% { transform: rotate(-3deg) scale(1.02); }
+  100% { transform: rotate(0) scale(1); }
+}
+/* 수확 준비 표시 */
+.corner-btn.right.ready { background: linear-gradient(#fff6dc, #ffe3a8); border-color: var(--gold2); box-shadow: 0 4px 0 var(--gold2); }
+
+@media (orientation: landscape) and (max-height: 600px), (orientation: portrait) and (max-width: 600px) {
+  .join-body .dice-roll { min-height: 34px; font-size: 11.5px; padding: 2px 8px; }
+  .join-body .dice-roll small { display: none; }
+  .join-body .job-chip { font-size: 10px; padding: 2px 7px; }
+  .join-body .avatar-row { gap: 8px; }
+  .build-pill { bottom: 76px; left: 8px; padding: 5px 8px; font-size: 11px; }
+  .attend-grid { gap: 4px; }
+  .attend-cell { min-height: 36px; border-radius: 9px; }
+  .attend-cell .astamp { font-size: 12px; }
+  .gh-plot { min-height: 92px; padding: 6px; }
+  .gh-plot .gh-emoji { font-size: 20px; }
+  .gh-plots { gap: 6px; }
+  .mission-row { padding: 6px 8px; }
+  .mission-row .btn { min-width: 74px; font-size: 11px; }
+}
+
+/* 씨앗 고르기 바 (온실 모달 하단) */
+.gh-seedbar {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+  margin-top: 8px; padding: 8px; border-radius: 12px;
+  border: 2px solid var(--gold2); background: linear-gradient(#fffaea, #fff2d2);
+}
+.gh-seedbar .gs-label {
+  grid-column: 1 / -1; font-size: 11px; font-weight: 900; color: var(--line2);
+}
+.gh-plot.picking { border-color: var(--gold2); box-shadow: 0 0 0 3px rgba(240, 184, 74, .35) inset; }
+
+/* 가로 화면: 미션·출석·온실 모달을 한 화면에 */
+@media (orientation: landscape) and (max-height: 600px), (orientation: portrait) and (max-width: 600px) {
+  #mMission .mbody, #mGreenhouse .mbody { padding: 8px; }
+  #missionTabs { margin-bottom: 6px; }
+  .mission-row { padding: 5px 8px; gap: 7px; }
+  .mission-row .mi { font-size: 17px; width: 22px; }
+  .mission-row .mtxt b { font-size: 12px; }
+  .mission-row .btn { min-height: 34px; padding: 3px 8px; }
+  .attend-head { margin-bottom: 4px; }
+  .attend-head b { font-size: 12px; }
+  .attend-grid { margin-bottom: 6px; gap: 4px; }
+  .attend-cell { min-height: 28px; border-radius: 8px; }
+  .attend-cell .ad { font-size: 9px; }
+  .attend-cell .astamp { font-size: 11px; }
+  #attendBtn { min-height: 42px; font-size: 14px; }
+  #missionBody > p.muted { display: none; }
+  .gh-plots { gap: 6px; }
+  .gh-plot { min-height: 84px; padding: 5px 6px; gap: 2px; }
+  .gh-plot b { font-size: 11.5px; }
+  .gh-plot small { font-size: 9px; }
+  #mGreenhouse .mbody > .divider, #mGreenhouse .mbody > #ghHint { display: none; }
+  .gh-seedbar { padding: 5px; gap: 4px; margin-top: 6px; }
+  .gh-seed { min-height: 40px; }
+  .gh-seed b { font-size: 9.5px; }
+  .gh-seed small { font-size: 8px; }
+}
+
+/* ---------- 로비: 가로 화면에서 더 낮게 ---------- */
+@media (orientation: landscape) and (min-height: 601px) {
+  .join-head { padding: 10px 14px; }
+  .join-logo { width: 42px; height: 42px; font-size: 23px; }
+  .join-head h1 { font-size: 18px; }
+  .join-body { padding: 10px 14px 12px; }
+  .join-body .field { margin-bottom: 9px; }
+  .avatar-preview { width: 72px; height: 80px; }
+  .avatar-preview canvas { width: 56px; height: 64px; }
+  .join-note { margin-top: 6px; }
+}
+
+/* ---------- 아주 낮은 화면: 미션·출석 모달 압축 ---------- */
+@media (orientation: landscape) and (max-height: 600px), (orientation: portrait) and (max-width: 600px) {
+  #missionTabs .tab { min-height: 36px; padding: 5px 9px; font-size: 11.5px; }
+  .attend-cell { min-height: 26px; }
+  #missionBody .attend-grid { gap: 3px; }
+  #attendBtn { min-height: 38px; }
+}
+@media (orientation: landscape) and (max-height: 400px), (orientation: portrait) and (max-width: 400px) {
+  #mMission .modal-card, #mGreenhouse .modal-card { max-height: calc(var(--sh) * 0.99); }
+  .attend-cell { min-height: 23px; border-radius: 7px; }
+  .attend-cell .ad { font-size: 8px; }
+  .attend-cell .astamp { font-size: 10px; }
+  .mission-row .mtxt small { font-size: 9.5px; }
+  .gh-plot { min-height: 74px; }
+}
+
+/* 미션 목록: 가로 화면에서 4~5줄이 한눈에 들어오게 */
+@media (orientation: landscape) and (max-height: 600px), (orientation: portrait) and (max-width: 600px) {
+  .mission-row { padding: 2px 7px; gap: 6px; }
+  .mission-row .mtxt { gap: 1px; }
+  .mission-row .mtxt b { font-size: 11.5px; line-height: 1.25; }
+  .mission-row .mtxt small { font-size: 9.5px; line-height: 1.2; }
+  .mission-row .mini-bar { height: 3px; border-width: 1px; margin-top: 1px; }
+  .mission-row .btn { min-height: 30px; padding: 2px 8px; font-size: 11px; }
 }
