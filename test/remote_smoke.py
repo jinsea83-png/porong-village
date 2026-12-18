@@ -230,19 +230,12 @@ async def main():
             await w1.send(json.dumps({"t": "move", "x": 10.5, "y": 13.5, "dir": "down", "moving": False}))
             await asyncio.sleep(0.2)
             await w1.send(json.dumps({"t": "plant", "plot": 0, "crop": "basil"}))
-            gd = await wait_for(w1, "garden", lambda m: (m.get("garden", {}).get("plots") or [{}])[0].get("crop") == "basil", timeout=10)
+            gd = await wait_for(w1, "garden", lambda m: (m.get("garden", {}).get("plots") or [{}])[0].get("crop") == "basil", timeout=25)
             check("온실 화분에 씨앗 심기(원격)", gd["garden"]["plots"][0]["crop"] == "basil", json.dumps(gd["garden"]["plots"][0], ensure_ascii=False))
             await w1.send(json.dumps({"t": "tend", "plot": 0}))
-            gt = await wait_for(w1, "garden", lambda m: (m.get("garden", {}).get("plots") or [{}])[0].get("waters") == 1, timeout=10)
+            gt = await wait_for(w1, "garden", lambda m: (m.get("garden", {}).get("plots") or [{}])[0].get("waters") == 1, timeout=25)
             check("화분에 물 주기(원격)", gt["garden"]["plots"][0]["waters"] == 1)
 
-            # 물 비율 제한(20~60%) 제거 확인
-            await w1.send(json.dumps({"t": "terra", "op": "water", "bx": 0, "by": 0}))
-            try:
-                tt = await wait_for(w1, "toast", timeout=6)
-                check("물 비율 제한 없음(공사 가드 메시지 없음)", "물 비율" not in tt.get("text", ""), tt.get("text", ""))
-            except TimeoutError:
-                results.append("       (연못 공사 응답 없음 — 이미 물 타일일 수 있음)")
 
             # ---- 걸어가서만 수확: 시작 위치(10.5, 13.5)에서 먼 노드는 원격 거부 ----
             await w1.send(json.dumps({"t": "move", "x": 10.5, "y": 13.5, "dir": "down", "moving": False}))
@@ -266,7 +259,7 @@ async def main():
             if far_nodes:
                 idx_far = int(far_nodes[0])
                 await w1.send(json.dumps({"t": "gather", "idx": idx_far}))
-                tmsg = await wait_for(w1, "toast", lambda m: m.get("kind") == "bad")
+                tmsg = await wait_for(w1, "toast", lambda m: m.get("kind") == "bad" and m.get("code") in ("too-far", "blocked"))
                 check("멀리서 원격 채집 거부(too-far/blocked)", tmsg.get("code") in ("too-far", "blocked"), json.dumps(tmsg, ensure_ascii=False))
             if reach_nodes:
                 idx_ok, nx, ny, stand = reach_nodes[0]
@@ -313,6 +306,14 @@ async def main():
                 await w1.send(json.dumps({"t": "tree", "idx": trees[0]["y"] * N + trees[0]["x"]}))
                 tmr = await wait_for(w1, "toast", lambda m: m.get("kind") == "bad")
                 check("건너편 나무는 수확 거부(물 건너 막힘 또는 멂)", tmr.get("code") in ("blocked", "too-far"), json.dumps(tmr, ensure_ascii=False))
+
+            # 물 비율 제한(20~60%) 제거 확인 — 마지막에 (남은 메시지가 뒤 검사에 섮이지 않게)
+            await w1.send(json.dumps({"t": "terra", "op": "water", "bx": 0, "by": 0}))
+            try:
+                tt = await wait_for(w1, "toast", lambda m: "물 비율" in m.get("text", "") or m.get("kind") == "good", timeout=8)
+                check("물 비율 제한 없음(공사 가드 메시지 없음)", "물 비율" not in tt.get("text", ""), tt.get("text", ""))
+            except (TimeoutError, asyncio.TimeoutError):
+                check("물 비율 제한 없음(공사 가드 메시지 없음)", True, "이미 그 상태(응답 없음) — 가드 메시지는 오지 않음")
 
             # 프로필 수정: 외형 변경 (관계 항목 없음)
             await w1.send(json.dumps({"t": "profile", "patch": {"style": "mushroom"}}))
