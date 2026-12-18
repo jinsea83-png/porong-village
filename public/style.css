@@ -590,6 +590,28 @@ body[data-theme="cbb"] .round-btn.on { background: linear-gradient(#ffe3d6, #ffc
   border: 1.5px solid var(--line);
   border-radius: 9px;
 }
+/* 좌상단 세로 스택: 마을 이름·재화(#hud) 아래에 참여자·날씨(#onlineBar)가 겹치지 않고 차례로 내려앉는다.
+   두 박스의 옛 고정 top/left 좌표는 스택 안에서 무시한다. */
+#topLeft {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  pointer-events: none;
+}
+#topLeft > * { pointer-events: auto; }
+#topLeft .hud-pill,
+#topLeft #onlineBar {
+  position: relative;
+  top: auto;
+  left: auto;
+  right: auto;
+  bottom: auto;
+}
 .dot { width: 8px; height: 8px; border-radius: 50%; background: #b9a894; border: 1.5px solid var(--line); flex: none; }
 .dot.on { background: #5ec46d; }
 .dot.off { background: #cf5a43; }
@@ -697,13 +719,13 @@ body[data-theme="cbb"] .corner-btn.on { background: linear-gradient(#ffe3d6, #ff
   pointer-events: none;
 }
 
-/* 감정 팝오버 */
+/* 감정 팝오버 — 드로어처럼 열었을 때만(.open) 보인다 */
 .popover {
   position: absolute;
   left: 12px;
   bottom: 90px;
   z-index: 24;
-  display: flex;
+  display: none;
   gap: 6px;
   padding: 8px;
   background: var(--glass);
@@ -711,6 +733,7 @@ body[data-theme="cbb"] .corner-btn.on { background: linear-gradient(#ffe3d6, #ff
   border-radius: 16px;
   box-shadow: 0 4px 0 var(--line2), 0 10px 22px rgba(60, 40, 20, .2);
 }
+.popover.open { display: flex; animation: pop .14s ease-out; }
 .emote {
   width: 46px; height: 46px;
   flex: none;
@@ -1025,6 +1048,7 @@ body[data-theme="cbb"] .tab.on { background: linear-gradient(#ffe3d6, #ffc8b2); 
   .join-body #joinBtn { min-height: 40px; font-size: 14.5px; }
   .join-body .join-note { display: none; }
   .hud-pill { top: 6px; left: 6px; padding: 3px 5px; gap: 4px; border-radius: 13px; max-width: calc(var(--sw) - 170px); }
+  #topLeft { top: 6px; left: 6px; gap: 4px; }
   .brand-mini .logo { width: 26px; height: 26px; font-size: 15px; }
   .brand-mini b { font-size: 11px; }
   .chip { padding: 3px 6px; font-size: 11.5px; }
@@ -1892,6 +1916,7 @@ img.ui-ic.h { width: 1.45em; height: 1.45em; margin-right: 2px; }
 
   /* HUD */
   .hud-pill { top: 6px; left: 6px; padding: 4px 6px; gap: 5px; border-radius: 16px; max-width: calc(var(--sw) - 200px); }
+  #topLeft { top: 6px; left: 6px; gap: 4px; }
   .brand-mini .logo { width: 26px; height: 26px; border-radius: 9px; }
   .brand-mini b { font-size: 11px; }
   .chip { padding: 2px 7px 2px 3px; gap: 3px; }

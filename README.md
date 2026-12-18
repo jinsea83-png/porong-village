@@ -102,7 +102,7 @@ python3 test/ui_flow.py        # Playwright (스플래시→로비·상점 선�
 python3 test/remote_smoke.py   # 배포 서버 HTTPS/WSS 스모크 (실행 전 서버가 떠 있어야 함: BASE 환경변수)
 ```
 `ui_test.py`·`ui_flow.py`는 서버가 떠 있는 상태에서 실행합니다(`BASE` 환경변수로 주소 지정).
-로컬 검수 결과: **E2E 301/301 · UI 889/889(뷰포트 733 + 나머지 156) · 플로우 81/81 · 원격 스모크 109/109 통과** (2026-12-18 · Phase 7). 긴 검수를 나눌 때는 `UI_PART=viewports` 와 함께 `UI_VPS=phone360,phone412,tablet768` 처럼 뷰포트를 골라 나눠 돌릴 수 있음
+로컬 검수 결과: **E2E 301/301 · UI 944/944(뷰포트 781(기본 767 + 데스크톱 14) + 나머지 163) · 플로우 85/85 · 원격 스모크 109/109 통과** (2026-12-18 · Phase 7 + UI 겹침 핫픽스). 긴 검수를 나눌 때는 `UI_PART=viewports` 와 함께 `UI_VPS=phone360,phone412,tablet768` 처럼 뷰포트를 골라 나눠 돌릴 수 있음 (`UI_VPS=desktop` 이면 1024×600·1440×900 데스크톱 검사만 실행)
 
 ## API
 

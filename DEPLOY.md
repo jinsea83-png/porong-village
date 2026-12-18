@@ -63,3 +63,9 @@ GitHub `jinsea83-png/porong-village` `main` 에 푸시하면 Render Auto-Deploy�
 - UI: 온실 4탭(`💌 추억의 편지`) · 온실 상단 레벨 배지 + 프리셋 + 증축 버튼 · 씨앗 고르기 희귀 작물 행 · 교배 미리보기 조건 칩 · 도감 조건 힌트 · 의뢰판 모달 · 우편함 편지 알림 · NPC 대화 상한 안내 · 마을 위 온실 레벨 외형(광채·별빛·라벨)
 - 테스트: E2E 301 · UI 889(뷰포트 733 + 나머지 156, `UI_VPS` 로 뷰포트 분할 실행 가능) · 플로우 81 · 원격 스모크 109
 - 증빙 스크린샷: `evidence/porong-letters-collection.png` · `porong-letters-locked.png` · `porong-greenhouse-upgrade.png` · `porong-greenhouse-preset.png` · `porong-greenhouse-rare-seed.png` · `porong-requests-board.png`
+
+## UI 겹침 핫픽스 (2026-12-18)
+- **NPC·플레이어 이름표 겹침**: `public/app.js` 에서 `img.onload` 마다 스프라이트 위쪽 투명 여백 비율(`topTrim`)을 측정하고, 이름표를 고정 오프셋(`sy+12-44`/`-46`) 대신 **실제 그려지는 높이(`artHeight`/`CHAR_SIZE`)의 머리 꼭대기 + 5px 여백** 위에 배치(`walkerHeadTop` · `LABEL_GAP_PX`). 말풍선·감정 이모지도 같은 머리 꼭대기 기준으로 올림(이모지는 이름표보다 위). 검수용 `__porong.labelGeometry()` 훅 추가(이름표 DOM 상자·머리 꼭대기 좌표).
+- **좌상단 마을 이름·재화 칸과 참여자·날씨 줄 겹침**: `public/index.html` 에서 `#hud` 와 `#onlineBar` 를 하나의 좌상단 세로 스택 `#topLeft`(flex column, gap 5px/모바일 4px)로 감싸 고정 `top/left` 를 무시하게 정리 → 모든 뷰포트(360×800 강제 가로 포함 ~1440×900)와 4종 UI 색감에서 겹침 0px.
+- **😊 감정 버튼 무반응 버그**: `#emoteBar` 에 `hidden` 클래스가 남아 `display:none !important` 로 영원히 가려지던 문제 수정 — `hidden` 제거 · `.popover` 는 `.open` 일 때만 `display:flex`(드로어와 동일) · 감정 선택 시 `sfxPlay('click')` 추가.
+- 테스트: E2E 301 · UI 944(뷰포트 781 + 나머지 163) · 플로우 85 · 원격 스모크 109 — 이름표 머리 겹침 0px · 좌상단 스택 겹침 0px · 감정 팝오버 실제 표시·이모지 전달·실시간 브로드캐스트 검사 추가

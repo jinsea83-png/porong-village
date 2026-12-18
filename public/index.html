@@ -107,17 +107,20 @@
   <div id="labels"></div>
   <div id="toast"><div class="t"></div></div>
 
-  <!-- 상단 왼쪽: 재화 -->
-  <div id="hud" class="hud-pill">
-    <div class="brand-mini"><span class="logo"><img src="/assets/ui_greenhouse.png" alt=""></span><b>포롱 온실 마을</b><small id="villageMeta" hidden>—</small></div>
-    <div class="hud-cur" id="curBar">
-      <button class="chip gem" id="gemChip" title="별빛 보석 · 모의 충전">
-        <img class="ui-ic" src="/assets/ui_gem.png" alt="별빛 보석"><b id="curGem">30</b><span class="plus">+</span>
-      </button>
-      <div class="chip coin"><img class="ui-ic" src="/assets/ui_coin.png" alt="코인"><b id="curCoin">0</b></div>
-      <div class="chip mat" id="matChip"><img class="ui-ic" src="/assets/ui_wood.png" alt="목재"><b id="curWood">0</b><img class="ui-ic" src="/assets/ui_seed.png" alt="꽃씨"><b id="curSeed">0</b><img class="ui-ic" src="/assets/ui_stone.png" alt="돌"><b id="curStone">0</b></div>
+  <!-- 상단 왼쪽: 마을 이름·재화 + 참여자·날씨 줄 — 하나의 세로 스택(#topLeft)으로 묶어 절대 겹치지 않게 한다 -->
+  <div id="topLeft">
+    <div id="hud" class="hud-pill">
+      <div class="brand-mini"><span class="logo"><img src="/assets/ui_greenhouse.png" alt=""></span><b>포롱 온실 마을</b><small id="villageMeta" hidden>—</small></div>
+      <div class="hud-cur" id="curBar">
+        <button class="chip gem" id="gemChip" title="별빛 보석 · 모의 충전">
+          <img class="ui-ic" src="/assets/ui_gem.png" alt="별빛 보석"><b id="curGem">30</b><span class="plus">+</span>
+        </button>
+        <div class="chip coin"><img class="ui-ic" src="/assets/ui_coin.png" alt="코인"><b id="curCoin">0</b></div>
+        <div class="chip mat" id="matChip"><img class="ui-ic" src="/assets/ui_wood.png" alt="목재"><b id="curWood">0</b><img class="ui-ic" src="/assets/ui_seed.png" alt="꽃씨"><b id="curSeed">0</b><img class="ui-ic" src="/assets/ui_stone.png" alt="돌"><b id="curStone">0</b></div>
+      </div>
+      <button class="round-btn shop" id="btnShop" aria-label="상점" title="상점"><img src="/assets/ui_shop.png" alt=""></button>
     </div>
-    <button class="round-btn shop" id="btnShop" aria-label="상점" title="상점"><img src="/assets/ui_shop.png" alt=""></button>
+    <div id="onlineBar"><span id="connDot" class="dot"></span><span id="onlineText">연결 중…</span><button type="button" id="envBadge" class="env-badge" aria-label="날씨와 시간대" title="날씨 · 시간대"><span id="wbIcon">☀️</span><span id="wbText">낮 · 맑음</span></button></div>
   </div>
 
   <!-- 상단 오른쪽: 참여자 · 채팅 · 설정 -->
@@ -138,8 +141,6 @@
     <button class="round-btn mute-btn" id="btnMute" aria-label="소리 끄기" title="소리 끄기" aria-pressed="false"><span class="mute-ic" id="muteIcon">🔊</span></button>
     <button class="round-btn" id="btnSettings" aria-label="설정" title="설정"><img src="/assets/ui_settings.png" alt=""></button>
   </div>
-
-  <div id="onlineBar"><span id="connDot" class="dot"></span><span id="onlineText">연결 중…</span><button type="button" id="envBadge" class="env-badge" aria-label="날씨와 시간대" title="날씨 · 시간대"><span id="wbIcon">☀️</span><span id="wbText">낮 · 맑음</span></button></div>
 
   <!-- 위치 기반 실제 날씨 옵트인 안내 (동의를 누를 때만 위치를 묻는다) -->
   <div id="weatherPrompt" class="weather-prompt hidden" role="dialog" aria-label="위치 기반 날씨 안내">
@@ -182,7 +183,7 @@
   <button class="corner-btn big right" id="btnHarvest"><span class="ico"><img src="/assets/ui_greenhouse.png" alt=""></span><span class="lab" id="harvestTxt">수확</span></button>
 
   <!-- 감정 팝오버 -->
-  <div id="emoteBar" class="popover hidden">
+  <div id="emoteBar" class="popover">
     <button class="emote" data-emote="😊">😊</button>
     <button class="emote" data-emote="👋">👋</button>
     <button class="emote" data-emote="❤️">❤️</button>

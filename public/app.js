@@ -612,14 +612,41 @@ function loadArt() {
   for (const [key, file] of Object.entries(ART_DEF)) {
     const img = new Image();
     img.decoding = 'async';
-    ART[key] = { img, ready: false };
+    ART[key] = { img, ready: false, topTrim: 0 };
     img.onload = () => {
+      // 머리·귀·모자 꼭대기가 실제로 시작하는 높이(위쪽 투명 여백 비율)를 미리 재 둔다
+      ART[key].topTrim = measureTopTrim(img);
       ART[key].ready = true;
       if (key === 'greenhouse') buildGreenhouseHit();
       if (key.startsWith('char_')) { primeCharSprite(key); refreshCharPreviews(); }
     };
     img.src = '/assets/' + file;
   }
+}
+/** 이미지 맨 위의 투명 여백 비율(0~1) — 불투명 픽셀이 실제로 시작하는 첫 줄 */
+function measureTopTrim(img) {
+  try {
+    const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+    if (!iw || !ih) return 0;
+    const w = Math.min(96, iw), h = Math.max(1, Math.round(w * ih / iw));
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(img, 0, 0, w, h);
+    const d = g.getImageData(0, 0, w, h).data;
+    for (let y = 0; y < h; y++) {
+      let n = 0;
+      for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 24 && ++n >= 2) return y / h;
+    }
+  } catch (e) { /* 캔버스로 잴 수 없으면 투명 여백 없음으로 본다 */ }
+  return 0;
+}
+function artTopTrim(key) {
+  return (ART[key] && ART[key].topTrim) || 0;
+}
+/** 바닥 기준점(baseY)에 선 스프라이트의 실제 머리 꼭대기(월드 Y) — drawWalkSprite 의 상체는 baseY - h + 0.9 에서 시작한다 */
+const WALK_TOP_PAD = 0.9;
+function walkerHeadTop(h, baseY, trim) {
+  return baseY - (h || 0) * (1 - (trim || 0)) + WALK_TOP_PAD;
 }
 function artReady(key) { return !!(ART[key] && ART[key].ready); }
 function artAspect(key) {
@@ -1934,8 +1961,11 @@ function drawScene(ts) {
       if (em && ts - em.at < 2600) {
         ctx.font = '16px sans-serif';
         ctx.textAlign = 'center';
-        const rise = Math.min(14, (ts - em.at) / 120);
-        ctx.fillText(em.emoji, sx, sy + 12 - h - 4 - rise);
+        // 이름표 바로 위까지 올려 감정 이모지가 이름표에 가리지 않고 또렷하게 보이게 한다
+        const zz = Math.max(0.3, S.zoom);
+        const aboveName = (LABEL_GAP_PX + Math.round(11 * S.zoom) * 1.45 + 6) / zz;
+        const rise = Math.min(16, (ts - em.at) / 110) / zz;
+        ctx.fillText(em.emoji, sx, sy + 14 - h - aboveName - 3 - rise);
       }
     }
   }
@@ -2084,6 +2114,7 @@ function npcVisualPos(n) {
 }
 
 const bubbleEls = new Map();
+const LABEL_GAP_PX = 5;   // 이름표 아랫변과 머리 꼭대기 사이 화면 여백(px) — 키가 큰 NPC도 절대 겹치지 않는다
 function updateLabels(ts) {
   const rect = stageBox();
   if (!rect.width) return;
@@ -2096,18 +2127,19 @@ function updateLabels(ts) {
   const toStage = (sx, sy) => [offX + (sx - left) * sc, offY + (sy - top) * sc];
 
   const people = [];
-  if (S.me) people.push({ id: S.me.id, nick: S.me.nick + ' (나)', avatar: S.me.avatar, x: S.pos.x, y: S.pos.y, mine: true });
+  if (S.me) people.push({ id: S.me.id, nick: S.me.nick + ' (나)', avatar: S.me.avatar, style: S.me.style, x: S.pos.x, y: S.pos.y, mine: true });
   for (const pr of S.presence) {
     if (!S.me || pr.id === S.me.id) continue;
     if (pr.place !== S.place) continue;
     const pl = S.players.find(p => p.id === pr.id);
     if (!pl) continue;
     const rm = S.remotes.get(pr.id) || { x: pr.x, y: pr.y };
-    people.push({ id: pr.id, nick: pl.nick, x: rm.x, y: rm.y });
+    people.push({ id: pr.id, nick: pl.nick, style: pl.style, x: rm.x, y: rm.y });
   }
   for (const sc2 of (S.village?.scouts || [])) {
     const p = scoutPosition(sc2.fromId);
-    people.push({ id: 'scout_' + sc2.fromId, nick: `✉️ ${sc2.fromNick}의 소식꾼`, x: p.x, y: p.y, isScout: true });
+    const ow = S.players.find(pl => pl.id === sc2.fromId) || {};
+    people.push({ id: 'scout_' + sc2.fromId, nick: `✉️ ${sc2.fromNick}의 소식꾼`, style: ow.style || 'traveler', x: p.x, y: p.y, isScout: true });
   }
 
   const seen = new Set();
@@ -2122,9 +2154,11 @@ function updateLabels(ts) {
     }
     el.textContent = p.nick;
     const { sx, sy } = tileScreen(p.x, p.y, 0);
-    const [lx, ly] = toStage(sx, sy + 12 - 46);
+    // 캐릭터 외형마다 실제 그려지는 키(CHAR_SIZE)가 달라 그 머리 꼭대기 바로 위에 띄운다 (drawCharAt → 바닥 sy+14)
+    const H = CHAR_SIZE[p.style] || 40;
+    const [lx, ly] = toStage(sx, walkerHeadTop(H, sy + 14, artTopTrim(CHAR_STYLE[p.style] || 'char_traveler')));
     el.style.left = lx + 'px';
-    el.style.top = ly + 'px';
+    el.style.top = (ly - LABEL_GAP_PX) + 'px';
     el.style.fontSize = Math.max(10, Math.round(11 * sc)) + 'px';
   }
 
@@ -2148,9 +2182,11 @@ function updateLabels(ts) {
     el.className = 'lbl npc tier-' + tier.key;
     const rp = npcVisualPos(n);
     const { sx, sy } = tileScreen(rp.x, rp.y, 0);
-    const [lx, ly] = toStage(sx, sy + 12 - 44);
+    // 스프라이트가 실제로 그려지는 높이(artHeight)에서 위쪽 투명 여백을 뺀 머리 꼭대기 바로 위에 띄운다
+    const h = artHeight(n.sprite);
+    const [lx, ly] = toStage(sx, walkerHeadTop(h, sy + 12, artTopTrim(n.sprite)));
     el.style.left = lx + 'px';
-    el.style.top = ly + 'px';
+    el.style.top = (ly - LABEL_GAP_PX) + 'px';
     el.style.fontSize = Math.max(9, Math.round(10.5 * sc)) + 'px';
   }
 
@@ -2210,9 +2246,9 @@ function updateLabels(ts) {
     el.innerHTML = `<img src="/assets/${escapeHtml(n.sprite)}.png" alt=""><span>${escapeHtml(b.text)}</span>`;
     const rp = npcVisualPos(n);
     const { sx, sy } = tileScreen(rp.x, rp.y, 0);
-    const [lx, ly] = toStage(sx, sy + 12 - 46);
+    const [lx, ly] = toStage(sx, walkerHeadTop(artHeight(n.sprite), sy + 12, artTopTrim(n.sprite)));
     el.style.left = lx + 'px';
-    el.style.top = ly + 'px';
+    el.style.top = (ly - LABEL_GAP_PX) + 'px';
     el.style.fontSize = Math.max(9.5, Math.round(10.5 * sc)) + 'px';
     el.style.maxWidth = Math.max(120, Math.round(190 * Math.min(1.6, Math.max(0.8, sc)))) + 'px';
   }
@@ -2229,6 +2265,59 @@ function scoutPosition(fromId) {
     { x: GH_CX + 2.9, y: GH_CY + 1.9 }, { x: GH_CX - 1.1, y: GH_CY - 2.1 }
   ];
   return spots[i % spots.length];
+}
+
+/** 검수용: 이름표(DOM)와 스프라이트 실제 머리 꼭대기(불투명 픽셀)의 무대 로컬 좌표 — 겹침 0 검사 */
+function labelGeometry() {
+  const loc = (el) => {
+    const r = el.getBoundingClientRect();
+    const a = viewportToLocal(r.left, r.top), b = viewportToLocal(r.right, r.bottom);
+    return { l: Math.min(a.x, b.x), t: Math.min(a.y, b.y), r: Math.max(a.x, b.x), b: Math.max(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
+  };
+  const out = { npcs: [], people: [], bubbles: [] };
+  for (const n of S.npcs) {
+    const el = labelEls.get('npc:' + n.id);
+    if (!el || el.style.display === 'none') continue;
+    const rp = npcVisualPos(n);
+    const { sx, sy } = tileScreen(rp.x, rp.y, 0);
+    const h = artHeight(n.sprite);
+    const headTop = worldToClient(sx, walkerHeadTop(h, sy + 12, artTopTrim(n.sprite))).y;
+    const lb = loc(el);
+    out.npcs.push({ id: n.id, name: n.name, sprite: n.sprite, h, label: lb, headTop, gap: headTop - lb.b });
+  }
+  const people = [];
+  if (S.me) people.push({ id: S.me.id, style: S.me.style, x: S.pos.x, y: S.pos.y, mine: true });
+  for (const pr of S.presence) {
+    if (!S.me || pr.id === S.me.id || pr.place !== S.place) continue;
+    const pl = S.players.find(p => p.id === pr.id);
+    if (!pl) continue;
+    const rm = S.remotes.get(pr.id) || { x: pr.x, y: pr.y };
+    people.push({ id: pr.id, style: pl.style, x: rm.x, y: rm.y });
+  }
+  for (const sc2 of (S.village?.scouts || [])) {
+    const p = scoutPosition(sc2.fromId);
+    const ow = S.players.find(pl => pl.id === sc2.fromId) || {};
+    people.push({ id: 'scout_' + sc2.fromId, style: ow.style || 'traveler', x: p.x, y: p.y, isScout: true });
+  }
+  for (const p of people) {
+    const el = labelEls.get(p.id);
+    if (!el) continue;
+    const { sx, sy } = tileScreen(p.x, p.y, 0);
+    const H = CHAR_SIZE[p.style] || 40;
+    const headTop = worldToClient(sx, walkerHeadTop(H, sy + 14, artTopTrim(CHAR_STYLE[p.style] || 'char_traveler'))).y;
+    const lb = loc(el);
+    out.people.push({ id: p.id, style: p.style, mine: !!p.mine, label: lb, headTop, gap: headTop - lb.b });
+  }
+  for (const [npcId, el] of bubbleEls) {
+    const n = S.npcs.find(x => x.id === npcId);
+    if (!n || !el.isConnected) continue;
+    const rp = npcVisualPos(n);
+    const { sx, sy } = tileScreen(rp.x, rp.y, 0);
+    const headTop = worldToClient(sx, walkerHeadTop(artHeight(n.sprite), sy + 12, artTopTrim(n.sprite))).y;
+    const lb = loc(el);
+    out.bubbles.push({ id: npcId, label: lb, headTop, gap: headTop - lb.b });
+  }
+  return out;
 }
 
 /* ---------- 네트워크 ---------- */
@@ -4808,6 +4897,7 @@ function initGame() {
   });
   $$('.emote').forEach(b => {
     b.onclick = () => {
+      sfxPlay('click');
       send({ t: 'emote', emoji: b.dataset.emote });
       if (S.me) S.emotes.set(S.me.id, { emoji: b.dataset.emote, at: performance.now() });
       closeAllPanels();
@@ -6376,6 +6466,7 @@ window.__porong = {
   S,
   get T() { return T; },
   MAP_N, CW, CH, tileScreen, pickTile, GH_CX, GH_CY,
+  ART_DEF, ART_SIZE, CHAR_SIZE, CHAR_STYLE, artHeight, artTopTrim, npcVisualPos,
   worldToClient, clientToWorld, zoomAt, fitAll, resetCamera,
   isForcedLandscape, viewportToLocal, localToViewport, stageBox, serverNow,
   findPath, walkable, idxOf, sendMove,
@@ -6496,6 +6587,7 @@ window.__porong = {
     return this.buildingPoint(id);
   },
   get smoothing() { return ctx.imageSmoothingEnabled; },
+  labelGeometry,
   get worldScale() { return RS; },
   get spriteSizes() { return Object.fromEntries(Object.entries(ART).filter(([, a]) => a.ready).map(([k, a]) => [k, [a.img.naturalWidth, a.img.naturalHeight]])); },
   get missionTab() { return missionTab; },

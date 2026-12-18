@@ -194,6 +194,82 @@ ENV_THEME_PROBE_JS = r"""(theme) => {
 }"""
 
 
+# 좌상단 마을 이름·재화(#hud)와 참여자·날씨(#onlineBar)가 세로로 쌓여 절대 겹치지 않는지 (무대 로컬 좌표)
+TOP_STACK_JS = r"""() => {
+  const P = window.__porong;
+  const loc = (el) => {
+    const r = el.getBoundingClientRect();
+    const a = P.viewportToLocal(r.left, r.top), b = P.viewportToLocal(r.right, r.bottom);
+    return { l: Math.min(a.x, b.x), t: Math.min(a.y, b.y), r: Math.max(a.x, b.x), b: Math.max(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
+  };
+  const hud = document.getElementById('hud'), bar = document.getElementById('onlineBar');
+  if (!hud || !bar) return { ok: false, err: 'missing' };
+  const H = loc(hud), O = loc(bar);
+  const vis = getComputedStyle(bar).display !== 'none' && O.w > 0 && O.h > 0;
+  const wrap = document.getElementById('topLeft');
+  const stacked = !!(wrap && wrap.contains(hud) && wrap.contains(bar));
+  const overlap = H.w > 0 && O.w > 0 ? Math.min(H.b, O.b) - Math.max(H.t, O.t) : 0;
+  return {
+    ok: vis && H.w > 0 && H.h > 0 && stacked && overlap <= 0,
+    gap: Math.round((O.t - H.b) * 100) / 100,
+    overlap: Math.round(overlap * 100) / 100,
+    visible: vis, stacked,
+    hud: { l: Math.round(H.l), t: Math.round(H.t), r: Math.round(H.r), b: Math.round(H.b), h: Math.round(H.h) },
+    online: { l: Math.round(O.l), t: Math.round(O.t), r: Math.round(O.r), b: Math.round(O.b), h: Math.round(O.h) },
+    text: (hud.innerText || '').replace(/\s+/g, ' ').slice(0, 24) + ' / ' + (bar.innerText || '').replace(/\s+/g, ' ').slice(0, 24)
+  };
+}"""
+
+# NPC·플레이어 이름표가 스프라이트의 '실제 머리 꼭대기(불투명 픽셀)'보다 위에 떠 있는지 — 스프라이트 픽셀에서 직접 잰다
+NPC_LABEL_JS = r"""async () => {
+  const P = window.__porong, S = P.S;
+  const trimCache = {};
+  async function trimOf(key) {
+    if (key in trimCache) return trimCache[key];
+    let ratio = 0;
+    try {
+      const img = new Image();
+      img.src = '/assets/' + P.ART_DEF[key];
+      await img.decode();
+      const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+      const w = Math.min(96, iw), h = Math.max(1, Math.round(w * ih / iw));
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const g = c.getContext('2d', { willReadFrequently: true });
+      g.drawImage(img, 0, 0, w, h);
+      const d = g.getImageData(0, 0, w, h).data;
+      for (let y = 0; y < h; y++) {
+        let n = 0;
+        for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 24 && ++n >= 2) { ratio = y / h; break; }
+        if (ratio > 0) break;
+      }
+    } catch (e) { ratio = 0; }
+    trimCache[key] = ratio;
+    return ratio;
+  }
+  const lg = P.labelGeometry();
+  const out = { npcs: [], people: [], zoom: Math.round(S.zoom * 100) / 100 };
+  for (const it of lg.npcs) {
+    const n = S.npcs.find(x => x.id === it.id);
+    if (!n) continue;
+    const rp = S.npcRoam.get(n.id) || { x: n.x + 0.5, y: n.y + 0.5 };
+    const { sx, sy } = P.tileScreen(rp.x, rp.y, 0);
+    const h = P.artHeight(it.sprite);
+    const trim = await trimOf(it.sprite);
+    // 실제로 그려지는 머리 꼭대기: 바닥(sy+12) - 높이 + drawWalkSprite 상체 여백 0.9 + 위쪽 투명 여백
+    const headTop = P.worldToClient(sx, sy + 12 - h + 0.9 + trim * h).y;
+    const labelBottom = it.label.b;
+    const gap = headTop - labelBottom;
+    out.npcs.push({ id: it.id, name: it.name, sprite: it.sprite, h: Math.round(h * 10) / 10,
+                    labelBottom: Math.round(labelBottom * 10) / 10, headTop: Math.round(headTop * 10) / 10,
+                    gap: Math.round(gap * 10) / 10, overlap: labelBottom > headTop + 0.25 });
+  }
+  for (const it of lg.people) {
+    out.people.push({ id: it.id, style: it.style, mine: !!it.mine, gap: Math.round(it.gap * 10) / 10, overlap: it.gap < -0.25 });
+  }
+  return out;
+}"""
+
+
 def start_from_splash(page):
     """스플래시/타이틀 화면이 보이면 '터치하여 시작'을 눌러 로비로 들어간다"""
     if page.locator("#splashStart").is_visible():
@@ -308,6 +384,40 @@ def main():
             join_as(page, f"테스터{w}", "slime" if w % 2 else "fox", room="VIEWPORT-TEST")
             page.wait_for_timeout(700)
             page.screenshot(path=os.path.join(OUT, f"{name}-game.png"))
+
+            # ---------- 좌상단 스택: 마을 이름·재화(#hud)와 참여자·날씨(#onlineBar)가 겹치지 않는다 ----------
+            ts0 = page.evaluate(TOP_STACK_JS)
+            ok(f"{name}: 좌상단 #hud–#onlineBar 겹침 없음(가로·세로 모두 0px 이상)",
+               bool(ts0.get("ok")) and ts0.get("gap", -1) >= 0 and ts0.get("overlap", 1) <= 0 and ts0.get("stacked"),
+               json.dumps(ts0, ensure_ascii=False))
+
+            # ---------- NPC·내 이름표가 스프라이트 실제 머리 꼭대기 위에 뜬다(겹침 0px) ----------
+            lg0 = page.evaluate(NPC_LABEL_JS)
+            ok(f"{name}: 주민 NPC 8명 이름표가 모두 머리 꼭대기 위(겹침 0px)",
+               len(lg0.get("npcs") or []) == 8 and all(not x["overlap"] for x in lg0.get("npcs") or []),
+               json.dumps([x for x in (lg0.get("npcs") or []) if x["overlap"]][:3], ensure_ascii=False))
+            ok(f"{name}: NPC 이름표–머리 사이 여백 2px 이상(머리 위에 붙지 않음)",
+               all(x["gap"] >= 2 for x in lg0.get("npcs") or []),
+               json.dumps({x["name"]: x["gap"] for x in (lg0.get("npcs") or [])}, ensure_ascii=False))
+            ok(f"{name}: 내 이름표도 머리 꼭대기 위(겹침 0px · 여백 2px 이상)",
+               bool(lg0.get("people")) and all((not x["overlap"]) and x["gap"] >= 2 for x in lg0.get("people") or []),
+               json.dumps(lg0.get("people"), ensure_ascii=False))
+            if name in ("land915", "phone360"):
+                # 키가 큰 NPC(꽃지기 char_florist)로 확대해서도 이름표가 머리·모자 꼭대기 위에 뜨는지
+                cam0 = page.evaluate("[window.__porong.S.cam.x, window.__porong.S.cam.y, window.__porong.S.zoom]")
+                page.evaluate("""() => {
+                  const P = window.__porong, S = P.S;
+                  const n = S.npcs.find(x => x.sprite === 'char_florist') || S.npcs[0];
+                  S.npcRoam.set(n.id, { x: n.x + 0.5, y: n.y + 0.5, tx: n.x + 0.5, ty: n.y + 0.5 });
+                  const t = P.tileScreen(n.x + 0.5, n.y + 0.5, 0); P.setCamera(t.sx, t.sy - 40, 2.0);
+                }""")
+                page.wait_for_timeout(320)
+                lgz = page.evaluate(NPC_LABEL_JS)
+                fl = next((x for x in (lgz.get("npcs") or []) if x["sprite"] == "char_florist"), None)
+                ok(f"{name}: 확대(2.0×)에서도 키 큰 NPC(꽃지기) 이름표가 머리 꼭대기 위(겹침 0px)",
+                   bool(fl) and (not fl["overlap"]) and fl["gap"] >= 2, json.dumps(fl, ensure_ascii=False))
+                page.evaluate("(c) => window.__porong.setCamera(c[0], c[1], c[2])", cam0)
+                page.wait_for_timeout(120)
             box = page.locator("#world").bounding_box()
             ok(f"{name}: 캔버스가 화면 전체를 채움(화면 좌표)",
                box and abs(box["width"] - w) <= 1 and abs(box["height"] - h) <= 1, json.dumps(box))
@@ -398,6 +508,10 @@ def main():
                 for th, label in (("warm", "따뜻한 나무"), ("bright", "화사한 아침"), ("sage", "눈 편한 숲"), ("dark", "아늑한 밤나무")):
                     page.click(f'#uiThemeGrid .ui-theme-card[data-ui-theme="{th}"]'); page.wait_for_timeout(260)
                     probe = page.evaluate(THEME_PROBE_JS, th)
+                    ts_th = page.evaluate(TOP_STACK_JS)
+                    ok(f"{name}: UI 색감 {label} 좌상단 #hud–#onlineBar 겹침 없음",
+                       bool(ts_th.get("ok")) and ts_th.get("gap", -1) >= 0 and ts_th.get("overlap", 1) <= 0 and ts_th.get("stacked"),
+                       json.dumps(ts_th, ensure_ascii=False))
                     ok(f"{name}: UI 색감 {label} 적용(data-ui-theme)", probe.get("theme") == th, json.dumps(probe, ensure_ascii=False))
                     ok(f"{name}: UI 색감 {label} 저장(localStorage)", probe.get("stored") == th, str(probe.get("stored")))
                     ok(f"{name}: UI 색감 {label} 카드 한 장만 선택", probe.get("onCount") == 1 and probe.get("onIs") == th,
@@ -808,6 +922,29 @@ def main():
             all_errors[name] = errors
             ctx.close()
 
+        # ---------- 1-2) 데스크톱 뷰포트(1024×600 · 1440×900): 좌상단 겹침 0 · 이름표 겹침 0 (4종 색감) ----------
+        _dsk = [s.strip() for s in os.environ.get("UI_VPS", "").split(",") if s.strip()]
+        if PART in ("all", "viewports") and (not _dsk or any(x.startswith("desktop") for x in _dsk)):
+            for (w, h, name) in [(1024, 600, "desktop1024"), (1440, 900, "desktop1440")]:
+                ctx, page, errors = new_context(browser, w, h)
+                join_as(page, f"테스터{w}", "traveler", room="VIEWPORT-TEST")
+                page.wait_for_timeout(500)
+                ok(f"{name}: 좌상단 #hud–#onlineBar 세로 스택", page.evaluate(TOP_STACK_JS).get("stacked") is True)
+                for th, label in (("warm", "따뜻한 나무"), ("bright", "화사한 아침"), ("sage", "눈 편한 숲"), ("dark", "아늑한 밤나무")):
+                    page.evaluate("(t) => window.__porong.setUiTheme(t, false)", th); page.wait_for_timeout(180)
+                    ts_th = page.evaluate(TOP_STACK_JS)
+                    ok(f"{name}: UI 색감 {label} 좌상단 #hud–#onlineBar 겹침 없음",
+                       bool(ts_th.get("ok")) and ts_th.get("gap", -1) >= 0 and ts_th.get("overlap", 1) <= 0,
+                       json.dumps(ts_th, ensure_ascii=False))
+                page.evaluate("() => window.__porong.setUiTheme('warm', false)"); page.wait_for_timeout(160)
+                lgd = page.evaluate(NPC_LABEL_JS)
+                ok(f"{name}: 주민 NPC·내 이름표 머리 위 배치(겹침 0px)",
+                   len(lgd.get("npcs") or []) == 8 and all(not x["overlap"] for x in lgd.get("npcs") or [])
+                   and all((not x["overlap"]) and x["gap"] >= 2 for x in lgd.get("people") or []),
+                   json.dumps([x for x in (lgd.get("npcs") or []) if x["overlap"]][:2], ensure_ascii=False))
+                ok(f"{name}: 콘솔 에러 없음", not errors, "; ".join(errors[:3]))
+                ctx.close()
+
         if PART == "viewports":
             browser.close()
             _print_summary()
@@ -1002,11 +1139,27 @@ def main():
            page.evaluate("window.__porong.S.blockSel") is None and page.evaluate("window.__porong.S.tool") is None)
 
         # 접이식 패널: 다시 누르면 닫힘, 다른 버튼 열면 이전 닫힘, 바깥 탭하면 닫힘
-        page.click("#btnEmote"); page.wait_for_timeout(150)
+        ok("😊 감정 팝오버는 처음엔 보이지 않음", not page.is_visible("#emoteBar"))
+        page.click("#btnEmote"); page.wait_for_timeout(200)
         ok("😊 감정 팝오버 펼침", page.evaluate("document.getElementById('emoteBar').classList.contains('open')"))
+        _eb = page.locator("#emoteBar").bounding_box()
+        ok("😊 감정 팝오버가 실제로 보임(표시·0보다 큰 상자·버튼 5개)",
+           page.is_visible("#emoteBar") and _eb and _eb["width"] > 50 and _eb["height"] > 20
+           and page.locator("#emoteBar .emote").count() == 5, json.dumps(_eb))
         ok("다른 버튼 열면 이전 패널 닫힘", not page.evaluate("document.getElementById('buildDrawer').classList.contains('open')"))
-        page.click("#btnEmote"); page.wait_for_timeout(150)
+        page.click("#btnEmote"); page.wait_for_timeout(180)
         ok("같은 버튼 다시 누르면 닫힘", not page.evaluate("document.getElementById('emoteBar').classList.contains('open')"))
+        ok("감정 팝오버 닫히면 다시 보이지 않음", not page.is_visible("#emoteBar"))
+        # 😊 감정을 고르면 내 머리 위에 이모지가 뜨고(S.emotes) 팝오버가 닫힌다
+        page.click("#btnEmote"); page.wait_for_timeout(180)
+        page.click('#emoteBar .emote[data-emote="🎉"]'); page.wait_for_timeout(350)
+        emo = page.evaluate("""() => { const P = window.__porong; const e = P.S.emotes.get(P.S.me.id); return e ? { emoji: e.emoji, age: performance.now() - e.at } : null; }""")
+        ok("감정 선택(🎉) → 내 감정 이모지 표시(S.emotes) · 팝오버 닫힘",
+           bool(emo) and emo["emoji"] == "🎉" and emo["age"] < 1500
+           and not page.evaluate("document.getElementById('emoteBar').classList.contains('open')"), json.dumps(emo))
+        page.wait_for_timeout(2800)
+        _age = page.evaluate("""() => { const P = window.__porong; const e = P.S.emotes.get(P.S.me.id); return e ? performance.now() - e.at : 999999; }""")
+        ok("감정 이모지는 2.6초 동안만 표시(그 뒤 그리기 종료)", (_age or 0) > 2600, str(_age))
         page.click("#btnChat"); page.wait_for_timeout(200)
         ok("💬 채팅 드로어 펼침", page.evaluate("document.getElementById('chatDock').classList.contains('open')"))
         page.click("#btnPeople"); page.wait_for_timeout(200)
@@ -1306,6 +1459,17 @@ def main():
         pres = pageB.evaluate("window.__porong.S.presence")
         dadp = [x for x in pres if x["id"] == pageA.evaluate("window.__porong.S.me.id")]
         ok("이동 실시간 반영(B 서버 상태)", bool(dadp) and dadp[0]["place"] == pageA.evaluate("window.__porong.S.place"), json.dumps(dadp))
+
+        # 감정 이모지: 같은 마을(A → B 방문 중)에서 실시간 전달
+        pageA.click("#btnEmote"); pageA.wait_for_timeout(250)
+        ok("A: 😊 감정 팝오버 실제 표시", pageA.is_visible("#emoteBar") and bool(pageA.locator("#emoteBar").bounding_box()))
+        pageA.click('#emoteBar .emote[data-emote="🎉"]'); pageB.wait_for_timeout(600)
+        _aid = pageA.evaluate("window.__porong.S.me.id")
+        _ea = pageA.evaluate("""() => { const P = window.__porong; const e = P.S.emotes.get(P.S.me.id); return e ? e.emoji : null; }""")
+        _eb2 = pageB.evaluate("""(id) => { const e = window.__porong.S.emotes.get(id); return e ? { emoji: e.emoji, age: performance.now() - e.at } : null; }""", _aid)
+        ok("감정 이모지(🎉) → 나(A)와 같은 마을 친구(B) 화면에 실시간 전달",
+           _ea == "🎉" and bool(_eb2) and _eb2["emoji"] == "🎉" and _eb2["age"] < 2000,
+           f"A={_ea} B={json.dumps(_eb2, ensure_ascii=False)}")
 
         # 소식꾼: A → B, B 화면에 도착, 인사
         pageA.click("#btnPeople"); pageA.wait_for_timeout(250)

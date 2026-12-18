@@ -41,6 +41,20 @@ def main():
         ok("관계 태그 UI·배지 없음", pg.locator("#relChips, #relCustom, .rel-chip, .rel-badge").count() == 0
            and "관계" not in pg.inner_text("#game") and "관계" not in pg.inner_text("#joinScreen"))
 
+        # 0) 😊 감정(이모지) 팝오버: 감정 버튼을 누르면 실제로 보이고, 고르면 내 머리 위에 이모지가 뜬다
+        ok("처음에는 감정 팝오버가 보이지 않음", not pg.is_visible("#emoteBar"))
+        pg.click("#btnEmote"); pg.wait_for_timeout(260)
+        ebox = pg.locator("#emoteBar").bounding_box()
+        ok("😊 감정 버튼 → 팝오버가 실제로 보임", pg.is_visible("#emoteBar") and bool(ebox) and ebox["width"] > 10 and ebox["height"] > 10
+           and pg.locator("#emoteBar .emote").count() == 5, json.dumps(ebox))
+        pg.screenshot(path=os.path.join(OUT, "flow-emote-open.png"))
+        pg.click('#emoteBar .emote[data-emote="✨"]'); pg.wait_for_timeout(420)
+        em = pg.evaluate("""() => { const P = window.__porong; const e = P.S.emotes.get(P.S.me.id); return e ? { emoji: e.emoji, age: performance.now() - e.at } : null; }""")
+        ok("감정 선택 → 내 이모지 ✨ 표시(S.emotes)", bool(em) and em["emoji"] == "✨" and em["age"] < 2000, json.dumps(em))
+        ok("감정 선택 후 팝오버 닫힘", not pg.evaluate("document.getElementById('emoteBar').classList.contains('open')")
+           and not pg.is_visible("#emoteBar"))
+        pg.screenshot(path=os.path.join(OUT, "flow-emote-popped.png"))
+
         # 1) 상점: 별빛 충전 → 코인 교환 → 자재 구매 → 쿠폰
         gem0 = pg.evaluate("window.__porong.S.me.gems")
         pg.click("#gemChip"); pg.wait_for_timeout(400)
