@@ -203,7 +203,7 @@ with sync_playwright() as p:
     pg.wait_for_timeout(350)
     old_ask_id = pg.evaluate("window.__porong.npcAsk && window.__porong.npcAsk.id")
     pg.evaluate("window.__porong.sendMsg({ t: 'npc_approach_now' })")
-    try: pg.wait_for_function("(old) => { const P=window.__porong; return P.npcAsk && P.npcAsk.id !== old && document.querySelectorAll('.npc-bubble').length > 0; }", arg=old_ask_id, timeout=12000)
+    try: pg.wait_for_function("(old) => { const P=window.__porong; return P.npcAsk && P.npcAsk.id !== old && !!document.querySelector(`.npc-bubble[data-npc=\"${P.npcAsk.npcId}\"]`); }", arg=old_ask_id, timeout=12000)
     except Exception: pass
     pg.wait_for_timeout(300)
     if pg.locator(".npc-bubble").count():
