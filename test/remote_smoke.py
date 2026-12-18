@@ -298,7 +298,11 @@ async def main():
                 await w1.send(json.dumps({"t": "move", "x": stand[0] + 0.5, "y": stand[1] + 0.5, "dir": "down", "moving": False}))
                 await asyncio.sleep(0.2)
                 await w1.send(json.dumps({"t": "tree", "idx": tidx}))
-                fx2 = await wait_for(w1, "fx", lambda m: m.get("kind") == "tree")
+                try:
+                    fx2 = await wait_for(w1, "fx", lambda m: m.get("kind") == "tree")
+                except (TimeoutError, asyncio.TimeoutError):
+                    results.append("       (stage: fx tree timeout)")
+                    raise
                 you2 = await wait_for(w1, "you", lambda m: bool((m.get("me", {}).get("treeCd") or {})))
                 check("나무 수확 보상(wood·coins) + treeCd", fx2.get("wood", 0) >= 2 and fx2.get("coins", 0) >= 4 and str(tidx) in you2["me"]["treeCd"], json.dumps(fx2, ensure_ascii=False)[:160])
                 await w1.send(json.dumps({"t": "tree", "idx": tidx}))
@@ -312,11 +316,13 @@ async def main():
 
             # 프로필 수정: 외형 변경 (관계 항목 없음)
             await w1.send(json.dumps({"t": "profile", "patch": {"style": "mushroom"}}))
-            while True:
-                mm = json.loads(await asyncio.wait_for(w1.recv(), timeout=10))
-                if mm.get("t") == "you" and mm.get("me", {}).get("style") == "mushroom":
-                    break
-            check("프로필에서 외형 변경", mm["me"].get("style") == "mushroom" and "relationship" not in mm["me"])
+            mm = None
+            try:
+                mm = await wait_for(w1, "you", lambda m: m.get("me", {}).get("style") == "mushroom", timeout=12)
+            except (TimeoutError, asyncio.TimeoutError):
+                pass
+            check("프로필에서 외형 변경", bool(mm) and mm["me"].get("style") == "mushroom" and "relationship" not in mm["me"],
+                  json.dumps(mm, ensure_ascii=False)[:120] if mm else "timeout")
 
         # 토큰 재접속(저장 프로필 반영)
         st_r, rr = join("스모크지우", "slime", token=a["token"])

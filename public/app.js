@@ -321,34 +321,28 @@ function paintTop(g, kind, p, v) {
   g.clip();
 
   if (kind === 'w') {
-    /* ---- 맑은 개울: 타일이 반복돼 보이지 않게 거의 평평한 물결 ---- */
+    /* ---- 맑은 개울: 타일 경계가 보이지 않도록 거의 단색 물 + 아주 옅은 물결 ---- */
     g.fillStyle = p.top;
     g.fillRect(0, 0, W, H);
-    const shade = g.createLinearGradient(0, 0, 0, H);
-    shade.addColorStop(0, 'rgba(255,255,255,.10)');
-    shade.addColorStop(0.55, 'rgba(255,255,255,0)');
-    shade.addColorStop(1, 'rgba(10,50,70,.10)');
-    g.fillStyle = shade;
-    g.fillRect(0, 0, W, H);
-    // 일부 타일에만 은은한 반짝임 — 반복 패턴을 흐트러뜨린다
-    if (v % 2 === 0) softBlob(g, W * (0.3 + rnd() * 0.4), H * (0.3 + rnd() * 0.4), W * 0.5, H * 0.5, p.foam, 0.10);
-    if (v === 3) softBlob(g, W * 0.6, H * 0.6, W * 0.4, H * 0.4, p.deep, 0.14);
-    // 잔물결
-    g.lineCap = 'round';
-    for (let i = 0; i < 2; i++) {
-      const y = H * (0.3 + rnd() * 0.45);
-      const x0 = W * (0.18 + rnd() * 0.4);
-      g.strokeStyle = i % 2 ? 'rgba(255,255,255,.16)' : 'rgba(255,255,255,.10)';
+    if (v === 0) softBlob(g, W * 0.4, H * 0.45, W * 0.55, H * 0.5, p.top2, 0.10);
+    if (v === 3) softBlob(g, W * 0.62, H * 0.55, W * 0.5, H * 0.45, p.deep, 0.10);
+    // 잔물결은 일부 타일에만 — 반복 패턴이 눈에 띄지 않게
+    if (v === 1 || v === 4) {
+      g.lineCap = 'round';
+      const y = H * (0.34 + rnd() * 0.3);
+      const x0 = W * (0.2 + rnd() * 0.3);
+      g.strokeStyle = 'rgba(255,255,255,.14)';
       g.lineWidth = 2;
       g.beginPath();
       g.moveTo(x0, y);
-      g.quadraticCurveTo(x0 + W * 0.12, y - H * 0.05, x0 + W * 0.24, y + 0.5);
+      g.quadraticCurveTo(x0 + W * 0.1, y - H * 0.05, x0 + W * 0.2, y + 0.5);
       g.stroke();
     }
-    for (let i = 0; i < 2; i++) {
-      const x = W * (0.2 + rnd() * 0.6), y = H * (0.2 + rnd() * 0.6);
-      g.fillStyle = 'rgba(255,255,255,.30)';
-      g.beginPath(); g.ellipse(x, y, 2, 1, 0, 0, Math.PI * 2); g.fill();
+    if (v === 2) {
+      g.fillStyle = 'rgba(255,255,255,.22)';
+      g.beginPath();
+      g.ellipse(W * (0.3 + rnd() * 0.4), H * (0.35 + rnd() * 0.3), 2.2, 1.1, 0, 0, Math.PI * 2);
+      g.fill();
     }
   } else if (kind === 's') {
     /* ---- 돌길 (조약돌) ---- */
