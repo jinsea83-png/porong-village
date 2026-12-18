@@ -13,7 +13,7 @@ import {
   checkIn, missionsView, claimMission, attendReward, plantCrop, tendCrop, harvestCrop,
   gardenView, kstDate, kstWeekKey, JOB_POOL, CROPS, GARDEN_PLOTS, ATTEND_DAYS
 } from '../src/world.js';
-import { generateVillage, blockProtected, BLOCK, MAP_N, blockCount, MAP_TILES, PLAZA, GH } from '../src/terrain.js';
+import { generateVillage, blockProtected, BLOCK, MAP_N, blockCount, MAP_TILES, PLAZA, GH, isVillageRoad, isYardTile, PRESET_ORDER, countWater } from '../src/terrain.js';
 
 const PORT = 4311;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -251,6 +251,49 @@ const run = async () => {
       }
       check('시작 광장에서 모든 건물 앞마당까지 걸어갈 수 있음', bldgs.every(b => seen.has(b.door.y * MAP_N + b.door.x)),
         bldgs.filter(b => !seen.has(b.door.y * MAP_N + b.door.x)).map(b => b.id).join(','));
+
+      // ---- 계획형 마을: 길·문·노드 100% 도달 ----
+      const roadTiles = [];
+      for (let y = 0; y < MAP_N; y++) for (let x = 0; x < MAP_N; x++) if (isVillageRoad(x, y)) roadTiles.push([x, y]);
+      check('계획형 마을 길(광장 테두리·순환로·대로) 타일 존재', roadTiles.length >= 150, String(roadTiles.length));
+      check('모든 건물 문(door)이 길 타일 위', bldgs.every(b => isVillageRoad(b.door.x, b.door.y)
+        && (tiles[b.door.y * MAP_N + b.door.x] === 's' || tiles[b.door.y * MAP_N + b.door.x] === 'p')),
+        bldgs.map(b => `${b.id}:${tiles[b.door.y * MAP_N + b.door.x]}`).join(' '));
+      check('모든 길 타일이 시작 광장에서 걸어서 닿음', roadTiles.every(([x, y]) => bldgs.some(b => b.x === x && b.y === y) || seen.has(y * MAP_N + x)),
+        roadTiles.filter(([x, y]) => !seen.has(y * MAP_N + x)).slice(0, 6).join(' '));
+      check('모든 자재 노드가 시작 광장에서 걸어서 닿음', Object.keys(w0.village.map.nodes).every(k => seen.has(Number(k))),
+        Object.keys(w0.village.map.nodes).filter(k => !seen.has(Number(k))).slice(0, 6).join(','));
+      check('길·앞마당에 장식(나무·바위)이 막고 있지 않음', (w0.village.map.decs || []).every(d => !isVillageRoad(d.x, d.y) && !isYardTile(d.x, d.y)),
+        (w0.village.map.decs || []).filter(d => isVillageRoad(d.x, d.y) || isYardTile(d.x, d.y)).slice(0, 5).map(d => `${d.x},${d.y}`).join(' '));
+
+      // 여러 프리셋 × 시드 스윕: 건물 문·길·노드 100% 도달 · 물 20~60%
+      const sweepBad = [];
+      for (const preset of PRESET_ORDER) for (const sd of [11, 222, 3333, 44444, 555555, 987654]) {
+        const v = generateVillage(preset, sd);
+        const bset = new Set(v.buildings.map(b => b.y * MAP_N + b.x));
+        const okTile = (x, y) => x >= 0 && y >= 0 && x < MAP_N && y < MAP_N && v.tiles[y * MAP_N + x] !== 'w'
+          && !GH.some(([gx, gy]) => gx === x && gy === y) && !bset.has(y * MAP_N + x);
+        const reach = new Set([25 * MAP_N + 22]); const qq = [[22, 25]];
+        for (let h = 0; h < qq.length; h++) {
+          const [cx, cy] = qq[h];
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const nx = cx + dx, ny = cy + dy;
+            if (!okTile(nx, ny)) continue;
+            const k = ny * MAP_N + nx;
+            if (reach.has(k)) continue;
+            reach.add(k); qq.push([nx, ny]);
+          }
+        }
+        const doorsOk = v.buildings.length === 10 && v.buildings.every(b => reach.has(b.door.y * MAP_N + b.door.x));
+        const nodesOk = Object.keys(v.nodes).length === 64 && Object.keys(v.nodes).every(k => reach.has(Number(k)));
+        let roadsOk = true;
+        for (let y = 0; y < MAP_N && roadsOk; y++) for (let x = 0; x < MAP_N; x++) {
+          if (isVillageRoad(x, y) && !bset.has(y * MAP_N + x) && !reach.has(y * MAP_N + x)) { roadsOk = false; break; }
+        }
+        const w = countWater(v.tiles) / MAP_TILES;
+        if (!doorsOk || !nodesOk || !roadsOk || w < 0.2 || w > 0.6) sweepBad.push(`${preset}/${sd}`);
+      }
+      check('프리셋 5종 × 시드 6종: 건물 문·길·노드 100% 도달 · 물 20~60%', sweepBad.length === 0, sweepBad.join(','));
     }
 
     // ---- 주민 NPC 8명 (집 8채에 입주) ----
@@ -279,6 +322,69 @@ const run = async () => {
     check('welcome 수신(지우)', !!wA.welcome?.me?.id);
     check('welcome 수신(민수)', !!wB.welcome?.me?.id);
     check('welcome에 role/curfew 없음', !('role' in wA.welcome.me) && !('curfew' in wA.welcome) && !('child' in wA.welcome.me));
+
+    // ---- 친구 코드 · 놀러가기(같은 방/다른 방) · OG 메타 ----
+    {
+      const aCode = w0.me.friendCode;
+      check('친구 코드 발급(PRG-XXXX)', /^PRG-[A-HJ-NP-Z2-9]{4}$/.test(aCode || ''), String(aCode));
+      check('친구 코드는 플레이어마다 고유', !!aCode && !!jB.snapshot.me.friendCode && aCode !== jB.snapshot.me.friendCode,
+        `${aCode} vs ${jB.snapshot.me.friendCode}`);
+      const bNick = rejoin.body.snapshot.me.nick;
+      const fRes = await fetch(`${BASE}/api/friend/${encodeURIComponent(jB.snapshot.me.friendCode)}`);
+      const fJ = await fRes.json();
+      check('/api/friend/:code → 친구 마을·방 정보', fRes.status === 200 && fJ.ok && fJ.nick === bNick && fJ.room === 'PORONG-HOME', JSON.stringify(fJ));
+      const fBad = await fetch(`${BASE}/api/friend/PRG-ZZZZ`);
+      check('/api/friend/:code 없는 코드 404', fBad.status === 404);
+      const ogHtml = await (await fetch(`${BASE}/?visit=${encodeURIComponent(jB.snapshot.me.friendCode)}`)).text();
+      check('OG 메타: 친구 코드 초대 제목·설명·이미지·URL', ogHtml.includes('property="og:title"') && ogHtml.includes('친구 코드')
+        && ogHtml.includes('assets/og-share.png') && ogHtml.includes(`?visit=${jB.snapshot.me.friendCode}`) && ogHtml.includes('twitter:card'), 'og');
+      check('OG 썸네일 이미지 서빙(og-share.png)', (await fetch(`${BASE}/assets/og-share.png`)).status === 200);
+
+      const joinCRes = await fetch(`${BASE}/api/join`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ room: 'VISIT-OTHER', nick: '초대친구', style: 'leaf' })
+      });
+      const joinC = await joinCRes.json();
+      const codeC = joinC.snapshot?.me?.friendCode;
+      check('다른 방 친구 입장·친구 코드 발급', joinCRes.status === 200 && /^PRG-[A-HJ-NP-Z2-9]{4}$/.test(codeC || ''), JSON.stringify(joinC.code || codeC));
+
+      const mV1 = a.mark(); a.send({ t: 'visit_code', code: jB.snapshot.me.friendCode });
+      const pl1 = await a.waitFor('place', 4000, m => m.place === jB.playerId, mV1).catch(() => null);
+      check('친구 코드로 같은 방 친구 마을 놀러가기', !!pl1 && pl1.village?.ownerId === jB.playerId && pl1.village?.ownerNick === bNick,
+        JSON.stringify(pl1 && { place: pl1.place, owner: pl1.village?.ownerNick }));
+      const mHome1 = a.mark(); a.send({ t: 'goto', place: jA.playerId });
+      const plHome1 = await a.waitFor('place', 4000, m => m.place === jA.playerId, mHome1);
+      check('내 마을로 돌아가기(goto)', plHome1.place === jA.playerId && plHome1.village?.ownerId === jA.playerId);
+
+      const keyC = `VISIT-OTHER:${joinC.playerId}`;
+      const mV2 = a.mark(); a.send({ t: 'visit_code', code: codeC });
+      const pl2 = await a.waitFor('place', 4000, m => m.place === keyC, mV2).catch(() => null);
+      check('다른 방 친구 코드로 놀러가기(방 넘어 방문)', !!pl2 && pl2.village?.ownerId === keyC && pl2.village?.ownerNick === '초대친구',
+        JSON.stringify(pl2 && { place: pl2.place, owner: pl2.village?.ownerNick }));
+      if (pl2) {
+        const cNpc = pl2.village.npcs[0];
+        a.send({ t: 'move', x: cNpc.x + 0.5, y: cNpc.y + 0.5, dir: 'down', moving: false });
+        await sleep(150);
+        const mVT = a.mark(); a.send({ t: 'npc_talk', npcId: cNpc.id });
+        const dlgV = await a.waitFor('npc-dialogue', 4000, null, mVT).catch(() => null);
+        check('놀러 간 마을 주민과 대화(선택지 2개 · visit)', !!dlgV && dlgV.choices?.length === 2 && !!dlgV.line && dlgV.visit === true,
+          JSON.stringify(dlgV && { n: dlgV.choices?.length, visit: dlgV.visit }));
+        const mVC = a.mark(); a.send({ t: 'npc_choice', npcId: cNpc.id, choice: 'warm' });
+        const dlgV2 = await a.waitFor('npc-dialogue', 4000, null, mVC).catch(() => null);
+        check('놀러 간 주민과 다정한 대화 → 호감도 상승(+8~15)', !!dlgV2 && dlgV2.delta >= 8 && dlgV2.delta <= 15,
+          JSON.stringify(dlgV2 && { d: dlgV2.delta }));
+        const mVR = a.mark(); a.send({ t: 'sync' });
+        const wC = await a.waitFor('welcome', 3000, null, mVR);
+        check('놀러 간 마을 주민 호감도가 그 마을에 반영', (wC.welcome.village.npcs.find(n => n.id === cNpc.id)?.affinity || 0) > 0,
+          JSON.stringify(wC.welcome.village.npcs.map(n => [n.id, n.affinity])));
+      }
+      const mHome2 = a.mark(); a.send({ t: 'goto', place: jA.playerId });
+      const plHome2 = await a.waitFor('place', 4000, m => m.place === jA.playerId, mHome2);
+      check('놀러갔다가 내 마을로 복귀', plHome2.place === jA.playerId);
+      const mVBad = a.mark(); a.send({ t: 'visit_code', code: 'PRG-ZZZZ' });
+      const badVisit = await a.waitFor('toast', 3000, m => m.kind === 'bad', mVBad).catch(() => null);
+      check('없는 친구 코드는 안내(toast)', !!badVisit && badVisit.code === 'no-friend', JSON.stringify(badVisit));
+    }
 
     // ---- 채팅 ----
     const mChat = b.mark();
@@ -341,14 +447,16 @@ const run = async () => {
       const mTalk1 = a.mark();
       a.send({ t: 'npc_talk', npcId: npcA.id });
       const dlg1 = await a.waitFor('npc-dialogue', 3000, null, mTalk1);
-      check('NPC 대화 시작: 인사 + 선택지 4개 + 호감도 0', dlg1.phase === 'open' && dlg1.choices.length === 4 && dlg1.npc.affinity === 0 && !!dlg1.line,
+      check('NPC 대화 시작: 인사 + 선택지 2개 + 호감도 0', dlg1.phase === 'open' && dlg1.choices.length === 2 && dlg1.npc.affinity === 0 && !!dlg1.line,
         JSON.stringify({ phase: dlg1.phase, n: dlg1.choices?.length, line: dlg1.line }));
+      check('선택지는 다정·퉁명 2가지', dlg1.choices.every(c => ['warm', 'rude'].includes(c.key)) && dlg1.choices.some(c => c.key === 'warm') && dlg1.choices.some(c => c.key === 'rude'),
+        JSON.stringify(dlg1.choices?.map(c => c.key)));
 
       const mC1 = a.mark();
       a.send({ t: 'npc_choice', npcId: npcA.id, choice: 'warm' });
       const r1 = await a.waitFor('npc-dialogue', 3000, null, mC1);
-      check('다정한 대답 → 호감도 상승(+8~15) + 2턴 질문', r1.phase === 'reply' && r1.delta >= 8 && r1.delta <= 15 && !!r1.question && r1.choices.length === 4,
-        JSON.stringify({ delta: r1.delta, aff: r1.npc.affinity, q: r1.question }));
+      check('다정한 대답 → 호감도 상승(+8~15) + 2턴 질문(선택지 2개)', r1.phase === 'reply' && r1.delta >= 8 && r1.delta <= 15 && !!r1.question && r1.choices.length === 2 && r1.choices.every(c => ['warm', 'rude'].includes(c.key)),
+        JSON.stringify({ delta: r1.delta, aff: r1.npc.affinity, q: r1.question, n: r1.choices?.length }));
       const affAfterWarm = r1.npc.affinity;
       const mC2 = a.mark();
       a.send({ t: 'npc_choice', npcId: npcA.id, choice: 'warm' });

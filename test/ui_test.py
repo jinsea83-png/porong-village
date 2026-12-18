@@ -11,6 +11,7 @@
 """
 import json
 import os
+import re
 import sys
 from playwright.sync_api import sync_playwright
 
@@ -234,15 +235,16 @@ def main():
               P.S.ws.send(JSON.stringify({ t: 'npc_talk', npcId: n.id }));
             }""")
             page.wait_for_selector("#mNpc.open", timeout=5000); page.wait_for_timeout(300)
-            ok(f"{name}: 주민 NPC 대화 모달(초상화·호감도·선택지 4)",
-               page.locator("#npcChoices .npc-choice").count() == 4 and page.evaluate("document.getElementById('npcPortrait').naturalWidth") > 0
-               and "이웃" in page.inner_text("#npcTier") and page.inner_text("#npcAffNum").strip() == "0",
+            ok(f"{name}: 주민 NPC 대화 모달(초상화·호감도·선택지 2)",
+               page.locator("#npcChoices .npc-choice").count() == 2 and page.evaluate("document.getElementById('npcPortrait').naturalWidth") > 0
+               and "이웃" in page.inner_text("#npcTier") and page.inner_text("#npcAffNum").strip() == "0"
+               and sorted(page.evaluate("Array.from(document.querySelectorAll('#npcChoices .npc-choice')).map(b=>b.dataset.choice)")) == ["rude", "warm"],
                page.inner_text("#npcName"))
             nfit = page.evaluate("""() => { const c = document.querySelector('#mNpc .modal-card').getBoundingClientRect(); const a = document.getElementById('app').getBoundingClientRect(); return [c.width, c.height, a.width, a.height]; }""")
             ok(f"{name}: NPC 대화 모달이 무대 안에 들어옴", nfit[0] <= nfit[2] + 1 and nfit[1] <= nfit[3] + 1, json.dumps(nfit))
             page.click('#npcChoices .npc-choice[data-choice="warm"]'); page.wait_for_timeout(600)
             ok(f"{name}: 다정한 대답 선택 → 호감도 상승 표시 + 2턴 질문", page.is_visible("#npcDelta") and page.is_visible("#npcQuestion")
-               and page.locator("#npcChoices .npc-choice").count() == 4 and page.inner_text("#npcAffNum").strip() != "0",
+               and page.locator("#npcChoices .npc-choice").count() == 2 and page.inner_text("#npcAffNum").strip() != "0",
                page.inner_text("#npcAffNum"))
             if name == "land915":
                 page.screenshot(path=os.path.join(EVID, "porong-npc-dialogue.png"))
@@ -315,10 +317,60 @@ def main():
         npt = page.evaluate(f"window.__porong.npcPoint('{npc_id}')")
         page.mouse.click(npt["x"], npt["y"])
         page.wait_for_selector("#mNpc.open", timeout=6000); page.wait_for_timeout(300)
-        ok("🙂 주민 NPC 탭 → 걸어가서 대화 모달 열림(선택지 4 · 호감도 0)",
-           page.locator("#npcChoices .npc-choice").count() == 4 and page.inner_text("#npcAffNum").strip() == "0",
+        ok("🙂 주민 NPC 탭 → 걸어가서 대화 모달 열림(선택지 2 · 호감도 0)",
+           page.locator("#npcChoices .npc-choice").count() == 2 and page.inner_text("#npcAffNum").strip() == "0",
            page.inner_text("#npcTitle"))
         page.click("#mNpc .x"); page.wait_for_timeout(150)
+
+        # ---- 3D SNG 아이콘 · 친구 코드(설정) · 놀러가기(마을회관) · ?visit= 초대 링크 ----
+        ic = page.evaluate("Array.from(document.querySelectorAll('#hud img.ui-ic, #topActions img, #leftActions img, #btnHarvest img')).map(i => [i.getAttribute('src'), i.naturalWidth])")
+        ok("HUD·버튼 3D 아이콘 로드", len(ic) >= 12 and all(w > 0 for _, w in ic), json.dumps(ic[:4]))
+        page.click("#btnMission"); page.wait_for_timeout(400)
+        micon = page.evaluate("Array.from(document.querySelectorAll('#missionBody img')).map(i => i.naturalWidth)")
+        ok("미션 보드 3D 아이콘(퀘스트 배지·보상) 로드", len(micon) >= 8 and all(w > 0 for w in micon), str(micon[:6]))
+        page.click('#missionTabs .tab[data-mtab="attend"]'); page.wait_for_timeout(300)
+        aicon = page.evaluate("Array.from(document.querySelectorAll('#missionBody .attend-cell .aicon')).map(i => i.naturalWidth)")
+        ok("출석판 20칸 3D 보상 아이콘 로드", len(aicon) == 20 and all(w > 0 for w in aicon), str(aicon[:6]))
+        page.click("#mMission .x"); page.wait_for_timeout(200)
+        page.click("#btnSettings"); page.wait_for_timeout(300)
+        fc = page.inner_text("#myFriendCode").strip()
+        ok("설정 모달에 내 친구 코드 표시(PRG-XXXX)", bool(re.match(r"^PRG-[A-HJ-NP-Z2-9]{4}$", fc)), fc)
+        inv = page.evaluate("window.__porong.invitePayload()")
+        ok("친구코드 복사 페이로드(?visit= 링크 + 초대문구)", inv["code"] == fc and ("?visit=" + fc) in inv["url"] and fc in inv["text"] and "포롱 온실 마을" in inv["text"],
+           json.dumps(inv, ensure_ascii=False)[:160])
+        page.click("#copyFriendCode"); page.wait_for_timeout(400)
+        ok("친구코드 복사 → 안내 토스트", "복사" in page.inner_text("#toast .t"), page.inner_text("#toast .t"))
+        page.click("#mSettings .x"); page.wait_for_timeout(200)
+        friend = page.evaluate("""async () => {
+          const r = await fetch('/api/join', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({room:'UI-VISIT-ROOM', nick:'초대친구', style:'leaf'})});
+          const j = await r.json();
+          return { code: j.snapshot.me.friendCode, id: j.playerId, nick: j.snapshot.me.nick };
+        }""")
+        ok("다른 방 친구 코드 준비", bool(friend) and friend.get("code", "").startswith("PRG-"), json.dumps(friend))
+        page.evaluate("window.__porong.openTownHall()"); page.wait_for_timeout(300)
+        page.click('#thTabs .tab[data-thtab="visit"]'); page.wait_for_timeout(300)
+        page.fill("#visitCodeInput", friend["code"]); page.click("#visitGoBtn"); page.wait_for_timeout(1300)
+        ok("마을회관 놀러가기 탭 → 친구 코드로 방문", page.evaluate("window.__porong.S.place") == "UI-VISIT-ROOM:" + friend["id"]
+           and page.evaluate("window.__porong.S.village.ownerNick") == "초대친구", str(page.evaluate("window.__porong.S.place")))
+        ok("놀러가기 HUD 표시 + 내 마을로 돌아가기 버튼", page.is_visible("#visitBar") and page.is_visible("#visitHomeBtn")
+           and "초대친구" in page.inner_text("#visitText"), page.inner_text("#visitText"))
+        page.screenshot(path=os.path.join(OUT, "visit-hud.png"))
+        page.click("#visitHomeBtn"); page.wait_for_timeout(1100)
+        ok("내 마을로 돌아가기 → HUD 숨김", page.evaluate("window.__porong.S.place") == page.evaluate("window.__porong.S.me.id")
+           and not page.is_visible("#visitBar"))
+        # ?visit= 초대 링크: 로비 배너 → 입장하면 바로 친구 마을로
+        ctxV, pageV, errV = new_context(browser, 915, 412)
+        pageV.goto(BASE + "/?visit=" + friend["code"], wait_until="networkidle"); pageV.wait_for_timeout(500)
+        pageV.click("#splashStart"); pageV.wait_for_timeout(400)
+        ok("?visit= 초대 링크: 로비에 친구 코드 배너", pageV.is_visible("#joinVisit") and friend["code"] in pageV.inner_text("#joinVisit"),
+           pageV.inner_text("#joinVisit") if pageV.is_visible("#joinVisit") else "hidden")
+        pageV.fill("#roomCode", "UI-VISIT-JOIN"); pageV.fill("#nickInput", "초대손님")
+        pageV.click(".style-card[data-style=\"mushroom\"]")
+        pageV.click("#joinBtn"); pageV.wait_for_selector("#game:not(.hidden)", timeout=8000); pageV.wait_for_timeout(1500)
+        ok("?visit= 입장 직후 친구 마을로 자동 이동", pageV.evaluate("window.__porong.S.place") == "UI-VISIT-ROOM:" + friend["id"]
+           and pageV.is_visible("#visitBar"), str(pageV.evaluate("window.__porong.S.place")))
+        ok("?visit= 자동 방문 중 콘솔 에러 없음", not errV, "; ".join(errV[:3]))
+        ctxV.close()
 
         # 휠 줌
         z0 = page.evaluate("window.__porong.S.zoom")

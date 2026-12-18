@@ -825,14 +825,12 @@ export const NPC_TEMPLATES = [
 
 export const NPC_BY_ID = Object.fromEntries(NPC_TEMPLATES.map(t => [t.id, t]));
 
-/* ---------- 첫 대화 선택지 (공통 · 4가지 태도) ---------- */
+/* ---------- 첫 대화 선택지 (공통 · 2가지 태도) ---------- */
 export const ROUND1_CHOICES = [
   { key: 'warm', tone: '다정', emoji: '💚', hint: '호감 ↑', text: '안녕하세요! 오늘 하루도 좋은 일만 가득하시길 바라요 😊' },
-  { key: 'playful', tone: '장난', emoji: '😜', hint: '호감 ↑', text: '안녕! 오늘도 멋지게 빛나고 있네요 ㅎㅎ' },
-  { key: 'neutral', tone: '무던', emoji: '🙂', hint: '호감 소폭 ↑', text: '어… 안녕하세요. 뭐 하고 계세요?' },
-  { key: 'rude', tone: '무례', emoji: '😒', hint: '호감 ↓', text: '바빠서요. 용건만 짧게 말해 주세요.' }
+  { key: 'rude', tone: '퉁명', emoji: '😒', hint: '호감 ↓', text: '어… 바빠서요. 용건만 짧게 말해 주세요.' }
 ];
-const CHOICE_KEYS = ['warm', 'playful', 'neutral', 'rude'];
+const CHOICE_KEYS = ['warm', 'rude'];
 
 /* ---------- 마을회관 파티 ---------- */
 export const PARTY_COST = { coins: 120, wood: 15, seed: 15, stone: 15 };
@@ -1058,6 +1056,88 @@ export function chooseNpcReply(p, r, npcId, choiceKey, meView, cfg = {}, now = D
   });
   if (meView) events.push({ toPlayer: p.id, msg: { t: 'you', me: meView(p) } });
   return { ok: true, delta: actualDelta, affinity: npc.affinity, movedOut, events };
+}
+
+/* ---------- 놀러온 친구 마을 주민과 인사하기 (방문 대화) ----------
+   방문객(visitor)은 호스트(owner) 마을의 주민과 2지선다로 대화한다.
+   호감도는 호스트 주민에게 반영되고, 대화 진행 상태(visitTalk)는 방문객에게 둔다.
+   방문 대화에서는 이사(moveOut)가 일어나지 않는다. */
+export function visitTalkToNpc(owner, visitor, npcId, pos, now = Date.now()) {
+  ensureNpcState(owner, now);
+  const npc = (owner.npcs || []).find(n => n.id === npcId);
+  if (!npc) return { ok: false, code: 'no-npc', error: '그 주민은 지금 마을에 없어요.' };
+  if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)
+    || Math.abs(pos.x - (npc.x + 0.5)) > TALK_RANGE || Math.abs(pos.y - (npc.y + 0.5)) > TALK_RANGE) {
+    return { ok: false, code: 'too-far', error: '주민에게 가까이 걸어가야 말을 걸 수 있어요.' };
+  }
+  const t = templateOf(npc);
+  const tier = tierOf(npc.affinity);
+  const first = (npc.talkCount || 0) === 0;
+  const line = first ? t.firstMeet : pick(t.openings[tier.key]);
+  visitor.visitTalk = { ownerId: owner.id, npcId: npc.id, round: 1, at: now };
+  return {
+    ok: true,
+    events: [{
+      toPlayer: visitor.id,
+      msg: {
+        t: 'npc-dialogue', visit: true, visitorId: visitor.id, npc: npcView(npc), first, phase: 'open', round: 1,
+        line, question: null, choices: ROUND1_CHOICES.map(c => ({ key: c.key, tone: c.tone, emoji: c.emoji, hint: c.hint, text: c.text })),
+        delta: 0, closed: false, movedOut: false
+      }
+    }]
+  };
+}
+
+export function visitChooseNpcReply(owner, visitor, npcId, choiceKey, now = Date.now()) {
+  ensureNpcState(owner, now);
+  const npc = (owner.npcs || []).find(n => n.id === npcId);
+  if (!npc) return { ok: false, code: 'no-npc', error: '그 주민은 지금 마을에 없어요.' };
+  const vt = visitor.visitTalk;
+  if (!vt || vt.ownerId !== owner.id || vt.npcId !== npcId || now - vt.at > 10 * 60 * 1000) {
+    return { ok: false, code: 'no-talk', error: '대화가 끊겼어요. 다시 말을 걸어 주세요.' };
+  }
+  if (!CHOICE_KEYS.includes(choiceKey)) return { ok: false, code: 'bad-choice', error: '알 수 없는 대답이에요.' };
+  const t = templateOf(npc);
+  const round = vt.round;
+  let delta;
+  if (choiceKey === 'warm') delta = 8 + crypto.randomInt(0, 8);        // +8 ~ +15
+  else if (choiceKey === 'playful' || choiceKey === 'neutral') delta = 3 + crypto.randomInt(0, 3);
+  else delta = -(25 + crypto.randomInt(0, 16));                        // -25 ~ -40
+  const before = npc.affinity;
+  npc.affinity = clampAffinity(npc.affinity + delta);
+  const actualDelta = npc.affinity - before;
+  npc.talkCount = (npc.talkCount || 0) + 1;
+  if (npc.affinity >= FRIEND_AT && !npc.nextProactiveAt) npc.nextProactiveAt = now + 120000;
+  const tierAfter = tierOf(npc.affinity);
+  const events = [];
+  let line = '';
+  let question = null;
+  let choices = [];
+  let closed = false;
+  if (round === 1) {
+    line = t.replies[choiceKey];
+    question = t.topic.q;
+    choices = CHOICE_KEYS.map(key => {
+      const c = ROUND1_CHOICES.find(x => x.key === key);
+      return { key, tone: c.tone, emoji: c.emoji, hint: c.hint, text: t.topic.choices[key] };
+    });
+    visitor.visitTalk = { ownerId: owner.id, npcId: npc.id, round: 2, at: now };
+  } else {
+    const closeKey = npc.affinity >= FRIEND_AT ? 'high' : npc.affinity >= 0 ? 'mid' : 'low';
+    line = `${t.topicReplies[choiceKey]} ${t.close[closeKey]}`;
+    closed = true;
+    visitor.visitTalk = null;
+  }
+  events.push({
+    toPlayer: visitor.id,
+    msg: {
+      t: 'npc-dialogue', visit: true, visitorId: visitor.id, npc: npcView(npc), phase: closed ? 'close' : 'reply', round,
+      line, question, choices, delta: actualDelta, affinity: npc.affinity,
+      tier: { key: tierAfter.key, label: tierAfter.label, emoji: tierAfter.emoji, desc: tierAfter.desc },
+      closed, movedOut: false
+    }
+  });
+  return { ok: true, delta: actualDelta, affinity: npc.affinity, events };
 }
 
 export function giveNpcGift(p, r, npcId, itemId, pos, meView, cfg = {}, now = Date.now()) {

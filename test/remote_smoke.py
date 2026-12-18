@@ -131,9 +131,19 @@ async def main():
           man_r.status_code == 200 and man.get("orientation") == "landscape" and man.get("display") in ("fullscreen", "standalone"),
           json.dumps({k: man.get(k) for k in ("orientation", "display")}, ensure_ascii=False))
     check("manifest.json: 이름·아이콘", man.get("name") == "포롱 온실 마을" and len(man.get("icons", [])) >= 2, str(man.get("icons")))
-    for asset in ("/assets/splash-bg.png", "/assets/icon-192.png", "/assets/icon-512.png"):
+    for asset in ("/assets/splash-bg.png", "/assets/icon-192.png", "/assets/icon-512.png", "/assets/og-share.png"):
         rr = requests.get(BASE + asset, timeout=60)
         check(f"에셋 서빙 {asset}", rr.status_code == 200 and len(rr.content) > 1000, f"{rr.status_code} {len(rr.content)}")
+    ui_assets = ["ui_coin", "ui_gem", "ui_seed", "ui_wood", "ui_stone", "ui_water", "ui_chest", "ui_mission", "ui_mail",
+                 "ui_people", "ui_chat", "ui_fullscreen", "ui_settings", "ui_build", "ui_emote", "ui_greenhouse",
+                 "ui_shop", "ui_townhall", "ui_gift", "ui_badge_shovel", "ui_badge_axe", "ui_badge_chat",
+                 "ui_badge_greenhouse", "ui_stamp"]
+    ui_bad = []
+    for u in ui_assets:
+        rr = requests.get(f"{BASE}/assets/{u}.png", timeout=60)
+        if rr.status_code != 200 or len(rr.content) < 3000:
+            ui_bad.append((u, rr.status_code, len(rr.content)))
+    check("3D UI 아이콘 24종 서빙(ui_*.png)", not ui_bad, json.dumps(ui_bad))
     sprites = ["/assets/greenhouse.png", "/assets/house1.png", "/assets/house2.png", "/assets/house3.png", "/assets/house4.png",
                "/assets/shop.png", "/assets/townhall.png", "/assets/tree-apple.png",
                "/assets/tree-oak.png", "/assets/bush-flower.png", "/assets/rock.png", "/assets/log.png", "/assets/seeds.png",
@@ -166,6 +176,8 @@ async def main():
     me_b = (b.get("snapshot") or {}).get("me", {})
     check("닉네임·외형 저장 · 관계 필드 없음", me_a.get("nick") == "스모크지우" and me_a.get("style") == "slime" and "relationship" not in me_a and "relationship" not in me_b)
     check("플레이어 ID 고유", a.get("playerId") != b.get("playerId") and str(a.get("playerId", "")).startswith("p_"))
+    check("친구 코드 발급(PRG-XXXX) · 플레이어마다 고유", bool(__import__("re").match(r"^PRG-[A-HJ-NP-Z2-9]{4}$", me_a.get("friendCode") or ""))
+          and me_a.get("friendCode") != me_b.get("friendCode"), f"{me_a.get('friendCode')} / {me_b.get('friendCode')}")
     check("스냅샷에 role/child/curfew 없음", all(k not in me_a for k in ("role", "child", "curfew")))
     check("랜덤 직업(칭호) 보유", me_a.get("job") in (meta.get("jobs") or []), str(me_a.get("job")))
     ms = me_a.get("missions") or {}
@@ -195,6 +207,11 @@ async def main():
     check("건물 앞마당(door) 비어 있음", all(tiles[b["door"]["y"] * N + b["door"]["x"]] != "w" for b in bldgs))
     for bl in bldgs:
         EXTRA_BLOCKED.add((bl["x"], bl["y"]))
+    door_reach = all(reachable(tiles, 22, 25, b["door"]["x"], b["door"]["y"]) for b in bldgs)
+    check("시작 광장에서 모든 건물 문(door)까지 물에 막히지 않고 도달", door_reach,
+          str([(b.get("id"), b["door"]) for b in bldgs if not reachable(tiles, 22, 25, b["door"]["x"], b["door"]["y"])]))
+    nodes_unreach = [k for k in nodes if not reachable(tiles, 22, 25, int(k) % N, int(k) // N)]
+    check("모든 자재 노드 100% 도달 가능", len(nodes_unreach) == 0, str(nodes_unreach[:6]))
     npcs_a = village_a.get("npcs") or []
     check("초기 주민 NPC 8명 (집 8채 · 템플릿 8종 · 호감도 0 이웃)",
           len(npcs_a) == 8 and len({n.get("templateId") for n in npcs_a}) == 8
@@ -220,6 +237,37 @@ async def main():
             check("채팅 실시간 동기화", "스모크" in ch.get("msg", {}).get("text", ""), ch.get("msg", {}).get("text", ""))
             check("채팅 메시지에 style · 관계 없음", ch.get("msg", {}).get("style") == "slime" and "relationship" not in ch.get("msg", {}))
 
+            # ---- 친구 코드 · 놀러가기 · OG 메타 ----
+            code_b = me_b.get("friendCode")
+            fr = requests.get(f"{BASE}/api/friend/{code_b}", timeout=30)
+            fj = fr.json()
+            check("/api/friend/:code → 친구 마을 정보", fr.status_code == 200 and fj.get("ok") and fj.get("nick") == "스모크민수", json.dumps(fj, ensure_ascii=False)[:160])
+            og = requests.get(f"{BASE}/?visit={code_b}", timeout=60).text
+            check("OG 메타(?visit=): 친구 코드 초대 제목·og:image·og:url·twitter:card",
+                  'property="og:title"' in og and "친구 코드" in og and "/assets/og-share.png" in og
+                  and f"?visit={code_b}" in og and "twitter:card" in og, "og tags")
+            await w1.send(json.dumps({"t": "visit_code", "code": code_b}))
+            vp = await wait_for(w1, "place", lambda m: m.get("place") == b["playerId"], timeout=15)
+            check("친구 코드로 놀러가기(place 전환)", vp.get("village", {}).get("ownerId") == b["playerId"]
+                  and vp.get("village", {}).get("ownerNick") == "스모크민수", json.dumps(vp.get("place")))
+            # 놀러 간 마을 주민과 대화 (호스트 스모크민수의 주민)
+            nb = (b.get("snapshot") or {}).get("village", {}).get("npcs") or []
+            if nb:
+                h_npc = nb[0]
+                await w1.send(json.dumps({"t": "move", "x": h_npc["x"] + 0.5, "y": h_npc["y"] + 0.5, "dir": "down", "moving": False}))
+                await asyncio.sleep(0.2)
+                await w1.send(json.dumps({"t": "npc_talk", "npcId": h_npc["id"]}))
+                vd = await wait_for(w1, "npc-dialogue", timeout=10)
+                check("놀러 간 마을 주민 대화(선택지 2 · visit)", vd.get("visit") is True and len(vd.get("choices") or []) == 2,
+                      json.dumps({"n": len(vd.get("choices") or []), "visit": vd.get("visit")}))
+                await w1.send(json.dumps({"t": "npc_choice", "npcId": h_npc["id"], "choice": "warm"}))
+                vd2 = await wait_for(w1, "npc-dialogue", timeout=10)
+                check("놀러 간 주민 다정 대화 → 호감도 상승(+8~15)", 8 <= vd2.get("delta", 0) <= 15, str(vd2.get("delta")))
+            hm = None
+            await w1.send(json.dumps({"t": "goto", "place": a["playerId"]}))
+            hm = await wait_for(w1, "place", lambda m: m.get("place") == a["playerId"], timeout=10)
+            check("놀러갔다가 내 마을로 돌아가기", hm.get("village", {}).get("ownerId") == a["playerId"])
+
             await w2.send(json.dumps({"t": "goto", "place": a["playerId"]}))
             pl = await wait_for(w2, "place")
             check("마을 방문(goto)", pl.get("village", {}).get("ownerId") == a["playerId"],
@@ -240,12 +288,13 @@ async def main():
             await asyncio.sleep(0.2)
             await w1.send(json.dumps({"t": "npc_talk", "npcId": npc0["id"]}))
             dlg = await wait_for(w1, "npc-dialogue")
-            check("NPC 대화 시작(인사 + 선택지 4 · 호감도 0)",
-                  dlg.get("phase") == "open" and len(dlg.get("choices") or []) == 4 and dlg.get("npc", {}).get("affinity") == 0,
+            check("NPC 대화 시작(인사 + 선택지 2 · 호감도 0)",
+                  dlg.get("phase") == "open" and len(dlg.get("choices") or []) == 2 and dlg.get("npc", {}).get("affinity") == 0
+                  and all(c.get("key") in ("warm", "rude") for c in (dlg.get("choices") or [])),
                   json.dumps(dlg.get("npc", {}).get("name"), ensure_ascii=False))
             await w1.send(json.dumps({"t": "npc_choice", "npcId": npc0["id"], "choice": "warm"}))
             dlg2 = await wait_for(w1, "npc-dialogue")
-            check("다정한 대답 → 호감도 상승(+8~15) + 2턴 질문", 8 <= dlg2.get("delta", 0) <= 15 and dlg2.get("question") and len(dlg2.get("choices") or []) == 4,
+            check("다정한 대답 → 호감도 상승(+8~15) + 2턴 질문(선택지 2)", 8 <= dlg2.get("delta", 0) <= 15 and dlg2.get("question") and len(dlg2.get("choices") or []) == 2,
                   json.dumps({"delta": dlg2.get("delta"), "aff": dlg2.get("npc", {}).get("affinity")}))
             await w1.send(json.dumps({"t": "npc_choice", "npcId": npc0["id"], "choice": "warm"}))
             dlg3 = await wait_for(w1, "npc-dialogue")

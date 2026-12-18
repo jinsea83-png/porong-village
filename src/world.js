@@ -13,7 +13,7 @@ import {
   GIFT_ITEMS, GIFT_ORDER, NPC_TEMPLATES, TIERS, PARTY_COST, PARTY_BOOST,
   AFFINITY_MIN, AFFINITY_MAX, FRIEND_AT, MOVE_OUT_AT,
   ensureNpcState, npcPublicList, townhallView, talkToNpc, chooseNpcReply, giveNpcGift,
-  claimNpcGift, hostParty, tickNpcs, advanceNpcDays
+  claimNpcGift, hostParty, tickNpcs, advanceNpcDays, visitTalkToNpc, visitChooseNpcReply
 } from './npc.js';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -145,6 +145,34 @@ function ensureRoom(code, name) {
 }
 export const getRoom = code => STATE.rooms[String(code || '').toUpperCase()] || null;
 
+/* ---------- 친구 코드 (친구코드 → 마을/방) ---------- */
+const FRIEND_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+/** 'prg-ab3d' / 'AB3D' → 'PRG-AB3D' */
+export function normalizeFriendCode(code) {
+  const raw = String(code == null ? '' : code).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const body = raw.startsWith('PRG') ? raw.slice(3) : raw;
+  return body ? `PRG-${body.slice(0, 4)}` : '';
+}
+export function findPlayerByFriendCode(code) {
+  const norm = normalizeFriendCode(code);
+  if (!norm || !STATE) return null;
+  for (const r of Object.values(STATE.rooms || {})) {
+    for (const p of Object.values(r.players || {})) {
+      if (p.friendCode === norm) return { room: r, player: p };
+    }
+  }
+  return null;
+}
+function newFriendCode() {
+  for (let i = 0; i < 200; i++) {
+    let s = '';
+    for (let k = 0; k < 4; k++) s += FRIEND_ALPHABET[crypto.randomInt(0, FRIEND_ALPHABET.length)];
+    const code = `PRG-${s}`;
+    if (!findPlayerByFriendCode(code)) return code;
+  }
+  return `PRG-${String(Date.now()).slice(-4)}`;
+}
+
 /* ---------- 플레이어 ---------- */
 function newSeed() {
   return crypto.randomInt(1, 2 ** 31 - 1);
@@ -156,6 +184,7 @@ function migrateState(state) {
   for (const r of Object.values(state.rooms || {})) {
     for (const p of Object.values(r.players || {})) {
       if (!p.style) p.style = legacy[p.role] || 'traveler';
+      if (!p.friendCode) p.friendCode = newFriendCode();
       if (!p.job) p.job = JOB_POOL[crypto.randomInt(0, JOB_POOL.length)];
       if (!p.missions) p.missions = { daily: { date: kstDate(), prog: {}, claimed: {} }, weekly: { week: kstWeekKey(), prog: {}, claimed: {} } };
       if (!p.attend) p.attend = { month: kstDate().slice(0, 7), count: 0, last: null };
@@ -238,6 +267,7 @@ function freshPlayer({ id, nick, style, avatar }) {
   const p = {
     id,
     token: crypto.randomUUID(),
+    friendCode: newFriendCode(),
     nick,
     style,
     avatar: sanitizeAvatar(avatar),
@@ -348,6 +378,7 @@ export function findPlayer(roomCode, playerIdOrToken) {
 export function meView(p) {
   return {
     id: p.id, nick: p.nick, style: p.style, avatar: p.avatar, lang: p.lang,
+    friendCode: p.friendCode || null,
     job: p.job || JOB_POOL[0],
     autoTranslate: p.autoTranslate,
     gems: p.gems, coins: p.coins, mats: p.mats, rare: p.rare,
@@ -381,19 +412,47 @@ export function publicPlayers(r) {
   }));
 }
 
+/** 마을 자리(place) 해석 — 같은 방이면 playerId, 다른 방 놀러가기는 "ROOM:playerId" */
+export function resolvePlace(r, place) {
+  const s = String(place || '');
+  const i = s.indexOf(':');
+  if (i > 0) {
+    const rc = s.slice(0, i).toUpperCase();
+    const pid = s.slice(i + 1);
+    const rr = getRoom(rc);
+    if (rr && rr.players[pid]) return { room: rr, owner: rr.players[pid], key: s };
+  }
+  if (r && r.players[s]) return { room: r, owner: r.players[s], key: s };
+  return null;
+}
+
+/** 친구 코드로 놀러 갈 마을 찾기 */
+export function visitByCode(code) {
+  const norm = normalizeFriendCode(code);
+  const found = norm ? findPlayerByFriendCode(norm) : null;
+  if (!found) {
+    return { ok: false, code: 'no-friend', error: norm ? `친구 코드 ${norm} 를 찾을 수 없어요. 코드를 다시 확인해 주세요.` : '친구 코드를 입력해 주세요.' };
+  }
+  return { ok: true, room: found.room, player: found.player, friendCode: norm };
+}
+
 export function villageView(r, ownerId) {
-  const p = r.players[ownerId];
-  if (!p) return null;
-  const scouts = Object.values(r.players)
-    .filter(x => x.scout.run && x.scout.run.toId === ownerId && x.scout.run.arrived)
+  const res = resolvePlace(r, ownerId);
+  if (!res) return null;
+  const { room, owner: p, key } = res;
+  const scouts = Object.values(room.players)
+    .filter(x => x.scout.run && x.scout.run.toId === p.id && x.scout.run.arrived)
     .map(x => ({
       fromId: x.id, fromNick: x.nick, avatar: x.avatar,
       endAt: x.scout.run.endAt, greets: x.scout.run.greets || 0,
       greetedByMe: false
     }));
   return {
-    ownerId: p.id,
+    ownerId: key,
+    ownerPlayerId: p.id,
     ownerNick: p.nick,
+    friendCode: p.friendCode || null,
+    roomCode: room.code,
     villageName: `${p.nick}의 온실 마을`,
     preset: p.preset,
     presetName: PRESETS[p.preset]?.name || p.preset,
@@ -1251,6 +1310,16 @@ export function talkNpc(p, r, npcId, pos) {
   return out;
 }
 
+/** 놀러 간 마을의 주민과 대화 (같은 방이면 그 주민과, 다른 방이면 방문 대화로) */
+export function talkNpcAt(p, r, place, npcId, pos) {
+  const res = resolvePlace(r, place);
+  if (!res) return { ok: false, code: 'no-village', error: '그 마을은 지금 없어요.' };
+  if (res.owner.id === p.id) return talkNpc(p, r, npcId, pos);
+  const out = visitTalkToNpc(res.owner, p, npcId, pos);
+  if (out.ok) { bumpMission(p, 'social'); saveSoon(); }
+  return out;
+}
+
 export function chooseNpc(p, r, npcId, choiceKey) {
   const out = chooseNpcReply(p, r, npcId, choiceKey, meView, CONFIG);
   if (out.ok) {
@@ -1258,6 +1327,15 @@ export function chooseNpc(p, r, npcId, choiceKey) {
     out.events = fixNpcEvents(out.events, r, p.id);
     saveSoon();
   }
+  return out;
+}
+
+export function chooseNpcAt(p, r, place, npcId, choiceKey) {
+  const res = resolvePlace(r, place);
+  if (!res) return { ok: false, code: 'no-village', error: '그 마을은 지금 없어요.' };
+  if (res.owner.id === p.id) return chooseNpc(p, r, npcId, choiceKey);
+  const out = visitChooseNpcReply(res.owner, p, npcId, choiceKey);
+  if (out.ok) { bumpMission(p, 'social'); saveSoon(); }
   return out;
 }
 

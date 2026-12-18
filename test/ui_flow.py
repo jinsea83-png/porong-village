@@ -95,7 +95,7 @@ def main():
           P.S.ws.send(JSON.stringify({ t: 'npc_talk', npcId: n.id }));
         }""")
         pg.wait_for_selector("#mNpc.open", timeout=5000); pg.wait_for_timeout(300)
-        ok("주민 NPC 대화 모달(선택지 4 · 호감도 0)", pg.locator("#npcChoices .npc-choice").count() == 4 and pg.inner_text("#npcAffNum").strip() == "0",
+        ok("주민 NPC 대화 모달(선택지 2 · 호감도 0)", pg.locator("#npcChoices .npc-choice").count() == 2 and pg.inner_text("#npcAffNum").strip() == "0",
            pg.inner_text("#npcTitle"))
         pg.click('#npcChoices .npc-choice[data-choice="warm"]'); pg.wait_for_timeout(700)
         aff1 = pg.inner_text("#npcAffNum").strip()
@@ -201,10 +201,13 @@ def main():
         pg.screenshot(path=os.path.join(OUT, "flow-chat.png"))
         pg.click("#btnChat"); pg.wait_for_timeout(300)
 
-        # 4) ⚙️ 설정 모달: 테마 저장 + 닉네임/관계 변경 (어린이/취침 설정 없음)
+        # 4) ⚙️ 설정 모달: 테마 저장 + 닉네임/관계 변경 (어린이/취침 설정 없음) + 친구 코드
         pg.click("#btnSettings"); pg.wait_for_timeout(300)
         settings_text = pg.inner_text("#mSettings")
         ok("설정에 어린이/취침/부모확인 없음", all(k not in settings_text for k in ["어린이", "취침", "부모", "이용 시간"]))
+        ok("설정에 내 친구 코드 표시", pg.inner_text("#myFriendCode").strip().startswith("PRG-"), pg.inner_text("#myFriendCode").strip())
+        pg.click("#copyFriendCode"); pg.wait_for_timeout(400)
+        ok("친구코드 복사 버튼 → 안내", "복사" in pg.inner_text("#toast .t"), pg.inner_text("#toast .t"))
         pg.click('#themeGrid .theme-card[data-theme="cbb"]'); pg.wait_for_timeout(300)
         pg.fill("#setNick", "플로우2")
         pg.select_option("#setStyle", "slime")

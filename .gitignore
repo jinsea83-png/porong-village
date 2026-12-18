@@ -7,3 +7,8 @@ browser/
 tools/raw3d/
 tools/preview3d/
 tmp-art/
+
+# 생성 원본(로컬 전용) · 파이썬 캐시
+tools/raw_ui/
+tools/preview_ui/
+tools/__pycache__/

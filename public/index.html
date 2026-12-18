@@ -9,6 +9,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" type="image/png" href="/assets/icon-192.png">
+<!--OG_META-->
 <link rel="apple-touch-icon" href="/assets/icon-192.png">
 <title>포롱 온실 마을 — 함께 가꾸는 실시간 마을</title>
 <link rel="stylesheet" href="/style.css">
@@ -52,6 +53,8 @@
         <p class="join-sub">누구나 이름을 짓고 함께 가꾸는 실시간 마을</p>
       </div>
     </div>
+
+    <div id="joinVisit" class="join-visit hidden"></div>
 
     <div class="join-body">
       <div class="field">
@@ -106,36 +109,43 @@
 
   <!-- 상단 왼쪽: 재화 -->
   <div id="hud" class="hud-pill">
-    <div class="brand-mini"><span class="logo">🌱</span><b>포롱 온실 마을</b><small id="villageMeta" hidden>—</small></div>
+    <div class="brand-mini"><span class="logo"><img src="/assets/ui_greenhouse.png" alt=""></span><b>포롱 온실 마을</b><small id="villageMeta" hidden>—</small></div>
     <div class="hud-cur" id="curBar">
       <button class="chip gem" id="gemChip" title="별빛 보석 · 모의 충전">
-        <span>✦</span><b id="curGem">30</b><span class="plus">+</span>
+        <img class="ui-ic" src="/assets/ui_gem.png" alt="별빛 보석"><b id="curGem">30</b><span class="plus">+</span>
       </button>
-      <div class="chip coin"><span>🪙</span><b id="curCoin">0</b></div>
-      <div class="chip mat"><span>🌿</span><b id="curMat">0</b></div>
+      <div class="chip coin"><img class="ui-ic" src="/assets/ui_coin.png" alt="코인"><b id="curCoin">0</b></div>
+      <div class="chip mat" id="matChip"><img class="ui-ic" src="/assets/ui_wood.png" alt="목재"><b id="curWood">0</b><img class="ui-ic" src="/assets/ui_seed.png" alt="꽃씨"><b id="curSeed">0</b><img class="ui-ic" src="/assets/ui_stone.png" alt="돌"><b id="curStone">0</b></div>
     </div>
-    <button class="round-btn shop" id="btnShop" aria-label="상점" title="상점">🪙</button>
+    <button class="round-btn shop" id="btnShop" aria-label="상점" title="상점"><img src="/assets/ui_shop.png" alt=""></button>
   </div>
 
   <!-- 상단 오른쪽: 참여자 · 채팅 · 설정 -->
   <div id="topActions">
     <button class="round-btn mission-btn" id="btnMission" aria-label="미션" title="미션 · 출석">
-      📋<i id="missionDot" class="reddot hidden"></i>
+      <img src="/assets/ui_mission.png" alt=""><i id="missionDot" class="reddot hidden"></i>
     </button>
     <button class="round-btn mail-btn" id="btnMail" aria-label="우편함" title="우편함 · 이웃 선물">
-      📬<i id="mailDot" class="cnt hidden">0</i>
+      <img src="/assets/ui_mail.png" alt=""><i id="mailDot" class="cnt hidden">0</i>
     </button>
     <button class="round-btn" id="btnPeople" aria-label="참여자" title="참여자" aria-pressed="false">
-      👥<i id="peopleCount" class="cnt">1</i>
+      <img src="/assets/ui_people.png" alt=""><i id="peopleCount" class="cnt">1</i>
     </button>
     <button class="round-btn" id="btnChat" aria-label="채팅" title="채팅" aria-pressed="false">
-      💬<i id="chatBadge" class="badge hidden">0</i>
+      <img src="/assets/ui_chat.png" alt=""><i id="chatBadge" class="badge hidden">0</i>
     </button>
-    <button class="round-btn" id="btnFullscreen" aria-label="전체화면 가로" title="전체화면 가로" aria-pressed="false">⛶</button>
-    <button class="round-btn" id="btnSettings" aria-label="설정" title="설정">⚙️</button>
+    <button class="round-btn" id="btnFullscreen" aria-label="전체화면 가로" title="전체화면 가로" aria-pressed="false"><img src="/assets/ui_fullscreen.png" alt=""></button>
+    <button class="round-btn" id="btnSettings" aria-label="설정" title="설정"><img src="/assets/ui_settings.png" alt=""></button>
   </div>
 
   <div id="onlineBar"><span id="connDot" class="dot"></span><span id="onlineText">연결 중…</span></div>
+
+  <!-- 친구 마을 놀러가기 중 표시 -->
+  <div id="visitBar" class="visit-bar hidden">
+    <span class="vb-ic"><img src="/assets/ui_people.png" alt=""></span>
+    <span id="visitText">친구 마을에 놀러 왔어요</span>
+    <button type="button" id="visitHomeBtn" class="btn small green">내 마을로 돌아가기</button>
+  </div>
 
   <!-- 마을 이동 (참여자가 2명 이상일 때) -->
   <div id="placeBar"></div>
@@ -150,12 +160,12 @@
 
   <!-- 하단 왼쪽: 공사 · 감정 -->
   <div id="leftActions">
-    <button class="corner-btn big" id="btnBuild" aria-pressed="false"><span class="ico">🛠</span><span class="lab">공사</span></button>
-    <button class="corner-btn" id="btnEmote" aria-pressed="false"><span class="ico">😊</span><span class="lab">감정</span></button>
+    <button class="corner-btn big" id="btnBuild" aria-pressed="false"><span class="ico"><img src="/assets/ui_build.png" alt=""></span><span class="lab">공사</span></button>
+    <button class="corner-btn" id="btnEmote" aria-pressed="false"><span class="ico"><img src="/assets/ui_emote.png" alt=""></span><span class="lab">감정</span></button>
   </div>
 
   <!-- 하단 오른쪽: 수확 -->
-  <button class="corner-btn big right" id="btnHarvest"><span class="ico">🌾</span><span class="lab" id="harvestTxt">수확</span></button>
+  <button class="corner-btn big right" id="btnHarvest"><span class="ico"><img src="/assets/ui_greenhouse.png" alt=""></span><span class="lab" id="harvestTxt">수확</span></button>
 
   <!-- 감정 팝오버 -->
   <div id="emoteBar" class="popover hidden">
@@ -247,7 +257,7 @@
 <!-- ================= 모달: 상점 ================= -->
 <div class="modal" id="mShop">
   <div class="modal-card wide">
-    <div class="mhead"><b>🪙 상점</b><span class="sub">MVP 모의 결제 · 쿠폰</span></div>
+    <div class="mhead"><b><img class="ui-ic h" src="/assets/ui_shop.png" alt=""> 상점</b><span class="sub">모의 결제 · 쿠폰</span></div>
     <button class="x" data-close>✕</button>
     <div class="mbody">
       <div class="tabs" id="shopTabs">
@@ -294,7 +304,7 @@
 <!-- ================= 모달: 미션 · 출석 ================= -->
 <div class="modal" id="mMission">
   <div class="modal-card wide mission-card">
-    <div class="mhead"><b>📋 미션 · 출석</b><span class="sub" id="missionSub">데일리는 매일 00시 · 위클리는 월요일에 새로 열려요</span></div>
+    <div class="mhead"><b><img class="ui-ic h" src="/assets/ui_mission.png" alt=""> 미션 · 출석</b><span class="sub" id="missionSub">데일리 · 위클리 · 20일 출석판</span></div>
     <button class="x" data-close>✕</button>
     <div class="mbody">
       <div class="tabs" id="missionTabs">
@@ -314,7 +324,7 @@
 <!-- ================= 모달: 온실 안 ================= -->
 <div class="modal" id="mGreenhouse">
   <div class="modal-card wide gh-card">
-    <div class="mhead"><b>🌿 온실 안</b><span class="sub">화단 6칸 · 씨앗을 심고 물을 주세요</span></div>
+    <div class="mhead"><b><img class="ui-ic h" src="/assets/ui_greenhouse.png" alt=""> 온실 안</b><span class="sub">화단 6칸 · 씨앗을 심고 물을 주세요</span></div>
     <button class="x" data-close>✕</button>
     <div class="mbody">
       <div id="ghPlots" class="gh-plots"></div>
@@ -339,7 +349,6 @@
         <div class="npc-portrait"><img id="npcPortrait" alt=""></div>
         <div class="npc-info">
           <div class="npc-name-row"><b id="npcName">—</b><span class="npc-traits" id="npcTraits"></span></div>
-          <div class="npc-meta" id="npcMeta"></div>
           <div class="npc-likes" id="npcLikes"></div>
           <div class="npc-aff">
             <span class="npc-tier" id="npcTier">🙂 이웃</span>
@@ -356,13 +365,13 @@
       <div class="npc-question hidden" id="npcQuestion"></div>
       <div class="npc-choices" id="npcChoices"></div>
       <div class="npc-gift-row">
-        <button class="btn small" id="npcGiftToggle" type="button">🎁 선물 주기</button>
+        <button class="btn small green gift-btn" id="npcGiftToggle" type="button"><img class="ui-ic sm" src="/assets/ui_gift.png" alt=""> 선물 주기</button>
         <span class="muted">좋아하는 선물이면 호감도가 크게 올라요!</span>
       </div>
       <div class="npc-gifts hidden" id="npcGifts"></div>
     </div>
     <div class="mfoot">
-      <span class="muted left" id="npcFoot">말을 자주 걸거나 선물하면 호감도가 올라요 · +50부터 먼저 선물을 보내요 · −100이면 이사!</span>
+      <span class="muted left" id="npcFoot">말을 걸거나 선물하면 호감도 ↑ · +50 친구 · −100 이사</span>
       <button class="btn ghost" data-close>닫기</button>
     </div>
   </div>
@@ -371,23 +380,41 @@
 <!-- ================= 모달: 마을회관 ================= -->
 <div class="modal" id="mTownhall">
   <div class="modal-card wide th-card">
-    <div class="mhead"><b>🏛 마을회관</b><span class="sub">마을 소식 · 파티 이벤트 · 이사 기록</span></div>
+    <div class="mhead"><b><img class="ui-ic h" src="/assets/ui_townhall.png" alt=""> 마을회관</b><span class="sub">마을 소식 · 놀러가기 · 파티</span></div>
     <button class="x" data-close>✕</button>
     <div class="mbody">
-      <div class="th-party">
-        <div class="th-party-txt">
-          <b>🎉 마을 파티 열기</b>
-          <small id="thPartySub">모든 이웃의 호감도가 +12 올라요!</small>
-        </div>
-        <div class="th-cost" id="thCost">🪙120 · 🪵15 · 🌸15 · 🪨15</div>
-        <button class="btn green" id="thPartyBtn" type="button">🎉 파티 열기</button>
+      <div class="tabs" id="thTabs">
+        <button class="tab on" data-thtab="news">📰 마을 소식</button>
+        <button class="tab" data-thtab="visit">🚪 놀러가기</button>
       </div>
-      <div class="th-summary" id="thSummary"></div>
-      <div class="sec-title">📰 마을 소식 · 이사 기록</div>
-      <div class="th-news" id="thNews"></div>
+      <div id="thNewsPane">
+        <div class="th-party">
+          <div class="th-party-txt">
+            <b>🎉 마을 파티 열기</b>
+            <small id="thPartySub">모든 이웃의 호감도가 +12 올라요!</small>
+          </div>
+          <div class="th-cost" id="thCost">🪙120 · 🪵15 · 🌸15 · 🪨15</div>
+          <button class="btn green" id="thPartyBtn" type="button">🎉 파티 열기</button>
+        </div>
+        <div class="th-summary" id="thSummary"></div>
+        <div class="th-news" id="thNews"></div>
+      </div>
+      <div id="thVisitPane" class="hidden">
+        <div class="visit-box">
+          <b class="vb-title">친구 코드로 놀러가기</b>
+          <p class="muted">친구가 알려 준 친구 코드를 넣으면 그 친구의 마을에 놀러 가서 길을 걷고 주민과 인사할 수 있어요.</p>
+          <div class="visit-row">
+            <input id="visitCodeInput" type="text" maxlength="10" placeholder="PRG-XXXX" autocomplete="off" spellcheck="false">
+            <button class="btn green" id="visitGoBtn" type="button">방문하기</button>
+          </div>
+          <div id="visitMsg" class="muted"></div>
+        </div>
+        <div class="sec-title">같은 마을 이웃</div>
+        <div id="visitNeighbors" class="visit-neighbors"></div>
+      </div>
     </div>
     <div class="mfoot">
-      <span class="muted left">호감도 −100 이하가 되면 이웃이 이사를 가고, 다음 날 새 이웃이 빈집에 이사 와요.</span>
+      <span class="muted left">호감도 −100 이하가 되면 이웃이 이사를 가요.</span>
       <button class="btn ghost" data-close>닫기</button>
     </div>
   </div>
@@ -409,9 +436,18 @@
 <!-- ================= 모달: 설정 ================= -->
 <div class="modal" id="mSettings">
   <div class="modal-card wide">
-    <div class="mhead"><b>⚙️ 설정</b><span class="sub">프로필 · 화면 테마 · 언어</span></div>
+    <div class="mhead"><b><img class="ui-ic h" src="/assets/ui_settings.png" alt=""> 설정</b><span class="sub">프로필 · 친구 코드 · 화면 테마 · 언어</span></div>
     <button class="x" data-close>✕</button>
     <div class="mbody">
+      <div class="friend-code-box">
+        <div class="fc-txt">
+          <label>내 친구 코드</label>
+          <b id="myFriendCode">PRG-••••</b>
+          <small class="muted">친구가 이 코드를 넣으면 내 마을에 놀러 와요.</small>
+        </div>
+        <button class="btn green" id="copyFriendCode" type="button">🔗 친구코드 복사</button>
+      </div>
+      <div class="divider"></div>
       <div class="sec-title">프로필</div>
       <div class="field">
         <label for="setNick">닉네임</label>

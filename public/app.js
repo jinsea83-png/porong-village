@@ -57,6 +57,7 @@ const START = { x: 22.5, y: 25.5 };
 const ZOOM = { min: 0.2, max: 2.5, defMobile: 1.7 };
 const STORAGE = { token: 'porong_token', theme: 'porong_theme', room: 'porong_room', profile: 'porong_profile' };
 const STYLE_GLYPH = { gardener: '🌿', florist: '🌸', traveler: '🧢', leaf: '🍃', slime: '💚', mushroom: '🍄', fox: '🦊' };
+const STYLE_SPRITE = { gardener: 'char_gardener', florist: 'char_florist', traveler: 'char_traveler', leaf: 'char_leaf', slime: 'char_slime', mushroom: 'char_mushroom', fox: 'char_fox' };
 const STYLE_LABEL = { gardener: '정원사', florist: '꽃지기', traveler: '나그네', leaf: '잎새', slime: '새싹 슬라임', mushroom: '버섯 요정', fox: '아기 여우' };
 const NICK_SUGGESTIONS = ['포롱이', '민들레', '해바라기', '구름', '이슬', '단풍', '별빛', '바람'];
 
@@ -73,7 +74,7 @@ const S = {
   treeCd: {}, floats: [],
   npcs: [], townhall: null, mailbox: [], gifts: {},
   npcRoam: new Map(), npcBubbles: new Map(), npcModal: null,
-  terrainDirty: true, partyUntil: 0,
+  terrainDirty: true, partyUntil: 0, visitCode: null, visitFrom: null,
   lastTs: 0, raf: 0
 };
 const MAT_ICON = { wood: { icon: '🪵', name: '목재' }, seed: { icon: '🌸', name: '꽃씨' }, stone: { icon: '🪨', name: '돌' } };
@@ -835,6 +836,7 @@ function applyVillage(v) {
   if (S.npcModal && !S.npcs.some(n => n.id === S.npcModal.npc?.id)) { /* modal 은 서버 메시지로 닫힘 */ }
   S.terrainDirty = true;
   updateMapInfo();
+  updateVisitBar();
 }
 
 const tileScreen = (x, y, z) => ({ sx: OX + (x - y) * 16, sy: OY + (x + y) * 8 - (z || 0) * ZS });
@@ -1922,7 +1924,10 @@ function updateMe(me) {
   $('#curGem').textContent = me.gems;
   $('#curCoin').textContent = me.coins;
   const m = me.mats || {};
-  $('#curMat').textContent = `🪵${m.wood || 0} 🌸${m.seed || 0} 🪨${m.stone || 0}`;
+  if ($('#curWood')) $('#curWood').textContent = m.wood || 0;
+  if ($('#curSeed')) $('#curSeed').textContent = m.seed || 0;
+  if ($('#curStone')) $('#curStone').textContent = m.stone || 0;
+  if ($('#myFriendCode')) $('#myFriendCode').textContent = me.friendCode || '—';
   if ($('#myMats')) $('#myMats').textContent = `🪵${m.wood || 0} · 🌸${m.seed || 0} · 🪨${m.stone || 0}` + (me.rare ? ` · 💠${me.rare}` : '');
   $('#chatLang').value = me.lang;
   $('#chatAuto').checked = !!me.autoTranslate;
@@ -1949,6 +1954,8 @@ function handle(m) {
     case 'welcome':
       applyWelcome(m.welcome, m.presence);
       setConn(true);
+      // ?visit=CODE 로 들어왔으면 입장 직후 그 친구 마을로 놀러 간다
+      if (S.visitCode) { const code = S.visitCode; S.visitCode = null; clearVisitQuery(); send({ t: 'visit_code', code }); }
       break;
     case 'presence':
       S.presence = m.presence || [];
@@ -1964,7 +1971,8 @@ function handle(m) {
       if (pr) { pr.x = m.x; pr.y = m.y; pr.dir = m.dir; pr.moving = m.moving; }
       break;
     }
-    case 'place':
+    case 'place': {
+      const prevPlace = S.place;
       S.place = m.place;
       applyVillage(m.village);
       if (m.presence) S.presence = m.presence;
@@ -1975,7 +1983,15 @@ function handle(m) {
       renderPlaces();
       renderPlayers();
       updateMapInfo();
+      updateVisitBar();
+      closeModal('#mTownhall');
+      if (S.me && S.place !== S.me.id) {
+        toast(`🚪 ${S.village?.ownerNick || '친구'}님의 마을에 놀러 왔어요! 주민에게 인사해 보세요.`, 'good');
+      } else if (prevPlace && prevPlace !== S.place) {
+        toast('🏠 내 마을로 돌아왔어요.', 'good');
+      }
       break;
+    }
     case 'village':
       if (m.village && m.village.ownerId === S.place) applyVillage(m.village);
       break;
@@ -2808,7 +2824,6 @@ function tapObjectAt(x, y) {
 }
 function tapNpc(n) {
   if (!S.me) return;
-  if (S.place !== S.me.id) { toast('이웃 마을 주민과는 우리 마을에서 인사를 나눠요.', 'bad'); return; }
   const rp = npcVisualPos(n);
   walkNear(Math.floor(rp.x), Math.floor(rp.y), () => send({ t: 'npc_talk', npcId: n.id }));
 }
@@ -2975,32 +2990,43 @@ function missionBadge() {
   if (btn) btn.classList.toggle('ready', any);
 }
 
-const REWARD_ICON = { coins: '🪙', gems: '✦', wood: '🪵', seed: '🌸', stone: '🪨' };
+const REWARD_ICON = {
+  coins: '/assets/ui_coin.png', gems: '/assets/ui_gem.png', wood: '/assets/ui_wood.png',
+  seed: '/assets/ui_seed.png', stone: '/assets/ui_stone.png'
+};
+const MISSION_BADGE = {
+  harvest: '/assets/ui_badge_greenhouse.png', gather: '/assets/ui_badge_axe.png',
+  terra: '/assets/ui_badge_shovel.png', social: '/assets/ui_badge_chat.png',
+  harvest15: '/assets/ui_greenhouse.png', terra5: '/assets/ui_badge_shovel.png',
+  dispatch3: '/assets/ui_mail.png', visit2: '/assets/ui_people.png', plant3: '/assets/ui_seed.png'
+};
+const ATTEND_ICONS = ['/assets/ui_coin.png', '/assets/ui_gem.png', '/assets/ui_seed.png', '/assets/ui_water.png'];
 function rewardChips(reward) {
   const chips = [];
   if (!reward) return chips;
-  if (reward.coins) chips.push({ icon: '🪙', n: reward.coins });
-  if (reward.gems) chips.push({ icon: '✦', n: reward.gems });
-  for (const [k, v] of Object.entries(reward.mats || {})) if (v) chips.push({ icon: REWARD_ICON[k] || '🌿', n: v });
+  if (reward.coins) chips.push({ icon: REWARD_ICON.coins, n: reward.coins });
+  if (reward.gems) chips.push({ icon: REWARD_ICON.gems, n: reward.gems });
+  for (const [k, v] of Object.entries(reward.mats || {})) if (v) chips.push({ icon: REWARD_ICON[k] || REWARD_ICON.seed, n: v });
   return chips;
 }
 function rewardChipsHtml(reward, plus) {
-  return rewardChips(reward).map(c => `<span class="rw-chip"><span class="rw-ic">${c.icon}</span>${plus ? '+' : ''}${c.n}</span>`).join('');
+  return rewardChips(reward).map(c => `<span class="rw-chip"><img class="ui-ic sm" src="${c.icon}" alt="">${plus ? '+' : ''}${c.n}</span>`).join('');
 }
 
 function missionProgressRow(it, kind) {
   const row = document.createElement('div');
   row.className = 'mission-row' + (it.claimed ? ' done' : '') + (it.claimable ? ' ready' : '');
   const pct = Math.round((it.progress / Math.max(1, it.goal)) * 100);
-  row.innerHTML = `<span class="mi-badge"><span class="mi-emoji">${it.icon}</span></span>
+  const badge = MISSION_BADGE[it.id] || '/assets/ui_mission.png';
+  row.innerHTML = `<span class="mi-badge"><img src="${badge}" alt=""></span>
     <span class="mtxt">
-      <span class="mtitle"><b>${escapeHtml(it.label)}</b><span class="mprog">${it.progress} / ${it.goal}</span></span>
-      <span class="mini-bar"><i style="width:${pct}%"></i></span>
-      <span class="mreward">${rewardChipsHtml(it.reward, true)}</span>
-    </span>`;
+      <span class="mtitle"><b>${escapeHtml(it.label)}</b></span>
+      <span class="mbar-row"><span class="mini-bar"><i style="width:${pct}%"></i></span><span class="mprog">${it.progress} / ${it.goal}</span></span>
+    </span>
+    <span class="mreward">${rewardChipsHtml(it.reward, true)}</span>`;
   const b = document.createElement('button');
   b.className = 'btn small ' + (it.claimable ? 'green' : 'ghost');
-  b.textContent = it.claimed ? '완료 ✓' : it.claimable ? '보상 받기' : '진행 중';
+  b.textContent = it.claimed ? '완료 ✓' : it.claimable ? '받기' : '진행 중';
   b.disabled = !it.claimable;
   b.dataset.mid = it.id;
   b.onclick = () => send({ t: 'claim', kind, id: it.id });
@@ -3012,23 +3038,24 @@ function renderAttend(body, att) {
   const [y, mo] = String(att.month || '').split('-');
   const head = document.createElement('div');
   head.className = 'attend-head';
-  head.innerHTML = `<span class="ah-emoji">🎁</span><b>${y}년 ${Number(mo)}월 출석판</b><span class="ah-count">${att.count} / ${att.total}일</span>
-    <span class="muted">5·10·15·20일차는 스페셜 보상 🌟</span>`;
+  head.innerHTML = `<b>${y}년 ${Number(mo)}월 출석판</b><span class="ah-count">${att.count} / ${att.total}일</span>`;
   body.appendChild(head);
 
   const grid = document.createElement('div');
   grid.className = 'attend-grid';
   for (const d of att.days) {
     const cell = document.createElement('div');
-    const isNext = !d.stamped && d.day === att.count + 1 && att.claimable;
-    cell.className = 'attend-cell' + (d.stamped ? ' on' : '') + (d.special ? ' special' : '') + (isNext ? ' next' : '');
+    const isToday = !d.stamped && d.day === att.count + 1 && att.claimable;
+    cell.className = 'attend-cell' + (d.stamped ? ' on' : '') + (d.special ? ' special' : '') + (isToday ? ' next' : '');
     cell.title = `${d.day}일차 · ${d.rewardText}`;
     cell.dataset.day = String(d.day);
-    const chips = rewardChips(d.reward).map(c => `<span class="rw-chip"><span class="rw-ic">${c.icon}</span>${c.n}</span>`).join('');
-    const specialMark = d.special ? `<span class="aspecial">${d.day === 20 ? '👑' : '🌟'}</span>` : '';
-    cell.innerHTML = `<span class="ad">${d.day}일</span>${specialMark}
-      <span class="areward">${chips}</span>
-      ${d.stamped ? '<span class="astamp">🌼</span>' : ''}`;
+    const icon = d.special ? '/assets/ui_chest.png' : ATTEND_ICONS[(d.day - 1) % 4];
+    const chips = rewardChips(d.reward).map(c => `<span class="rw-chip"><img class="ui-ic sm" src="${c.icon}" alt="">${c.n}</span>`).join('');
+    cell.innerHTML = `<span class="ad">${d.day}일차</span>
+      ${isToday ? '<span class="atoday">오늘</span>' : ''}
+      <img class="aicon" src="${icon}" alt="">
+      <span class="achips">${chips}</span>
+      ${d.stamped ? '<img class="astamp" src="/assets/ui_stamp.png" alt="출석 완료">' : ''}`;
     grid.appendChild(cell);
   }
   body.appendChild(grid);
@@ -3041,10 +3068,6 @@ function renderAttend(body, att) {
     : att.checkedToday ? '오늘 출석 완료 ✓' : '🌱 오늘 출석 체크 (+보상)';
   btn.onclick = () => send({ t: 'checkin' });
   body.appendChild(btn);
-  const tip = document.createElement('p');
-  tip.className = 'muted';
-  tip.textContent = '하루 한 번 도장을 찍으면 보상이 바로 들어와요.';
-  body.appendChild(tip);
 }
 
 function renderMission() {
@@ -3067,12 +3090,6 @@ function renderMission() {
   list.className = 'mission-list';
   for (const it of sec.items) list.appendChild(missionProgressRow(it, missionTab));
   body.appendChild(list);
-  const note = document.createElement('p');
-  note.className = 'muted';
-  note.textContent = missionTab === 'weekly'
-    ? `이번 주 ${sec.week} · 월요일 00시에 새로 열려요`
-    : `오늘 ${sec.date} · 매일 00시에 새로 열려요`;
-  body.appendChild(note);
   missionBadge();
 }
 
@@ -3518,6 +3535,17 @@ function initGame() {
   if (btnMail) btnMail.onclick = () => { closeAllPanels(); openMailbox(); };
   const thBtn = $('#thPartyBtn');
   if (thBtn) thBtn.onclick = () => send({ t: 'party' });
+  $$('#thTabs .tab').forEach(t => { t.onclick = () => setThTab(t.dataset.thtab); });
+  const visitGo = $('#visitGoBtn');
+  if (visitGo) visitGo.onclick = () => {
+    const code = normalizeFriendCode($('#visitCodeInput')?.value || '');
+    const msg = $('#visitMsg');
+    if (!code) { if (msg) msg.textContent = '친구 코드를 PRG-XXXX 형식으로 넣어 주세요.'; return; }
+    if (msg) msg.textContent = `${code} 마을을 찾고 있어요…`;
+    send({ t: 'visit_code', code });
+  };
+  const visitHome = $('#visitHomeBtn');
+  if (visitHome) visitHome.onclick = () => { if (S.me) send({ t: 'goto', place: S.me.id }); };
   const giftToggle = $('#npcGiftToggle');
   if (giftToggle) giftToggle.onclick = () => toggleNpcGifts();
   $('#btnScout2').onclick = () => { renderScoutModal(); openModal('#mScout'); };
@@ -3601,6 +3629,9 @@ function openSettings() {
   if (!me) return;
   const cfg = { ...me.avatar };
   $('#setNick').value = me.nick;
+  if ($('#myFriendCode')) $('#myFriendCode').textContent = me.friendCode || '—';
+  const copyBtn = $('#copyFriendCode');
+  if (copyBtn) copyBtn.onclick = () => copyInvite();
   $('#setJob').textContent = me.job || JOBS[0];
   $('#setStyle').value = me.style || 'gardener';
   $('#setLang').value = me.lang;
@@ -3646,15 +3677,15 @@ function renderNpcHeader(n) {
   const sub = $('#npcSub'); if (sub) sub.textContent = `${n.gender} · ${n.personality}`;
   const img = $('#npcPortrait'); if (img) { img.src = `/assets/${n.sprite}.png`; img.alt = n.name; }
   const nm = $('#npcName'); if (nm) nm.textContent = n.name;
-  const tr = $('#npcTraits'); if (tr) tr.textContent = `${n.species} · ${n.gender} · ${n.role}`;
-  const meta = $('#npcMeta'); if (meta) meta.textContent = `성격: ${n.personality} · 말투: ${n.speechStyle}`;
+  const tr = $('#npcTraits'); if (tr) tr.textContent = `${n.species} · ${n.role}`;
+  const meta = $('#npcMeta'); if (meta) meta.textContent = '';
   const likes = $('#npcLikes');
-  if (likes) likes.innerHTML = `좋아하는 선물 <b>${(n.favoriteGifts || []).map(giftEmoji).filter(Boolean).join(' ') || '—'}</b> · 싫어하는 주제 <b>${escapeHtml((n.dislikedTopics || []).join(', ') || '—')}</b>`;
+  if (likes) likes.innerHTML = `🎁 좋아하는 선물 <b>${(n.favoriteGifts || []).map(giftEmoji).filter(Boolean).join(' ') || '—'}</b>`;
   const tierEl = $('#npcTier'); if (tierEl) { tierEl.textContent = `${tier.emoji} ${tier.label}`; tierEl.className = 'npc-tier tier-' + (tier.key || 'iut'); }
   const a = Number(n.affinity) || 0;
   const bar = $('#npcAffBar'); if (bar) { bar.style.width = affinityPct(a) + '%'; bar.className = affinityClass(a); }
   const num = $('#npcAffNum'); if (num) { num.textContent = (a > 0 ? '+' : '') + a; num.className = affinityClass(a); }
-  const desc = $('#npcTierDesc'); if (desc) desc.textContent = `${tier.desc || ''} · −150 ~ +200`;
+  const desc = $('#npcTierDesc'); if (desc) desc.textContent = tier.desc || '';
 }
 
 function setNpcDelta(delta) {
@@ -3821,7 +3852,99 @@ function renderTownhall() {
     body.appendChild(row);
   }
 }
-function openTownHall() { renderTownhall(); openModal('#mTownhall'); send({ t: 'townhall' }); }
+/* ---------- 친구 코드 · 놀러가기 ---------- */
+function normalizeFriendCode(raw) {
+  const s = String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const body = s.startsWith('PRG') ? s.slice(3) : s;
+  return body ? `PRG-${body.slice(0, 4)}` : '';
+}
+function invitePayload() {
+  const code = S.me?.friendCode || '';
+  const origin = (location.origin && /^https?:/.test(location.origin)) ? location.origin : 'https://porong-village.onrender.com';
+  const url = `${origin}/?visit=${encodeURIComponent(code)}`;
+  const nick = S.me?.nick || '친구';
+  const text = `🌿 포롱 온실 마을 초대장\n${nick}의 온실 마을에 놀러 오세요!\n친구 코드: ${code}\n${url}`;
+  return { code, url, text };
+}
+async function copyInvite() {
+  const p = invitePayload();
+  let ok = false;
+  try { if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(p.text); ok = true; } } catch (e) { /* fallback */ }
+  if (!ok) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = p.text; ta.style.position = 'fixed'; ta.style.left = '-9999px';
+      document.body.appendChild(ta); ta.select(); ok = document.execCommand('copy'); document.body.removeChild(ta);
+    } catch (e) { ok = false; }
+  }
+  toast(ok ? `🔗 친구 코드 ${p.code} 와 초대 링크를 복사했어요!` : `친구 코드 ${p.code} · 초대 링크를 길게 눌러 복사해 주세요.`, ok ? 'good' : 'bad');
+  S.lastInvite = p;
+  return p;
+}
+function updateVisitBar() {
+  const bar = $('#visitBar');
+  if (!bar) return;
+  const visiting = !!(S.me && S.place && S.place !== S.me.id);
+  bar.classList.toggle('hidden', !visiting);
+  if (visiting) {
+    const who = S.village?.ownerNick || '친구';
+    const txt = $('#visitText');
+    if (txt) txt.textContent = `${who}님의 마을에 놀러 왔어요! 주민에게 인사해 보세요`;
+  }
+}
+function clearVisitQuery() {
+  try {
+    const u = new URL(location.href);
+    if (u.searchParams.has('visit')) {
+      u.searchParams.delete('visit');
+      history.replaceState(null, '', u.pathname + (u.search ? u.search : '') + u.hash);
+    }
+  } catch (e) { /* ignore */ }
+}
+function initVisitParam() {
+  const params = new URLSearchParams(location.search);
+  const code = normalizeFriendCode(params.get('visit') || '');
+  if (!code) return;
+  S.visitCode = code;
+  const box = $('#joinVisit');
+  if (box) {
+    box.innerHTML = `<img class="ui-ic" src="/assets/ui_people.png" alt=""><span>친구 코드 <b>${escapeHtml(code)}</b> 마을에 놀러 가요! 이름을 정하고 입장하면 바로 친구 마을로 이동해요.</span>`;
+    box.classList.remove('hidden');
+  }
+}
+function setThTab(tab) {
+  const t = tab === 'visit' ? 'visit' : 'news';
+  $$('#thTabs .tab').forEach(b => b.classList.toggle('on', b.dataset.thtab === t));
+  $('#thNewsPane')?.classList.toggle('hidden', t !== 'news');
+  $('#thVisitPane')?.classList.toggle('hidden', t !== 'visit');
+  if (t === 'visit') { renderVisitPane(); const inp = $('#visitCodeInput'); if (inp && !inp.value) inp.value = ''; }
+}
+function renderVisitPane() {
+  const msg = $('#visitMsg');
+  if (msg && !msg.textContent) msg.textContent = '친구 코드를 넣고 방문하기를 눌러 보세요. (내 코드: ' + (S.me?.friendCode || '—') + ')';
+  const wrap = $('#visitNeighbors');
+  if (!wrap) return;
+  wrap.innerHTML = '';
+  const others = (S.players || []).filter(p => S.me && p.id !== S.me.id);
+  if (!others.length) {
+    wrap.innerHTML = '<p class="muted">지금 같은 마을에 다른 이웃이 없어요. 친구 코드로 다른 마을에도 놀러 갈 수 있어요.</p>';
+    return;
+  }
+  for (const p of others) {
+    const row = document.createElement('div');
+    row.className = 'visit-neighbor';
+    row.innerHTML = `<img class="vn-portrait" src="/assets/${escapeHtml(STYLE_SPRITE[p.style] || 'char_gardener')}.png" alt=""><b>${escapeHtml(p.nick)}</b><small>${escapeHtml(p.presetName || '온실 마을')} · ${escapeHtml(p.job || '')}</small>`;
+    const b = document.createElement('button');
+    b.className = 'btn small green';
+    b.type = 'button';
+    b.textContent = '놀러 가기';
+    b.dataset.visit = p.id;
+    b.onclick = () => send({ t: 'goto', place: p.id });
+    row.appendChild(b);
+    wrap.appendChild(row);
+  }
+}
+function openTownHall() { renderTownhall(); setThTab('news'); openModal('#mTownhall'); send({ t: 'townhall' }); }
 
 /* ---------- 부팅 ---------- */
 function boot() {
@@ -3830,6 +3953,7 @@ function boot() {
   setTheme(savedTheme, false);
   buildToolbar();
   initOrientation();
+  initVisitParam();
   initJoinScreen();
   initSplash();
   initGame();
@@ -3969,7 +4093,8 @@ window.__porong = {
   get missionTab() { return missionTab; },
   set missionTab(v) { missionTab = v; renderMission(); },
   rollLobbyCharacter, get lobbyJob() { return lobbyJob; },
-  get lobbyStyle() { return lobbyStyle; }
+  get lobbyStyle() { return lobbyStyle; },
+  invitePayload, copyInvite, updateVisitBar, setThTab, renderVisitPane, normalizeFriendCode
 };
 
 document.addEventListener('DOMContentLoaded', boot);
