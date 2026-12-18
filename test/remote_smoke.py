@@ -189,8 +189,8 @@ async def main():
     check("온실 작물 4종 · 화분 6칸 · 출석 20일", len(meta.get("crops") or []) == 4 and meta.get("gardenPlots") == 6 and meta.get("attendDays") == 20,
           json.dumps({k: meta.get(k) for k in ("gardenPlots", "attendDays")}, ensure_ascii=False))
     gh_meta = meta.get("greenhouse") or {}
-    check("온실 1번 메타: 희귀 품종 8종 · 최애 선물 레시피 4종 · 등급 3종",
-          len(gh_meta.get("breeds") or []) == 8 and len(gh_meta.get("craftRecipes") or []) == 4 and len(gh_meta.get("rarities") or []) == 3,
+    check("온실 1번 메타: 희귀 품종 24종 · 최애 선물 레시피 4종 · 등급 3종",
+          len(gh_meta.get("breeds") or []) == 24 and len(gh_meta.get("craftRecipes") or []) == 4 and len(gh_meta.get("rarities") or []) == 3,
           json.dumps({"breeds": len(gh_meta.get("breeds") or []), "craft": len(gh_meta.get("craftRecipes") or [])}))
     check("공사 도구에 밭(farm) 추가 — 5종", "farm" in ops and (ops.get("farm") or {}).get("tile") == "d" and len(ops) == 5, str(list(ops)))
     npcs_meta = meta.get("npcs") or {}
@@ -198,13 +198,13 @@ async def main():
           and (npcs_meta.get("partyCost") or {}).get("coins") == 120 and npcs_meta.get("affinityMin") == -150 and npcs_meta.get("affinityMax") == 200,
           json.dumps({k: npcs_meta.get(k) for k in ("templateCount", "affinityMin", "affinityMax")}, ensure_ascii=False))
     check("NPC 메타에 제작 선물 4종", len(npcs_meta.get("craftGiftItems") or []) == 4, str([g.get("id") for g in (npcs_meta.get("craftGiftItems") or [])]))
-    check("🆕 온실 강화 메타: 레벨 5단계(6→9→12→16→20칸) · 온실 XP · 프리셋 3종(☀️/💧/🌙) · 온실 전용 희귀 작물 8종 · 교배 조건 힌트",
+    check("🆕 온실 강화 메타: 레벨 5단계(6→9→12→16→20칸) · 온실 XP · 프리셋 3종(☀️/💧/🌙) · 온실 전용 희귀 작물 24종 · 교배 조건 힌트",
           [l.get("slots") for l in (gh_meta.get("levels") or [])] == [6, 9, 12, 16, 20]
           and [l.get("name") for l in (gh_meta.get("levels") or [])] == ["새싹 온실", "햇살 온실", "별빛 온실", "달빛 온실", "오로라 온실"]
           and [l.get("xpNext") for l in (gh_meta.get("levels") or [])] == [80, 160, 300, 500, None]
           and (gh_meta.get("xpGain") or {}).get("plant") == 5
           and [p.get("name") for p in (gh_meta.get("presets") or [])] == ["따뜻한 햇살", "촉촉한 안개", "별빛 보온"]
-          and len(gh_meta.get("rarePlants") or []) == 8
+          and len(gh_meta.get("rarePlants") or []) == 24
           and all(b.get("conditionHint") and b.get("preferred") for b in (gh_meta.get("breeds") or [])),
           json.dumps({"levels": [l.get("slots") for l in (gh_meta.get("levels") or [])], "presets": [p.get("name") for p in (gh_meta.get("presets") or [])]}, ensure_ascii=False))
     check("🆕 NPC 메타: 일일 대화 상한 +20 · 최고 호감도 편지 보상 +200 · 편지 16종 · 의뢰판 3건",
@@ -500,9 +500,9 @@ async def main():
             # ---- 온실 1번: 희귀 교배(첫 교배 100%) → NPC 최애 선물 제작 (원격) ----
             await w1.send(json.dumps({"t": "garden"}))
             g0 = await wait_for(w1, "garden", lambda m: "breeds" in (m.get("garden") or {}), timeout=15)
-            check("입문 작물 지급 + 희귀 도감 8종 준비(원격)",
+            check("입문 작물 지급 + 희귀 도감 24종 준비(원격)",
                   g0["garden"]["crops"].get("basil", 0) >= 2 and g0["garden"]["crops"].get("strawberry", 0) >= 2
-                  and len(g0["garden"]["breeds"]) == 8 and len(g0["garden"]["recipes"]) == 4
+                  and len(g0["garden"]["breeds"]) == 24 and len(g0["garden"]["recipes"]) == 4
                   and g0["garden"].get("firstBreed") is True and g0["garden"]["progress"]["found"] == 0,
                   json.dumps({"crops": {k: v for k, v in g0["garden"]["crops"].items() if v}, "breeds": len(g0["garden"]["breeds"])}, ensure_ascii=False))
             await w1.send(json.dumps({"t": "breed", "a": "basil", "b": "strawberry"}))
@@ -513,7 +513,7 @@ async def main():
             check("첫 교배(바질+딸기 → 이슬딸기 100%) 성공 · 새 도감(원격)",
                   br.get("success") is True and br.get("isNew") is True and br.get("chance") == 100 and (br.get("breed") or {}).get("key") == "dewberry",
                   json.dumps({k: br.get(k) for k in ("success", "isNew", "chance")}, ensure_ascii=False))
-            check("교배 후 도감 1/8 · 보유 이슬딸기 1 · 첫 교배 보장 종료",
+            check("교배 후 도감 1/24 · 보유 이슬딸기 1 · 첫 교배 보장 종료",
                   gb["garden"]["progress"]["found"] == 1 and gb["garden"]["crops"].get("dewberry") == 1 and gb["garden"].get("firstBreed") is False,
                   json.dumps(gb["garden"]["progress"]))
             await w1.send(json.dumps({"t": "craft", "id": "dewberry_jam"}))
@@ -1066,14 +1066,14 @@ async def main():
         P8_CLEANUP.extend([(roomC9, JC.get("token")), (roomD9, JD.get("token"))])
         try:
             m9meta = requests.get(f"{BASE}/api/meta", timeout=60).json()
-            check("🆕 Phase9 메타: 오늘의 시세 카탈로그 50종 · 주말 축제 28초 47발 · 펫 3종(꽃 요정·아기 오리·아기 시바견)",
-                  len((m9meta.get("market") or {}).get("catalog") or []) == 50
+            check("🆕 Phase9 메타: 오늘의 시세 카탈로그 66종 · 주말 축제 28초 47발 · 펫 3종(꽃 요정·아기 오리·아기 시바견)",
+                  len((m9meta.get("market") or {}).get("catalog") or []) == 66
                   and (m9meta.get("festival") or {}).get("loopSec") == 28 and (m9meta.get("festival") or {}).get("shots") == 47
                   and (m9meta.get("pets") or {}).get("order") == ["fairy", "duck", "shiba"],
                   json.dumps({"m": len((m9meta.get("market") or {}).get("catalog") or []), "f": m9meta.get("festival"), "p": (m9meta.get("pets") or {}).get("order")}, ensure_ascii=False)[:200])
             snC9 = (JC.get("snapshot") or {})
             check("🆕 Phase9 입장 스냅샷: 오늘 오른 품목 2~3개 · 가판대(광장 27,27) · 축제 28초 47발 · 펫 3종 미보유 · 일일 한도",
-                  2 <= len((snC9.get("market") or {}).get("boosted") or []) <= 3 and len((snC9.get("market") or {}).get("items") or []) == 50
+                  2 <= len((snC9.get("market") or {}).get("boosted") or []) <= 3 and len((snC9.get("market") or {}).get("items") or []) == 66
                   and ((snC9.get("village") or {}).get("stall") or {}).get("site", {}).get("x") == 27
                   and ((snC9.get("village") or {}).get("festival") or {}).get("loopSec") == 28
                   and len(((snC9.get("me") or {}).get("pets") or {}).get("pets") or []) == 3

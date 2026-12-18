@@ -12,7 +12,7 @@ import {
   meView, say, gather, harvestTree, harvest, terraform, undo, shop, dispatch, greet, tick,
   profile, publicPlayers, CONFIG, PRESETS, PRESET_ORDER, OPS, MAT_INFO,
   STYLE_INFO, STYLE_ORDER, NICK_SUGGESTIONS, JOB_POOL,
-  claimMission, checkIn, missionsView, gardenView, plantCrop, tendCrop, harvestCrop,
+  claimMission, checkIn, missionsView, gardenView, plantCrop, tendCrop, harvestCrop, harvestAllCrops,
   breedCrops, craftGift, greenhouseMeta, farmPlant, farmHarvest, speedUpCrop, speedUpFarm,
   setGreenhousePreset, upgradeGreenhouse, requestDeliver, requestClaim, requestsView, requestsMeta, lettersView,
   GH_LEVELS, GH_PRESETS, GH_PRESET_ORDER,
@@ -847,6 +847,16 @@ wss.on('connection', (ws, req) => {
           if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
           dispatchEvents(out.events, r.code);
           noteVillageAction(ws, p, 'crop', 1);
+          pushCoopForSocket(ws);
+          return;
+        }
+
+        case 'crop_all': {
+          /* 🌾 온실 일괄 수확 — 다 자란 화분을 한 번에 거둔다 (개별 crop 과 같은 검증·보상) */
+          const out = harvestAllCrops(p, r, prs ? { x: prs.x, y: prs.y } : null);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          dispatchEvents(out.events, r.code);
+          noteVillageAction(ws, p, 'crop', out.count || 1);
           pushCoopForSocket(ws);
           return;
         }

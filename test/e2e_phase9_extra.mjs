@@ -42,14 +42,14 @@ function unitTests() {
   check('시세: 오늘의 대박 품목 최소 하나 ×1.75 이상 · 카테고리(작물·물고기·선물) 중복 없음', tr1.boosted.some(b => b.mult >= 1.75) && new Set(tr1.boosted.map(b => b.kind)).size === tr1.boosted.length, JSON.stringify(tr1.boosted));
   check('시세: KST 자정 리셋 시각 = 다음 날 00:00 KST', nextKstMidnight(t1) === TZ('2026-12-19T00:00:00+09:00') && dailyTrend(TZ('2026-12-18T23:59:59+09:00')).date === '2026-12-18' && dailyTrend(TZ('2026-12-19T00:00:00+09:00')).date === '2026-12-19', String(nextKstMidnight(t1)));
   const mv = marketView(t1);
-  check('시세: 카탈로그 40종+ (작물 12 · 물고기 28 · 선물 10) · 오늘 가격 일관', MARKET_ITEMS.length === 50 && mv.items.length === 50 && mv.items.every(i => i.price === Math.round(i.base * i.mult)), String(MARKET_ITEMS.length));
+  check('시세: 카탈로그 40종+ (작물 28 · 물고기 28 · 선물 10) · 오늘 가격 일관', MARKET_ITEMS.length === 66 && mv.items.length === 66 && mv.items.every(i => i.price === Math.round(i.base * i.mult)), String(MARKET_ITEMS.length));
   const b0 = tr1.boosted[0];
   const pr = marketPrice(b0.kind, b0.key, t1);
   const normal = mv.items.find(i => !i.boosted);
   const prN = marketPrice(normal.kind, normal.key, t1);
   check('시세: 상승 품목 가격 ×배율 · 비상승 품목 기본가 · 없는 품목 null', pr.price === Math.round(pr.base * pr.mult) && pr.boosted === true && prN.mult === 1 && prN.price === prN.base && prN.boosted === false && marketPrice('crop', 'nope', t1) === null, JSON.stringify({ pr, prN }));
   const meta = marketMeta();
-  check('시세 메타: 카탈로그·한도·가판대 좌표', meta.site.x === 27 && meta.site.y === 27 && meta.catalog.length === 50 && meta.config.stallDailyBuyLimit === 10 && meta.config.boostMin === 1.5 && meta.config.boostMax === 2.0, JSON.stringify(meta.config));
+  check('시세 메타: 카탈로그·한도·가판대 좌표', meta.site.x === 27 && meta.site.y === 27 && meta.catalog.length === 66 && meta.config.stallDailyBuyLimit === 10 && meta.config.boostMin === 1.5 && meta.config.boostMax === 2.0, JSON.stringify(meta.config));
 
   /* 🎆 주말 축제 */
   check('축제: 금요일 21시 KST = 주말 저녁 진행', isWeekendEvening(TZ('2026-12-18T21:00:00+09:00')) === true && isWeekendDay(TZ('2026-12-18T21:00:00+09:00')) === true, '');
@@ -219,8 +219,8 @@ const runServerTests = async (server) => {
   try {
     await waitHealth();
     const meta = await (await fetch(`${BASE}/api/meta`)).json();
-    check('API: /api/meta — market(50종·한도 env 반영) · festival(28초·47발) · pets(3종)',
-      meta.market && meta.market.catalog.length === 50 && meta.market.config.sellDailyLimit === 4 && meta.market.config.stallDailyListLimit === 6 && meta.market.config.stallDailyBuyLimit === 3 && meta.market.config.stallMaxQty === 5
+    check('API: /api/meta — market(66종·한도 env 반영) · festival(28초·47발) · pets(3종)',
+      meta.market && meta.market.catalog.length === 66 && meta.market.config.sellDailyLimit === 4 && meta.market.config.stallDailyListLimit === 6 && meta.market.config.stallDailyBuyLimit === 3 && meta.market.config.stallMaxQty === 5
       && meta.festival && meta.festival.loopSec === 28 && meta.festival.shots === 47
       && meta.pets && meta.pets.pets.length === 3 && meta.pets.pets.every(p => p.sprite && p.price > 0),
       JSON.stringify({ m: meta.market?.config, f: meta.festival, p: meta.pets?.order }));
@@ -231,7 +231,7 @@ const runServerTests = async (server) => {
     await owner.waitFor('welcome', 3000, null, 0);
     const snap = jO.snapshot;
     check('입장 스냅샷: 오늘의 시세 2~3종 · 전체 50종 가격 · 가판대/축제 · 펫/일일한도',
-      snap.market && snap.market.boosted.length >= 2 && snap.market.items.length === 50
+      snap.market && snap.market.boosted.length >= 2 && snap.market.items.length === 66
       && snap.village.stall && snap.village.stall.site.x === 27 && snap.village.stall.listings.length === 0
       && snap.village.festival && snap.village.festival.loopSec === 28 && snap.village.festival.shots === 47
       && snap.me.pets.pets.length === 3 && snap.me.pets.owned.length === 0
@@ -293,7 +293,7 @@ const runServerTests = async (server) => {
     const youSell = await owner.waitFor('you', 3000, m => m.me.marketDaily.sellUsed === 1, mk);
     const mkMsg = await owner.waitFor('market', 2500, null, mk);
     check('시세 직접 판매(WS): 바질 1개 → 오늘 시세 코인 · marketDaily 1/4 · market 뷰 갱신',
-      youSell.me.coins === coins0 + basilPrice && youSell.me.marketDaily.sellUsed === 1 && mkMsg.daily.sellUsed === 1 && mkMsg.market.items.length === 50,
+      youSell.me.coins === coins0 + basilPrice && youSell.me.marketDaily.sellUsed === 1 && mkMsg.daily.sellUsed === 1 && mkMsg.market.items.length === 66,
       JSON.stringify({ coins: youSell.me.coins, before: coins0, price: basilPrice, daily: youSell.me.marketDaily }));
     mk = owner.mark();
     owner.send({ t: 'market_sell', kind: 'crop', key: 'basil', qty: 4 });

@@ -127,10 +127,10 @@ const run = async () => {
     check('③ 마이그레이션: village 에 신규 협동 상태(decor·landmark·mural) 포함', Array.isArray(w.village.decor) && !!w.village.landmark && w.village.mural?.cells?.length === 160);
     check('③ 마이그레이션: Phase 9 추가 상태 기본값(pets·marketDaily·market·stall·festival)',
       me.pets?.pets?.length === 3 && me.pets.owned.length === 0 && me.pets.equipped === null && me.marketDaily?.sellLimit > 0 && me.marketDaily.listUsed === 0
-      && w.market?.items?.length === 50 && w.market.boosted.length >= 2
+      && w.market?.items?.length === 66 && w.market.boosted.length >= 2
       && Array.isArray(w.village.stall?.listings) && w.village.stall.site.x === 27 && !!w.village.festival && w.village.festival.loopSec === 28);
     check('③ 마이그레이션: Phase 11 추가 상태 기본값(cooking·post·flea·타임캡슐·주간 플리마켓)',
-      !!me.cooking && me.cooking.totalRecipes === 22 && me.cooking.cookedTotal === 0 && Object.keys(me.cooking.dishes || {}).length === 0 && Array.isArray(me.cooking.activeBuffs)
+      !!me.cooking && me.cooking.totalRecipes === 34 && me.cooking.cookedTotal === 0 && Object.keys(me.cooking.dishes || {}).length === 0 && Array.isArray(me.cooking.activeBuffs)
       && !!me.post && me.post.unread === 0 && me.post.inboxCount === 0 && me.post.capsuleCount === 0
       && !!w.village.flea && Array.isArray(w.village.flea.guestSlots) && w.village.flea.guestSlots.length === 3 && typeof w.village.flea.open === 'boolean'
       && Array.isArray(w.village.postCapsules) && w.village.postCapsules.length === 0,

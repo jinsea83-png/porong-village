@@ -825,7 +825,9 @@ body[data-theme="cbb"] .corner-btn.on { background: linear-gradient(#ffe3d6, #ff
   bottom: 86px;
   width: min(360px, calc(var(--sw) - 20px));
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 0 10px 10px;
+  scrollbar-width: thin;
 }
 .drawer.right.chat { padding: 0; overflow: hidden; }
 .drawer-head {
@@ -896,7 +898,10 @@ body[data-theme="cbb"] .tool.on { background: linear-gradient(#ffe3d6, #ffc8b2);
   border: 1.5px solid var(--line-soft);
   background: var(--panel3);
   font-size: 16.6px;
+  min-width: 0;
 }
+.fam-row > div { min-width: 0; }
+.fam-row .fn, .fam-row .fv { overflow-wrap: anywhere; }
 .fam-row .fi { font-size: 21.9px; }
 .fam-row .fn { font-weight: 900; }
 .fam-row .fv { font-size: 14px; color: var(--ink2); }
@@ -2538,11 +2543,20 @@ body[data-ui-theme="dark"] .chip .plus { background: #463a63; color: #e4d9ff; }
 .gh-pick-chip .pc-n { font-weight: 900; }
 .gh-pick-chip .pc-c { font-size: 13.3px; color: var(--ink2); font-weight: 900; }
 .gh-pick-empty { font-size: 14.7px; font-weight: 800; color: var(--ink2); display: flex; align-items: center; gap: 6px; }
-.gh-breed-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 7px; }
+.gh-breed-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
 .gh-breed-msg { font-size: 14.7px; font-weight: 800; color: var(--ink2); line-height: 1.25; min-width: 0; flex: 1; }
 .gh-breed-msg.good { color: #2e6b22; }
 .gh-breed-msg.bad { color: #9a3a22; }
 .gh-breed-btn { flex: none; min-width: 132px; min-height: 42px; font-size: 19px; padding: 6px 16px; }
+/* 재료 고르기 칩이 많아져도 교배 버튼(위 실행 바)은 스크롤 없이 바로 보이게 — 칩 영역만 자체 스크롤 */
+.gh-pick-row { max-height: 96px; overflow-y: auto; padding-right: 2px; -webkit-overflow-scrolling: touch; }
+/* 🌾 온실 일괄 수확 — 상단 액션 영역의 초록 버튼 */
+.gh-harvest-all { white-space: nowrap; font-size: 15.3px; font-weight: 900; min-height: 32px; padding: 3px 11px; border-radius: 999px; box-shadow: 0 2px 0 #3f6b2f; }
+.gh-harvest-all b { font-weight: 900; }
+.gh-harvest-all.hidden { display: none !important; }
+.conn-bar-note { margin: 4px 0 0; line-height: 1.45; }
+#onlineBar.conn-off #connDot, #onlineBar.conn-off #onlineText { display: none; }
+#onlineBar.conn-off { gap: 4px; padding: 2px 6px; }
 
 /* ③ 선물 제작 · 희귀 작물 도감 */
 .gh-craft-wrap { display: grid; grid-template-columns: 1.08fr 0.92fr; gap: 10px; align-items: start; }
@@ -2566,11 +2580,11 @@ body[data-ui-theme="dark"] .chip .plus { background: #463a63; color: #e4d9ff; }
 .gh-gift-lovers { font-size: 12.1px; font-weight: 800; color: #a34a63; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gh-craft-btn { flex: none; min-height: 28px; padding: 2px 8px; font-size: 14.7px; }
 .gh-craft-msg { font-size: 13.3px; font-weight: 900; color: #2e6b22; background: #f0fadf; border: 1.5px solid #9cc97e; border-radius: 9px; padding: 2px 6px; }
-.gh-coll-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
-.gh-coll-cell { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; border: 2px solid var(--line-soft); border-radius: 10px; background: linear-gradient(#fffdf6, #f4e8d2); padding: 3px 2px 2px; min-height: 56px; color: var(--ink); overflow: hidden; cursor: pointer; }
-.gh-coll-cell img { width: 26px; height: 26px; object-fit: contain; }
-.gh-coll-cell .gh-unknown { width: 26px; height: 26px; display: grid; place-items: center; font-size: 21.9px; font-weight: 900; color: var(--ink2); opacity: .55; }
-.gh-coll-cell b { font-size: 12.1px; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; line-height: 1.2; }
+.gh-coll-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; }
+.gh-coll-cell { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; border: 2px solid var(--line-soft); border-radius: 9px; background: linear-gradient(#fffdf6, #f4e8d2); padding: 1px 2px 0; min-height: 43px; color: var(--ink); overflow: hidden; cursor: pointer; }
+.gh-coll-cell img { width: 22px; height: 22px; object-fit: contain; }
+.gh-coll-cell .gh-unknown { width: 22px; height: 22px; display: grid; place-items: center; font-size: 18px; font-weight: 900; color: var(--ink2); opacity: .55; }
+.gh-coll-cell b { font-size: 11.4px; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; line-height: 1.2; }
 .gh-coll-cell .gh-rar { position: absolute; right: 2px; top: 2px; font-size: 10px; padding: 0 3px; line-height: 1.45; }
 .gh-coll-cell.sel { border-color: var(--gold2); box-shadow: 0 0 0 2px rgba(240, 184, 74, .4) inset; }
 .gh-coll-cell.unknown { border-style: dashed; }
@@ -2619,11 +2633,11 @@ body[data-ui-theme="dark"] .gh-coll-hint b, body[data-ui-theme="dark"] .gh-pick-
 /* 컴팩트 (915×412 · 844×390 가로 폰) */
 @media (orientation: landscape) and (max-height: 600px), (orientation: portrait) and (max-width: 600px) {
   #mGreenhouse .modal-card { width: min(700px, calc(var(--sw) * 0.94)); }
-  #mGreenhouse .mbody { padding: 6px 10px; }
-  .gh-flow { margin-bottom: 5px; padding: 2px 6px; gap: 2px; font-size: 14px; }
+  #mGreenhouse .mbody { padding: 4px 10px 2px; }
+  .gh-flow { margin-bottom: 3px; padding: 2px 6px; gap: 2px; font-size: 14px; }
   .ghf-step { font-size: 14px; padding: 1px 5px; min-height: 20px; }
   .ghf-arrow { font-size: 13.3px; }
-  .gh-tabs { margin-bottom: 5px; gap: 4px; }
+  .gh-tabs { margin-bottom: 3px; gap: 4px; }
   .gh-tabs .tab { min-height: 30px; padding: 3px 11px; font-size: 15.3px; }
   .gh-plots { gap: 5px; }
   .gh-plot { min-height: 80px; padding: 4px 5px; gap: 2px; }
@@ -2638,26 +2652,31 @@ body[data-ui-theme="dark"] .gh-coll-hint b, body[data-ui-theme="dark"] .gh-pick-
   .gsp-seed b { font-size: 14.7px; }
   .gsp-seed small { font-size: 12.1px; }
   .gh-breed-top { gap: 5px; }
-  .gh-slot, .gh-preview { min-height: 74px; padding: 3px 3px; border-radius: 11px; }
-  .gh-slot .gs-body { height: 28px; }
-  .gh-ic.big { width: 26px; height: 26px; }
-  .gh-em.big { font-size: 18.7px; }
-  .gh-preview .gp-sprite { width: 26px; height: 26px; }
-  .gh-preview .gp-icon { font-size: 21.9px; }
-  .gh-slot .gs-name, .gh-preview .gp-name { font-size: 14px; }
-  .gh-slot small, .gh-preview .gp-sub { font-size: 11.4px; }
-  .gh-slot .gs-lab { font-size: 12.1px; padding: 0 5px; }
-  .gh-preview .gp-lab { font-size: 11.4px; }
-  .gh-preview .gp-chance { font-size: 12.8px; }
-  .gh-preview .gp-new { font-size: 11.4px; line-height: 1.4; }
-  .gh-pick { margin-top: 5px; }
-  .gh-pick-lab { font-size: 13.3px; margin-bottom: 2px; }
-  .gh-pick-chip { min-height: 27px; font-size: 13.3px; padding: 1px 6px 1px 3px; }
+  .gh-slot, .gh-preview { min-height: 58px; padding: 1px 3px; border-radius: 11px; }
+  .gh-slot .gs-body { height: 20px; }
+  .gh-ic.big { width: 20px; height: 20px; }
+  .gh-em.big { font-size: 15.3px; }
+  .gh-preview .gp-lab { display: none; }
+  .gh-preview .gp-sprite { width: 18px; height: 18px; }
+  .gh-preview .gp-icon { font-size: 17px; }
+  .gh-slot .gs-name, .gh-preview .gp-name { font-size: 12.8px; }
+  .gh-slot small, .gh-preview .gp-sub { font-size: 10.7px; }
+  .gh-slot .gs-lab { font-size: 11.4px; padding: 0 5px; }
+  .gh-preview.known { gap: 0; }
+  .gh-preview .gp-chance { font-size: 10.7px; padding: 0 5px; line-height: 1.35; }
+  .gh-preview .gp-cond { gap: 2px; }
+  .gh-preview .gp-cond i { font-size: 9.8px; padding: 0 4px; line-height: 1.35; }
+  .gh-preview .gp-new { font-size: 9.8px; line-height: 1.25; }
+  .gh-pick { margin-top: 1px; }
+  .gh-pick-lab { font-size: 11.4px; line-height: 1.25; margin-bottom: 0; }
+  .gh-pick-chip { min-height: 26px; font-size: 13.3px; padding: 1px 6px 1px 3px; }
   .gh-pick-chip .gh-ic.chip { width: 17px; height: 17px; }
   .gh-pick-chip .gh-em.chip { font-size: 17.7px; width: 17px; }
-  .gh-breed-foot { margin-top: 5px; }
-  .gh-breed-msg { font-size: 13.3px; }
-  .gh-breed-btn { min-height: 34px; font-size: 16.6px; min-width: 112px; padding: 4px 12px; }
+  .gh-breed-foot { margin-top: 2px; }
+  .gh-breed-msg { font-size: 12.8px; }
+  .gh-breed-btn { min-height: 32px; font-size: 16.6px; min-width: 112px; padding: 4px 12px; }
+  .gh-pick-row { max-height: 56px; }
+  .gh-harvest-all { min-height: 28px; font-size: 13.3px; padding: 2px 9px; }
   .gh-craft-wrap { gap: 7px; }
   .gh-col-title { font-size: 14px; margin-bottom: 3px; }
   .gh-col-title small { display: none; }
@@ -2669,12 +2688,37 @@ body[data-ui-theme="dark"] .gh-coll-hint b, body[data-ui-theme="dark"] .gh-pick-
   .gh-ing img { width: 11px; height: 11px; }
   .gh-gift-lovers { font-size: 10.7px; }
   .gh-craft-btn { min-height: 25px; font-size: 13.3px; padding: 1px 7px; }
-  .gh-coll-grid { gap: 3px; }
-  .gh-coll-cell { min-height: 43px; padding: 1px 1px 0; border-radius: 8px; }
-  .gh-coll-cell img, .gh-coll-cell .gh-unknown { width: 21px; height: 21px; font-size: 19px; }
-  .gh-coll-cell b { font-size: 10.7px; }
-  .gh-coll-cell .gh-rar { font-size: 9.4px; padding: 0 2px; }
-  .gh-coll-hint { font-size: 12.1px; min-height: 20px; margin-top: 3px; }
+  .gh-coll-grid { gap: 2px; grid-template-columns: repeat(5, 1fr); }
+  .gh-coll-cell { min-height: 30px; padding: 1px 1px 0; border-radius: 7px; }
+  .gh-coll-cell img, .gh-coll-cell .gh-unknown { width: 15px; height: 15px; font-size: 15px; }
+  .gh-coll-cell b { font-size: 9.8px; }
+  .gh-coll-cell .gh-rar { font-size: 8.8px; padding: 0 2px; }
+  .gh-coll-hint { font-size: 10.7px; min-height: 0; margin-top: 2px; line-height: 1.2; }
+  .gh-coll-hint .btn.tiny, #ghGoBreed.btn.tiny { min-height: 22px; height: 22px; padding: 0 7px; font-size: 11.4px; border-radius: 8px; line-height: 1; }
+  .gh-gift-list { gap: 2px; }
+  .gh-gift-row { padding: 0 3px; gap: 3px; border-radius: 8px; }
+  .gh-gift-ic { width: 17px; height: 17px; }
+  .gh-gift-name { font-size: 11.4px; }
+  .gh-gift-recipe { gap: 2px; }
+  .gh-ing { font-size: 9.4px; }
+  .gh-ing img { width: 10px; height: 10px; }
+  .gh-gift-lovers { font-size: 9.4px; }
+  .gh-craft-btn { min-height: 21px; font-size: 12.1px; padding: 0 6px; }
+  .gh-col-title { font-size: 12.8px; margin-bottom: 1px; }
+  .gh-letter-card { min-height: 34px; }
+  .letter-card { padding: 4px; gap: 4px; }
+  .letter-photo { width: 48px; padding: 2px 2px 8px; }
+  .letter-photo img { width: 38px; height: 38px; }
+  .letter-photo .lp-name { font-size: 9.4px; }
+  .letter-title { font-size: 12.1px; }
+  .letter-date { font-size: 9.4px; }
+  .letter-body { font-size: 10.7px; line-height: 1.3; }
+  .letter-sign { font-size: 10px; }
+  .letter-locked { min-height: 70px; padding: 4px 6px; gap: 2px; }
+  .letter-locked .ll-stamp { font-size: 18px; }
+  .letter-locked b { font-size: 13.3px; }
+  .letter-locked p { font-size: 11.4px; line-height: 1.3; }
+  .letter-locked small { font-size: 10.7px; }
   .farm-pick-grid { gap: 5px; }
   .farm-seed { min-height: 68px; padding: 4px 2px; border-radius: 11px; }
   .farm-seed .fs-em { font-size: 25.2px; }
@@ -2696,45 +2740,45 @@ body[data-ui-theme="dark"] .gh-coll-hint b, body[data-ui-theme="dark"] .gh-pick-
 .gh-craft-done { color: #2e6b22 !important; font-weight: 900 !important; font-size: 13.3px !important; }
 body[data-ui-theme="dark"] .gh-craft-done { color: #b8e69a !important; }
 @media (orientation: landscape) and (max-height: 600px), (orientation: portrait) and (max-width: 600px) {
-  #mGreenhouse .gh-plot { min-height: 62px; padding: 3px 4px; gap: 1px; }
-  #mGreenhouse .gh-plot .gh-emoji { font-size: 19.6px; }
-  #mGreenhouse .gh-plot b { font-size: 14px; line-height: 1.1; }
-  #mGreenhouse .gh-plot small { font-size: 11.4px; line-height: 1.15; }
-  #mGreenhouse .gh-plot .mini-bar { height: 5px; margin-top: 0; }
-  #mGreenhouse .gh-plot .btn.small { min-height: 24px; padding: 1px 7px; font-size: 13.3px; }
+  #mGreenhouse .gh-plot { min-height: 56px; padding: 2px 4px; gap: 0; }
+  #mGreenhouse .gh-plot .gh-emoji { font-size: 17px; line-height: 1.05; }
+  #mGreenhouse .gh-plot b { font-size: 12.8px; line-height: 1.08; }
+  #mGreenhouse .gh-plot small { font-size: 10.2px; line-height: 1.1; }
+  #mGreenhouse .gh-plot .mini-bar { height: 4px; margin-top: 0; }
+  #mGreenhouse .gh-plot .btn.small { min-height: 22px; padding: 1px 7px; font-size: 12.8px; }
   .gh-col-title small:not(.gh-craft-done) { display: none; }
   .gh-col-title .gh-craft-done { display: inline; font-size: 12.1px !important; }
-  #ghPaneCraft .gh-coll-hint { min-height: 18px; }
+  #ghPaneCraft .gh-coll-hint { min-height: 0; }
 }
 @media (orientation: landscape) and (max-height: 420px), (orientation: portrait) and (max-width: 420px) {
-  #mGreenhouse .gh-plot { min-height: 56px; }
-  #mGreenhouse .gh-plot .gh-emoji { font-size: 19px; }
-  #mGreenhouse .gh-plot b { font-size: 13.3px; }
-  #mGreenhouse .gh-plot small { font-size: 10.7px; }
-  #mGreenhouse .gh-plot .btn.small { min-height: 22px; font-size: 12.8px; }
+  #mGreenhouse .gh-plot { min-height: 52px; }
+  #mGreenhouse .gh-plot .gh-emoji { font-size: 16px; }
+  #mGreenhouse .gh-plot b { font-size: 12.1px; }
+  #mGreenhouse .gh-plot small { font-size: 9.8px; }
+  #mGreenhouse .gh-plot .btn.small { min-height: 21px; font-size: 12.1px; }
 }
 
 /* 아주 낮은 화면(360px 높이): 온실 선물·도감 탭 한 단계 더 조밀하게 */
 @media (orientation: landscape) and (max-height: 420px), (orientation: portrait) and (max-width: 420px) {
-  #mGreenhouse .mbody { padding: 5px 8px; }
-  #mGreenhouse .gh-flow { margin-bottom: 4px; padding: 1px 5px; }
-  #mGreenhouse .gh-tabs { margin-bottom: 4px; }
+  #mGreenhouse .mbody { padding: 4px 8px 2px; }
+  #mGreenhouse .gh-flow { margin-bottom: 3px; padding: 1px 5px; }
+  #mGreenhouse .gh-tabs { margin-bottom: 3px; }
   #mGreenhouse .gh-tabs .tab { min-height: 26px; padding: 2px 9px; font-size: 14.7px; }
-  .gh-col-title { font-size: 13.3px; margin-bottom: 2px; }
+  .gh-col-title { font-size: 12.8px; margin-bottom: 1px; }
   .gh-gift-list { gap: 2px; }
   .gh-gift-row { padding: 0 3px; gap: 3px; border-radius: 8px; }
-  .gh-gift-ic { width: 19px; height: 19px; }
-  .gh-gift-name { font-size: 12.1px; }
-  .gh-ing { font-size: 9.8px; }
+  .gh-gift-ic { width: 18px; height: 18px; }
+  .gh-gift-name { font-size: 11.4px; }
+  .gh-ing { font-size: 9.4px; }
   .gh-ing img { width: 10px; height: 10px; }
-  .gh-gift-lovers { font-size: 9.8px; }
+  .gh-gift-lovers { font-size: 9.4px; }
   .gh-craft-btn { min-height: 21px; font-size: 12.1px; padding: 0 6px; }
-  .gh-coll-cell { min-height: 33px; }
+  .gh-coll-cell { min-height: 29px; }
   .gh-coll-cell img, .gh-coll-cell .gh-unknown { width: 16px; height: 16px; font-size: 16.6px; }
   .gh-coll-cell b { font-size: 10px; }
   .gh-coll-hint { font-size: 11.4px; min-height: 15px; margin-top: 2px; }
-  #ghPaneBreed .gh-slot, #ghPaneBreed .gh-preview { min-height: 64px; }
-  #ghPaneBreed .gh-pick { margin-top: 4px; }
+  #ghPaneBreed .gh-slot, #ghPaneBreed .gh-preview { min-height: 58px; }
+  #ghPaneBreed .gh-pick { margin-top: 1px; }
 }
 
 /* =====================================================================
@@ -3116,12 +3160,12 @@ body[data-ui-theme="dark"] .mail-row.letter-mail { background: linear-gradient(#
 .coop-head b { font-weight: 900; }
 .coop-head .r { margin-left: auto; font-size: 14.7px; font-weight: 800; color: #2f6038; background: #e6f6e2; border: 1.5px solid #6da343; border-radius: 999px; padding: 0 7px; }
 .coop-here { display: flex; flex-direction: column; gap: 4px; }
-.coop-row { display: flex; align-items: center; gap: 6px; padding: 4px 5px; border-radius: 9px; background: var(--panel3, #f8ebcd); border: 1.5px solid var(--line-soft, #a58156); font-size: 16px; }
+.coop-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 4px 5px; border-radius: 9px; background: var(--panel3, #f8ebcd); border: 1.5px solid var(--line-soft, #a58156); font-size: 16px; min-width: 0; }
 .coop-row.me { background: #eef9ec; border-color: #6da343; }
 .coop-row .coop-av { width: 26px; height: 30px; object-fit: contain; flex: none; }
-.coop-row b { font-weight: 900; }
-.coop-row small { color: var(--ink2, #6a4a2e); font-size: 14px; font-weight: 700; }
-.coop-row-btns { margin-left: auto; display: flex; gap: 3px; }
+.coop-row b { font-weight: 900; min-width: 0; overflow-wrap: anywhere; }
+.coop-row small { color: var(--ink2, #6a4a2e); font-size: 14px; font-weight: 700; min-width: 0; overflow-wrap: anywhere; }
+.coop-row-btns { margin-left: auto; display: flex; gap: 3px; flex: none; }
 .coop-row-btns .btn { min-height: 30px; padding: 2px 8px; font-size: 14.7px; }
 .coop-quick { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .coop-quick .btn { min-height: 32px; padding: 3px 9px; font-size: 15.3px; border-radius: 999px; }
@@ -3687,7 +3731,7 @@ body[data-art-style="cartoon"] .fish-bar #fishReelBtn {
 
 /* 낮은 가로 화면(844×390·915×412) — 참여자 드로어에 추가된 협동 버튼 줄(#coopQuick2)이 카드 밖으로 넘치지 않게 압축 */
 @media (orientation: landscape) and (max-height: 440px), (orientation: portrait) and (max-width: 440px) {
-  .drawer.right { top: 50px; padding: 0 9px 8px; }
+  .drawer.right { top: 44px; bottom: 8px; padding: 0 9px 10px; }
   .drawer.right .drawer-head { padding: 5px 10px; font-size: 16.6px; margin: 0 -9px 5px; width: calc(100% + 18px); }
   .coop-panel { padding: 4px 6px 5px; margin-bottom: 4px; }
   .coop-head { font-size: 15.3px; margin-bottom: 2px; }

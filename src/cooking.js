@@ -1,5 +1,5 @@
 /* 포롱 온실 마을 — 🍳 포롱 마을 요리 · 찻집 (Phase 11 · 신규 3종 중 1)
-   - 수확 작물(기본 4 + 희귀 8)·물고기(28종)를 조합해 차/음료·요리·디저트 22종을 만든다 (cookDish)
+   - 수확 작물(기본 4 + 희귀 24)·물고기(28종)를 조합해 차/음료·요리·디저트 34종을 만든다 (cookDish)
    - 보관한 요리를 마을에서 먹으면 시간제 버프(이동·수확·낚시·명성·시세)가 걸린다 (eatDish)
    - 꾸미기 소품(피크닉 매트·벤치·모닥불·분수·찻집 등) 곁에서 먹으면 '소품 버프'로 효과가 강화된다
    - 주민 NPC·같은 마을 친구에게 대접하면 호감도·전용 대사·반응 (serve_npc / serve_friend)
@@ -92,7 +92,7 @@ export const COOK_TIERS = {
   4: { tier: 4, name: '전설', stars: '⭐⭐⭐⭐', color: '#f0b23c' }
 };
 
-/* ---------- 요리 22종 ----------
+/* ---------- 요리 34종 ----------
    need: { crops: {key:n}, fish: {key:n} }
    buff: { type, pct, ms, type2?, pct2? }  — ms 는 기본 지속(실제 초), 소품 버프로 ×·+ 가해진다
    art: 캔버스 벡터 아이콘 파라미터(porong_v3_art.js 의 drawDishIcon 이 읽는다) */
@@ -122,6 +122,23 @@ export const COOK_RECIPES = [
     need: { crops: { rainbowcrown: 1, dewberry: 1 }, fish: {} },
     buff: { type: 'rep', pct: 60, ms: 1080, type2: 'fish', pct2: 25 }, desc: '전설의 무지개 왕관으로 우린 일곱 빛깔 홍차 · 마시면 온 마을이 축복해요',
     art: { vessel: 'cup', c1: '#ffb347', c2: '#fff2cf', garnish: 'rainbow', steam: true } },
+  /* 확장 희귀 작물 차 · 음료 4종 */
+  { id: 'forestbasil_tea', name: '숲속 바질 허브티', emoji: '🍵', cat: 'drink', tier: 2,
+    need: { crops: { forestbasil: 1, lavender: 1 }, fish: {} },
+    buff: { type: 'move', pct: 25, ms: 480 }, desc: '숲속 바질의 맑은 향이 머리를 맑게 해 주는 허브티',
+    art: { vessel: 'cup', c1: '#8fcf7a', c2: '#e6f7d9', garnish: 'leaf', steam: true } },
+  { id: 'silverlav_tea', name: '은빛 라벤더 티', emoji: '🫖', cat: 'drink', tier: 3,
+    need: { crops: { silverlav: 1, violetlav: 1 }, fish: {} },
+    buff: { type: 'rep', pct: 45, ms: 720 }, desc: '은빛 라벤더와 보랏빛 라벤더가 어우러진 고급 꽃차',
+    art: { vessel: 'cup', c1: '#b5b8dd', c2: '#f1f0ff', garnish: 'flower', steam: true } },
+  { id: 'dewmint_soda', name: '이슬 민트 소다', emoji: '🥤', cat: 'drink', tier: 3,
+    need: { crops: { dewmint: 1, basil: 1 }, fish: {} },
+    buff: { type: 'fish', pct: 40, ms: 720 }, desc: '이슬 민트 향이 톡 쏘는 청량한 탄산',
+    art: { vessel: 'glass', c1: '#8fdccb', c2: '#e4fbf4', garnish: 'bubble', steam: false } },
+  { id: 'moonlightlily_tea', name: '달빛 백합 꽃차', emoji: '🪷', cat: 'drink', tier: 4,
+    need: { crops: { moonlightlily: 1, moonberry: 1 }, fish: {} },
+    buff: { type: 'rep', pct: 60, ms: 1080, type2: 'harvest', pct2: 25 }, desc: '달빛 백합과 달빛 딸기로 우린 은은한 야광 꽃차',
+    art: { vessel: 'cup', c1: '#cfd7ff', c2: '#f6f4ff', garnish: 'moon', steam: true } },
 
   /* ── 요리 11종 ── */
   { id: 'basil_toast', name: '바질 토스트', emoji: '🥪', cat: 'dish', tier: 1,
@@ -168,6 +185,23 @@ export const COOK_RECIPES = [
     need: { crops: { strawberry: 2, sunsetbloom: 1 }, fish: { yeonkkot: 1 } },
     buff: { type: 'move', pct: 30, ms: 1080, type2: 'rep', pct2: 30 }, desc: '연꽃잉어와 봄꽃을 정갈하게 담은 들 나들이 도시락',
     art: { vessel: 'bento', c1: '#e8655a', c2: '#fff6e2', c3: '#f48fb1', garnish: 'flower', steam: false } },
+  /* 확장 희귀 작물 요리 4종 */
+  { id: 'forest_herb_salad', name: '숲속 허브 샐러드', emoji: '🥗', cat: 'dish', tier: 2,
+    need: { crops: { forestbasil: 1, forestberry: 1, strawberry: 1 }, fish: {} },
+    buff: { type: 'harvest', pct: 30, ms: 480 }, desc: '숲속 바질과 숲딸기를 가득 담은 싱그러운 샐러드',
+    art: { vessel: 'plate', c1: '#8fd25a', c2: '#ff6f7d', c3: '#e9f7c9', garnish: 'leaf', steam: false } },
+  { id: 'silverapple_roast', name: '은빛 사과 구이', emoji: '🍎', cat: 'dish', tier: 3,
+    need: { crops: { silverapple: 1, goldapple: 1 }, fish: {} },
+    buff: { type: 'market', pct: 40, ms: 720 }, desc: '은빛 사과와 황금사과를 달콤하게 구워 낸 요리',
+    art: { vessel: 'plate', c1: '#c9cfdb', c2: '#f7e08a', c3: '#8fd25a', garnish: 'apple', steam: true } },
+  { id: 'phoenixbloom_hotpot', name: '불사조꽃 전골', emoji: '🍲', cat: 'dish', tier: 4,
+    need: { crops: { phoenixbloom: 1, sunsetberry: 1 }, fish: {} },
+    buff: { type: 'harvest', pct: 45, ms: 1080, type2: 'rep', pct2: 30 }, desc: '불사조꽃과 노을 딸기로 끓여 낸 주홍빛 전골',
+    art: { vessel: 'bowl', c1: '#ffb07a', c2: '#ff7a59', c3: '#ffe28a', garnish: 'flower', steam: true } },
+  { id: 'aurora_platter', name: '오로라 베리 플레이트', emoji: '🌈', cat: 'dish', tier: 4,
+    need: { crops: { auroraberry: 1, glassberry: 1 }, fish: {} },
+    buff: { type: 'move', pct: 30, ms: 1080, type2: 'fish', pct2: 25 }, desc: '오로라 베리와 유리 딸기를 담은 일곱 빛깔 한 접시',
+    art: { vessel: 'plate', c1: '#a6c8ff', c2: '#ffb3d9', c3: '#c7f0a8', garnish: 'rainbow', steam: true } },
 
   /* ── 디저트 5종 ── */
   { id: 'apple_pie', name: '황금사과 파이', emoji: '🥧', cat: 'dessert', tier: 1,
@@ -189,7 +223,24 @@ export const COOK_RECIPES = [
   { id: 'ruby_cake', name: '루비베리 케이크', emoji: '🍰', cat: 'dessert', tier: 3,
     need: { crops: { rubyberry: 1, strawberry: 1 }, fish: {} },
     buff: { type: 'rep', pct: 45, ms: 720 }, desc: '루비처럼 빛나는 베리가 올라간 조각 케이크',
-    art: { vessel: 'cake', c1: '#fff0f0', c2: '#f5fff0', c3: '#e03e5c', garnish: 'berry', steam: false } }
+    art: { vessel: 'cake', c1: '#fff0f0', c2: '#f5fff0', c3: '#e03e5c', garnish: 'berry', steam: false } },
+  /* 확장 희귀 작물 디저트 4종 */
+  { id: 'moonberry_tart', name: '달빛 딸기 타르트', emoji: '🥧', cat: 'dessert', tier: 2,
+    need: { crops: { moonberry: 1, strawberry: 2 }, fish: {} },
+    buff: { type: 'market', pct: 30, ms: 480 }, desc: '달빛 딸기가 반짝이게 올라간 달콤한 타르트',
+    art: { vessel: 'tart', c1: '#e8b25a', c2: '#f3e0b0', c3: '#e8607d', garnish: 'berry', steam: false } },
+  { id: 'goldbasil_cookie', name: '황금 바질 쿠키', emoji: '🍪', cat: 'dessert', tier: 2,
+    need: { crops: { goldbasil: 1, goldapple: 1 }, fish: {} },
+    buff: { type: 'move', pct: 25, ms: 480 }, desc: '황금 바질이 향긋하게 퍼지는 바삭한 쿠키',
+    art: { vessel: 'choco', c1: '#e8c25a', c2: '#c99245', c3: '#8fd25a', garnish: 'leaf', steam: false } },
+  { id: 'rubylav_jelly', name: '루비 라벤더 젤리', emoji: '🍮', cat: 'dessert', tier: 3,
+    need: { crops: { rubylav: 1, lavender: 1 }, fish: {} },
+    buff: { type: 'rep', pct: 45, ms: 720 }, desc: '루비빛으로 반짝이는 향긋한 라벤더 젤리',
+    art: { vessel: 'cake', c1: '#ffe3e8', c2: '#ffd1dc', c3: '#d94f70', garnish: 'flower', steam: false } },
+  { id: 'galaxy_crown_cake', name: '은하 왕관 케이크', emoji: '🎂', cat: 'dessert', tier: 4,
+    need: { crops: { galaxycrown: 1, moonorchid: 1 }, fish: {} },
+    buff: { type: 'rep', pct: 55, ms: 1080, type2: 'market', pct2: 30 }, desc: '은하 왕관과 달빛 난초로 장식한 별빛 케이크',
+    art: { vessel: 'cake', c1: '#e6e0ff', c2: '#cfc6ff', c3: '#5f6ad8', garnish: 'star', steam: false } }
 ];
 
 export const COOK_BY_ID = Object.fromEntries(COOK_RECIPES.map(r => [r.id, r]));

@@ -114,8 +114,8 @@ with sync_playwright() as p:
       dock: (() => { const r = document.getElementById('v3Actions').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; })(),
       leftActions: document.querySelectorAll('#leftActions .corner-btn').length
     }; }""")
-    ok("P11 초기화: porong_v3_art/ui 로드 · 메타(요리 22종·플리마켓·타임캡슐 7일) · 좌측 도크 3버튼(요리·우체국·장터)",
-       boot["v3ui"] and boot["art"] and boot["booted"] and boot["recipes"] == 22 and boot["fleaMeta"] and boot["postDays"] == 7
+    ok("P11 초기화: porong_v3_art/ui 로드 · 메타(요리 34종·플리마켓·타임캡슐 7일) · 좌측 도크 3버튼(요리·우체국·장터)",
+       boot["v3ui"] and boot["art"] and boot["booted"] and boot["recipes"] == 34 and boot["fleaMeta"] and boot["postDays"] == 7
        and boot["btns"] == 3 and boot["labels"] == ["요리", "우체국", "장터"] and boot["leftActions"] == 4, json.dumps(boot, ensure_ascii=False))
 
     lay = po.evaluate("""() => {
@@ -136,8 +136,8 @@ with sync_playwright() as p:
     ck_cards = po.locator("#cookBody .cook-rc").count()
     ck_canv = canvas_has_pixels(po, "#cookBody canvas[data-dish]")
     ck_tabs = po.locator("#cookTabs .tab").count()
-    ok("🍳 요리 모달: 도크 [요리] 클릭 → 열림 · 탭 3개(레시피·보관함·도감) · 레시피 카드 22장 · 요리 아이콘 캔버스 렌더(알파 픽셀)",
-       ck_open and ck_tabs == 3 and ck_cards == 22 and ck_canv.get("ok"), json.dumps({"open": ck_open, "tabs": ck_tabs, "cards": ck_cards, "canvas": ck_canv}))
+    ok("🍳 요리 모달: 도크 [요리] 클릭 → 열림 · 탭 3개(레시피·보관함·도감) · 레시피 카드 34장 · 요리 아이콘 캔버스 렌더(알파 픽셀)",
+       ck_open and ck_tabs == 3 and ck_cards == 34 and ck_canv.get("ok"), json.dumps({"open": ck_open, "tabs": ck_tabs, "cards": ck_cards, "canvas": ck_canv}))
     fit = modal_fit(po, "#mCook")
     ok("🍳 요리 모달이 무대 안에 들어옴(1280×800)", fit.get("fit"), json.dumps(fit))
     shot(po, "p11-02-cook-recipes-diorama.png")
@@ -183,7 +183,7 @@ with sync_playwright() as p:
         shot(po, "p11-04-cook-eaten-buffbar.png")
     po.click('#cookTabs [data-v3="cooktab:book"]'); po.wait_for_timeout(300)
     bk = po.evaluate("({ cells: document.querySelectorAll('#cookBody .book-cell').length, got: document.querySelectorAll('#cookBody .book-cell.got').length, canv: document.querySelectorAll('#cookBody .book-cell.got canvas').length })")
-    ok("🍳 도감 탭: 22칸 중 발견 1칸(.got) · 발견 칸 아이콘 렌더", bk["cells"] == 22 and bk["got"] == 1 and bk["canv"] == 1, json.dumps(bk))
+    ok("🍳 도감 탭: 34칸 중 발견 1칸(.got) · 발견 칸 아이콘 렌더", bk["cells"] == 34 and bk["got"] == 1 and bk["canv"] == 1, json.dumps(bk))
     shot(po, "p11-06-cook-book-diorama.png")
     po.locator("#mCook .x").click(); po.wait_for_timeout(250)
 

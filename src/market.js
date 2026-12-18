@@ -35,7 +35,12 @@ export const MARKET_KIND_KO = { crop: '작물', fish: '물고기', gift: '선물
 const CROP_BASE = {
   basil: 36, strawberry: 56, lavender: 92, goldapple: 160,
   dewberry: 150, moonlav: 150, sunsetbloom: 150, starmint: 150,
-  goldberry: 280, glasslav: 300, rubyberry: 320, rainbowcrown: 520
+  goldberry: 280, glasslav: 300, rubyberry: 320, rainbowcrown: 520,
+  /* 확장 16종 — 희귀도별 판매가 (R 170~200 · SR 330~420 · UR 680~800) */
+  forestbasil: 170, violetlav: 180, silverapple: 200, moonberry: 190,
+  forestberry: 340, silverlav: 360, dewmint: 330, sunsetberry: 380,
+  glassberry: 390, rubylav: 400, goldbasil: 370, moonorchid: 420,
+  moonlightlily: 680, auroraberry: 760, galaxycrown: 800, phoenixbloom: 720
 };
 const GIFT_BASE = {
   // 상점 선물 6종은 상점 가격과 같게 둔다 (사고팔기 차익으로 코인을 찍어낼 수 없게)

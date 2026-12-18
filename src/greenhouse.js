@@ -1,7 +1,8 @@
 /* 포롱 온실 마을 — 온실 화단 · 희귀 교배 연구소 · NPC 최애 선물 제작 · 희귀 작물 도감 · 온실 증축/환경 프리셋
-   (정의 + 순수 계산. 위치 검증·이벤트 발행은 world.js 의 plantCrop/tendCrop/harvestCrop/breedCrops/craftGift/upgradeGreenhouse/setGreenhousePreset 이 맡는다)
+   (정의 + 순수 계산. 위치 검증·이벤트 발행은 world.js 의 plantCrop/tendCrop/harvestCrop/harvestAllCrops/breedCrops/craftGift/upgradeGreenhouse/setGreenhousePreset 이 맡는다)
    - 화단: 기본 작물 4종(바질·딸기·라벤더·황금사과묘목) + 발견한 희귀 품종(온실 전용 · 계절 초월 작물)
-   - 교배소: 보유 작물 2개를 조합해 희귀 품종 8종을 교배 (첫 교배는 반드시 성공!) · 온실 프리셋/날씨·시간대가 맞으면 확률 보너스
+   - 교배소: 보유 작물 2개를 조합해 희귀 품종 24종을 교배 (첫 교배는 반드시 성공!) · 온실 프리셋/날씨·시간대가 맞으면 확률 보너스
+     · 기본 4종 조합 10가지 전부(같은 작물 2개 포함) + 기본×희귀 · 희귀×희귀 · 2차 유전(신규 R×기존 SR 등) 조합까지 단계별로 이어진다
    - 선물 제작: 희귀 작물로 NPC 최애 선물 4종을 만들어 주민에게 선물
    - 도감: 발견한 희귀 품종 / ??? 미발견 칸 + 교배 조건(재료 · 어울리는 프리셋 · 날씨/시간대) 힌트
    - 온실 레벨 1→2→3: 화단 슬롯 6→9→12칸 · 외형/배지 진화 */
@@ -82,8 +83,12 @@ export const RARITIES = {
   UR: { key: 'UR', label: '전설', emoji: '👑', order: 3 }
 };
 
-/* 희귀 품종 8종 — recipe 는 순서 없이 두 작물 조합. chance 는 기본 성공 확률(%)
-   preferred: 어울리는 온실 프리셋 / aura: 어울리는 날씨·시간대(분위기 보너스) */
+/* 희귀 품종 24종 — recipe 는 순서 없이 두 작물 조합. chance 는 기본 성공 확률(%)
+   preferred: 어울리는 온실 프리셋 / aura: 어울리는 날씨·시간대(분위기 보너스)
+   기존 8종(기본 조합·1차 희귀) 뒤에 확장 16종을 붙였다:
+   · R(4) 기본 4종의 남은 같은-작물 조합 3가지 + 달빛 라벤더×딸기
+   · SR(8) 기본×희귀 · 1차 희귀×희귀(중급 조합)
+   · UR(4) 2차 유전(신규 R×SR) · 전설×중급 조합 */
 export const RARE_BREEDS = [
   { key: 'dewberry', name: '이슬딸기', emoji: '🍓', sprite: 'gh_dewberry', rarity: 'R',
     recipe: ['strawberry', 'basil'], chance: 90, preferred: 'mist', aura: { weather: 'rain' }, desc: '아침 이슬을 머금은 달콤한 딸기' },
@@ -100,7 +105,45 @@ export const RARE_BREEDS = [
   { key: 'rubyberry', name: '루비 베리', emoji: '❤️', sprite: 'gh_rubyberry', rarity: 'SR',
     recipe: ['strawberry', 'strawberry'], chance: 70, preferred: 'sun', aura: { weather: 'clear' }, desc: '쌍둥이 딸기가 맺은 루비 열매' },
   { key: 'rainbowcrown', name: '무지개 왕관', emoji: '👑', sprite: 'gh_rainbowcrown', rarity: 'UR',
-    recipe: ['dewberry', 'moonlav'], chance: 65, preferred: 'star', aura: { weather: 'blossom' }, desc: '일곱 빛깔로 빛나는 온실의 보석' }
+    recipe: ['dewberry', 'moonlav'], chance: 65, preferred: 'star', aura: { weather: 'blossom' }, desc: '일곱 빛깔로 빛나는 온실의 보석' },
+
+  /* ── 확장 R 4종 ── */
+  { key: 'forestbasil', name: '숲속 바질', emoji: '🌳', sprite: 'gh_forestbasil', rarity: 'R',
+    recipe: ['basil', 'basil'], chance: 90, preferred: 'sun', aura: { weather: 'rain' }, desc: '숲그늘 이끼 냄새가 스며든 싱그러운 바질' },
+  { key: 'violetlav', name: '보랏빛 라벤더', emoji: '🪻', sprite: 'gh_violetlav', rarity: 'R',
+    recipe: ['lavender', 'lavender'], chance: 90, preferred: 'star', aura: { weather: 'autumn' }, desc: '깊은 보랏빛으로 물든 향기로운 라벤더' },
+  { key: 'silverapple', name: '은빛 사과', emoji: '🍎', sprite: 'gh_silverapple', rarity: 'R',
+    recipe: ['goldapple', 'goldapple'], chance: 85, preferred: 'mist', aura: { weather: 'snow' }, desc: '서리처럼 은은하게 빛나는 사과나무 열매' },
+  { key: 'moonberry', name: '달빛 딸기', emoji: '🌙', sprite: 'gh_moonberry', rarity: 'R',
+    recipe: ['moonlav', 'strawberry'], chance: 85, preferred: 'star', aura: { phase: 'night' }, desc: '달빛을 머금어 은은하게 빛나는 딸기' },
+
+  /* ── 확장 SR 8종 (기본×희귀 · 희귀×희귀 중급 조합) ── */
+  { key: 'forestberry', name: '숲딸기', emoji: '🍓', sprite: 'gh_forestberry', rarity: 'SR',
+    recipe: ['forestbasil', 'strawberry'], chance: 80, preferred: 'sun', aura: { weather: 'rain' }, desc: '숲속 바질 향이 은은하게 스민 달콤한 딸기' },
+  { key: 'silverlav', name: '은빛 라벤더', emoji: '🪻', sprite: 'gh_silverlav', rarity: 'SR',
+    recipe: ['silverapple', 'lavender'], chance: 80, preferred: 'mist', aura: { weather: 'snow' }, desc: '서리 내린 듯 은빛으로 빛나는 라벤더' },
+  { key: 'dewmint', name: '이슬 민트', emoji: '🌿', sprite: 'gh_dewmint', rarity: 'SR',
+    recipe: ['dewberry', 'starmint'], chance: 75, preferred: 'mist', aura: { weather: 'rain' }, desc: '이슬을 닮은 맑은 잎을 가진 향긋한 민트' },
+  { key: 'sunsetberry', name: '노을 딸기', emoji: '🌇', sprite: 'gh_sunsetberry', rarity: 'SR',
+    recipe: ['sunsetbloom', 'dewberry'], chance: 75, preferred: 'sun', aura: { phase: 'sunset' }, desc: '노을빛으로 물든 이슬딸기' },
+  { key: 'glassberry', name: '유리 딸기', emoji: '🍓', sprite: 'gh_glassberry', rarity: 'SR',
+    recipe: ['glasslav', 'strawberry'], chance: 75, preferred: 'mist', aura: { phase: 'morning' }, desc: '유리처럼 맑고 투명한 껍질의 딸기' },
+  { key: 'rubylav', name: '루비 라벤더', emoji: '❤️', sprite: 'gh_rubylav', rarity: 'SR',
+    recipe: ['rubyberry', 'lavender'], chance: 75, preferred: 'sun', aura: { phase: 'sunset' }, desc: '루비빛 꽃이 피어나는 라벤더' },
+  { key: 'goldbasil', name: '황금 바질', emoji: '🌿', sprite: 'gh_goldbasil', rarity: 'SR',
+    recipe: ['goldberry', 'basil'], chance: 75, preferred: 'sun', aura: { phase: 'day' }, desc: '잎맥까지 금빛으로 빛나는 바질' },
+  { key: 'moonorchid', name: '달빛 난초', emoji: '🌸', sprite: 'gh_moonorchid', rarity: 'SR',
+    recipe: ['violetlav', 'glasslav'], chance: 72, preferred: 'star', aura: { phase: 'night' }, desc: '달빛 아래에서 보랏빛으로 피어나는 난초' },
+
+  /* ── 확장 UR 4종 (2차 유전 · 전설×중급 조합) ── */
+  { key: 'moonlightlily', name: '달빛 백합', emoji: '🪷', sprite: 'gh_moonlightlily', rarity: 'UR',
+    recipe: ['moonberry', 'glasslav'], chance: 65, preferred: 'star', aura: { phase: 'night' }, desc: '달빛 아래에서만 꽃잎이 열리는 신비한 백합' },
+  { key: 'auroraberry', name: '오로라 베리', emoji: '🌈', sprite: 'gh_auroraberry', rarity: 'UR',
+    recipe: ['rainbowcrown', 'goldberry'], chance: 62, preferred: 'star', aura: { weather: 'snow' }, desc: '하늘의 오로라를 닮은 일곱 빛깔 열매' },
+  { key: 'galaxycrown', name: '은하 왕관', emoji: '🌌', sprite: 'gh_galaxycrown', rarity: 'UR',
+    recipe: ['rainbowcrown', 'starmint'], chance: 60, preferred: 'star', aura: { phase: 'night' }, desc: '별가루를 엮어 만든 은하수 왕관' },
+  { key: 'phoenixbloom', name: '불사조꽃', emoji: '🔥', sprite: 'gh_phoenixbloom', rarity: 'UR',
+    recipe: ['rubyberry', 'sunsetbloom'], chance: 62, preferred: 'sun', aura: { phase: 'sunset' }, desc: '노을 속에서 다시 피어나는 불꽃 같은 꽃' }
 ];
 
 export const RARE_BY_KEY = Object.fromEntries(RARE_BREEDS.map(b => [b.key, b]));
@@ -168,14 +211,14 @@ for (const b of RARE_BREEDS) {
 }
 export const RARE_PLANT_ORDER = RARE_BREEDS.map(b => b.key);
 
-/** 화단에 심을 수 있는 모든 작물(기본 4 + 희귀 8) */
+/** 화단에 심을 수 있는 모든 작물(기본 4 + 희귀 24) */
 export function plantInfoOf(key) {
   if (CROPS[key]) return { ...CROPS[key], rare: false, sprite: null, needRareSeed: 0 };
   if (RARE_PLANTS[key]) return { ...RARE_PLANTS[key] };
   return null;
 }
 
-/* 교배·선물 제작에 쓰이는 모든 작물(기본 4 + 희귀 8) 메타 */
+/* 교배·선물 제작에 쓰이는 모든 작물(기본 4 + 희귀 24) 메타 */
 export const ITEM_INFO = {};
 for (const k of CROP_ORDER) {
   ITEM_INFO[k] = { key: k, name: CROPS[k].name, emoji: CROPS[k].emoji, kind: 'crop', rarity: null, sprite: null, preferred: CROPS[k].preferred };

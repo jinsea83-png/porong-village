@@ -1353,6 +1353,43 @@ export function speedUpCrop(p, r, plotIdx, pos) {
   };
 }
 
+/* 다 자란 화분 하나를 실제로 수확한다 (개별 수확·일괄 수확 공용 핵심 로직).
+   호출 전에 위치·성장 완료 검증이 끝나 있어야 하며, 보상·도감·미션·명성·온실 XP·풍년 버프까지 개별 수확과 똑같이 반영한다. */
+function harvestOnePlot(p, g, idx, now = Date.now()) {
+  const pl = g.plots[idx];
+  const c = plantInfoOf(pl.crop) || CROPS.basil;
+  /* 수확 보너스: 물 2회 → +1 · 어울리는 온실 프리셋 → +1 · 친구의 품앗이 물주기 → +1 (작물이 죽지는 않는다 — 보너스만 달라진다) */
+  const waterBonus = (pl.waters || 0) >= MAX_WATERS ? 1 : 0;
+  const presetBonus = !!(c.preferred && g.preset === c.preferred);
+  const coopBonus = pl.helped ? 1 : 0;
+  const cropCount = 1 + waterBonus + (presetBonus ? 1 : 0) + coopBonus;
+  g.plots[idx] = null;
+  let rewardTextStr = '';
+  const coinsGained = {};
+  const matsGained = {};
+  if (c.rare) {
+    p.coins += c.rewardCoins || 0;
+    coinsGained.coins = c.rewardCoins || 0;
+    rewardTextStr = `🪙${c.rewardCoins || 0}`;
+  } else {
+    grantReward(p, c.reward);
+    rewardTextStr = rewardText(c.reward);
+    if (c.reward.coins) coinsGained.coins = (coinsGained.coins || 0) + c.reward.coins;
+    if (c.reward.gems) coinsGained.gems = (coinsGained.gems || 0) + c.reward.gems;
+    for (const [k, v] of Object.entries(c.reward.mats || {})) matsGained[k] = (matsGained[k] || 0) + v;
+  }
+  addCrop(p, c.key, cropCount);
+  /* Phase 11: 🍳 '풍년' 버프 게이지 — 차면 +1 보너스 수확 */
+  const hbCrop = harvestBuffTick(p);
+  if (hbCrop.bonus) addCrop(p, c.key, 1);
+  const totalCrop = cropCount + (hbCrop.bonus ? 1 : 0);
+  bumpMission(p, 'harvest');
+  bumpMission(p, 'gather');
+  const repRes = addRep(p, REP_POINTS.harvest_crop, 'harvest_crop');
+  const xpRes = addGreenhouseXp(p, 'harvest');
+  return { crop: c.key, info: c, count: totalCrop, waterBonus: !!waterBonus, presetBonus, coopBonus: !!coopBonus, buffBonus: !!hbCrop.bonus, rewardTextStr, coinsGained, matsGained, repRes, xpRes, now };
+}
+
 export function harvestCrop(p, r, plotIdx, pos) {
   const idx = Number(plotIdx);
   const g = greenhouseOf(p);
@@ -1364,31 +1401,11 @@ export function harvestCrop(p, r, plotIdx, pos) {
     const left = Math.ceil((pl.endAt - Date.now()) / 1000);
     return { ok: false, code: 'growing', error: `아직 자라는 중이에요 · ${left}초 뒤 수확할 수 있어요` };
   }
-  const c = plantInfoOf(pl.crop) || CROPS.basil;
-  /* 수확 보너스: 물 2회 → +1 · 어울리는 온실 프리셋 → +1 · 친구의 품앗이 물주기 → +1 (작물이 죽지는 않는다 — 보너스만 달라진다) */
-  const waterBonus = (pl.waters || 0) >= MAX_WATERS ? 1 : 0;
-  const presetBonus = !!(c.preferred && g.preset === c.preferred);
-  const coopBonus = pl.helped ? 1 : 0;
-  const cropCount = 1 + waterBonus + (presetBonus ? 1 : 0) + coopBonus;
-  g.plots[idx] = null;
-  let rewardTextStr = '';
-  let repRes = null;
-  if (c.rare) {
-    p.coins += c.rewardCoins || 0;
-    rewardTextStr = `🪙${c.rewardCoins || 0}`;
-  } else {
-    grantReward(p, c.reward);
-    rewardTextStr = rewardText(c.reward);
-  }
-  addCrop(p, c.key, cropCount);
-  /* Phase 11: 🍳 '풍년' 버프 게이지 — 차면 +1 보너스 수확 */
-  const hbCrop = harvestBuffTick(p);
-  if (hbCrop.bonus) addCrop(p, c.key, 1);
-  const totalCrop = cropCount + (hbCrop.bonus ? 1 : 0);
-  bumpMission(p, 'harvest');
-  bumpMission(p, 'gather');
-  repRes = addRep(p, REP_POINTS.harvest_crop, 'harvest_crop');
-  const xpRes = addGreenhouseXp(p, 'harvest');
+  const h = harvestOnePlot(p, g, idx, Date.now());
+  const c = h.info;
+  const waterBonus = h.waterBonus, presetBonus = h.presetBonus, coopBonus = h.coopBonus, hbCrop = { bonus: h.buffBonus };
+  const totalCrop = h.count;
+  const xpRes = h.xpRes, repRes = h.repRes;
   saveSoon();
   const pr = GH_PRESETS[c.preferred];
   const bonusTxt = `${waterBonus ? ' · 물 2회 보너스 💧' : ''}${presetBonus ? ` · ${pr ? pr.emoji + ' ' + pr.name : '온실 환경'} 보너스 ✨` : ''}${coopBonus ? ' · 품앗이 물 보너스 🤝' : ''}${hbCrop.bonus ? ' · 🍲 풍년 버프 보너스 +1' : ''}`;
@@ -1403,10 +1420,73 @@ export function harvestCrop(p, r, plotIdx, pos) {
     events: [
       { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
       { toPlayer: p.id, msg: { t: 'garden', garden: gardenView(p) } },
-      { toPlayer: p.id, msg: { t: 'toast', text: `${c.emoji} ${c.name} ×${totalCrop} 수확!${bonusTxt ? ' (' + bonusTxt.slice(3) + ')' : ''} ${rewardTextStr} · 온실 XP +${xpRes.gain}`, kind: 'good' } },
+      { toPlayer: p.id, msg: { t: 'toast', text: `${c.emoji} ${c.name} ×${totalCrop} 수확!${bonusTxt ? ' (' + bonusTxt.slice(3) + ')' : ''} ${h.rewardTextStr} · 온실 XP +${xpRes.gain}`, kind: 'good' } },
       { toPlace: p.id, msg: { t: 'fx', ownerId: p.id, kind: 'crop', plot: idx, crop: c.key, by: p.nick } },
       ...ghXpEvents(p, xpRes),
       ...repEvents(p, repRes)
+    ]
+  };
+}
+
+/** 🌾 온실 일괄 수확 — 수확 준비가 끝난 모든 화분을 한 번에 거둔다.
+    개별 수확(harvestCrop)과 똑같은 핵심 로직을 화분마다 적용하므로 보상·보너스·도감·미션·명성·온실 XP·풍년 게이지가 빠짐없이 반영된다.
+    · 수확 가능한 화분이 없으면 안전하게 거부(none-ready) · 이미 수확된 화분은 다시 건드리지 않는다
+    · 개별 수확과 같이 온실 앞(걸어가서 수확) 거리·도달 검증을 한 번 거친다 */
+export function harvestAllCrops(p, r, pos) {
+  const g = greenhouseOf(p);
+  const now = Date.now();
+  const readyIdx = [];
+  for (let i = 0; i < g.plots.length; i++) {
+    const pl = g.plots[i];
+    if (pl && pl.crop && pl.endAt <= now) readyIdx.push(i);
+  }
+  if (!readyIdx.length) return { ok: false, code: 'none-ready', error: '지금 수확할 수 있는 작물이 없어요. 다 자란 작물을 기다려 주세요!' };
+  const chk = checkWalkHarvest(p, pos, GH, greenhouseStands());
+  if (!chk.ok) return chk;
+  const harvested = [];
+  const repResults = [];
+  const xpEvents = [];
+  const fxEvents = [];
+  let totalCrops = 0, totalXp = 0;
+  const rewardSum = { coins: 0, gems: 0, mats: {} };
+  let lastXp = null;
+  for (const idx of readyIdx) {
+    const h = harvestOnePlot(p, g, idx, now);
+    totalCrops += h.count;
+    totalXp += h.xpRes.gain || 0;
+    rewardSum.coins += h.coinsGained.coins || 0;
+    rewardSum.gems += h.coinsGained.gems || 0;
+    for (const [k, v] of Object.entries(h.matsGained || {})) rewardSum.mats[k] = (rewardSum.mats[k] || 0) + v;
+    harvested.push({ plot: idx, crop: h.crop, name: h.info.name, emoji: h.info.emoji, count: h.count, waterBonus: h.waterBonus, presetBonus: h.presetBonus, coopBonus: h.coopBonus, buffBonus: h.buffBonus, rewardText: h.rewardTextStr });
+    repResults.push(h.repRes);
+    lastXp = h.xpRes;
+    if (h.xpRes.leveledUp) xpEvents.push(...ghXpEvents(p, h.xpRes));
+    fxEvents.push({ toPlace: p.id, msg: { t: 'fx', ownerId: p.id, kind: 'crop', plot: idx, crop: h.crop, by: p.nick } });
+  }
+  saveSoon();
+  const names = harvested.map(h => `${h.emoji} ${h.name} ×${h.count}`).join(' · ');
+  const rewardParts = [];
+  if (rewardSum.coins) rewardParts.push(`🪙+${rewardSum.coins}`);
+  if (rewardSum.gems) rewardParts.push(`✦+${rewardSum.gems}`);
+  for (const [k, v] of Object.entries(rewardSum.mats)) rewardParts.push(`${(MAT_INFO[k] || { icon: k }).icon}+${v}`);
+  const toastText = `🌾 일괄 수확! ${names}${rewardParts.length ? ' — ' + rewardParts.join(' ') : ''} · 온실 XP +${totalXp}`;
+  return {
+    ok: true,
+    count: harvested.length,
+    totalCrops,
+    harvested,
+    coins: rewardSum.coins,
+    gems: rewardSum.gems,
+    mats: rewardSum.mats,
+    xp: lastXp,
+    events: [
+      { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
+      { toPlayer: p.id, msg: { t: 'garden', garden: gardenView(p) } },
+      { toPlayer: p.id, msg: { t: 'harvest-all-result', count: harvested.length, totalCrops, harvested } },
+      { toPlayer: p.id, msg: { t: 'toast', text: toastText, kind: 'good' } },
+      ...fxEvents,
+      ...xpEvents,
+      ...repResults.flatMap(res => repEvents(p, res))
     ]
   };
 }
@@ -1707,7 +1787,11 @@ const GEM_PACKS = [
 const SHOP_BUYBACK_BASE = {
   basil: 35, strawberry: 60, lavender: 100, goldapple: 180,
   dewberry: 260, moonlav: 320, sunsetbloom: 380, starmint: 340,
-  goldberry: 480, glasslav: 520, rubyberry: 600, rainbowcrown: 820
+  goldberry: 480, glasslav: 520, rubyberry: 600, rainbowcrown: 820,
+  forestbasil: 280, violetlav: 300, silverapple: 340, moonberry: 320,
+  forestberry: 580, silverlav: 600, dewmint: 560, sunsetberry: 640,
+  glassberry: 660, rubylav: 680, goldbasil: 620, moonorchid: 720,
+  moonlightlily: 1100, auroraberry: 1260, galaxycrown: 1320, phoenixbloom: 1180
 };
 function buybackHash(str) {
   let h = 2166136261 >>> 0;

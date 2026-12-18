@@ -178,7 +178,7 @@ const run = async () => {
     check('온실 작물 4종 정보 제공', Array.isArray(meta.crops) && meta.crops.length === 4 && meta.gardenPlots === 6,
       JSON.stringify(meta.crops?.map(c => c.name)));
     check('온실 1번 메타: 희귀 품종 8종 · 최애 선물 레시피 4종 · 등급 3종',
-      meta.greenhouse?.breeds?.length === 8 && meta.greenhouse?.craftRecipes?.length === 4 && meta.greenhouse?.rarities?.length === 3
+      meta.greenhouse?.breeds?.length === 24 && meta.greenhouse?.craftRecipes?.length === 4 && meta.greenhouse?.rarities?.length === 3
       && meta.greenhouse.breeds.every(b => b.name && b.sprite?.startsWith('gh_') && b.recipe?.length === 2 && b.chance >= 50)
       && meta.greenhouse.craftRecipes.every(c => c.name && c.sprite?.startsWith('gh_') && c.recipe?.length >= 1),
       JSON.stringify({ b: meta.greenhouse?.breeds?.length, c: meta.greenhouse?.craftRecipes?.length }));
@@ -198,7 +198,7 @@ const run = async () => {
       && meta.greenhouse?.xpGain?.plant === 5 && meta.greenhouse?.xpGain?.harvest === 8
       && meta.greenhouse?.presets?.length === 3 && meta.greenhouse.presets.map(p => p.emoji).join('') === '☀️💧🌙'
       && meta.greenhouse.presets.map(p => p.name).join('/') === '따뜻한 햇살/촉촉한 안개/별빛 보온'
-      && meta.greenhouse?.rarePlants?.length === 8
+      && meta.greenhouse?.rarePlants?.length === 24
       && meta.greenhouse.breeds.every(b => b.preferred && !!b.aura && /프리셋|교배/.test(b.conditionHint || '')),
       JSON.stringify({ levels: meta.greenhouse?.levels?.map(l => l.slots), presets: meta.greenhouse?.presets?.map(p => p.name), rare: meta.greenhouse?.rarePlants?.length }));
 
@@ -1034,9 +1034,9 @@ const run = async () => {
       const crops0 = g0.garden.crops;
       check('입문 작물 지급(바질 2 + 물 2회·☀️ 프리셋 보너스 수확 3 = 5 · 딸기 2 · 라벤더 1) + 희귀 8종·제작 4종 안내',
         crops0.basil === 5 && crops0.strawberry === 2 && crops0.lavender === 1 && crops0.goldapple === 0
-        && g0.garden.breeds.length === 8 && g0.garden.recipes.length === 4 && g0.garden.progress.total === 8 && g0.garden.firstBreed === true,
+        && g0.garden.breeds.length === 24 && g0.garden.recipes.length === 4 && g0.garden.progress.total === 24 && g0.garden.firstBreed === true,
         JSON.stringify({ crops: crops0, breeds: g0.garden.breeds?.length, first: g0.garden.firstBreed }));
-      check('미발견 도감 0/8 · 모든 희귀 품종에 힌트·확률·스프라이트 + 🆕 프리셋/날씨·시간대 조건 힌트',
+      check('미발견 도감 0/24 · 모든 희귀 품종에 힌트·확률·스프라이트 + 🆕 프리셋/날씨·시간대 조건 힌트',
         g0.garden.progress.found === 0 && g0.garden.breeds.every(b => !b.discovered && b.hint && b.chance >= 50 && b.sprite.startsWith('gh_') && b.recipe.length === 2
           && b.conditionHint && b.preferredPreset && b.preferredName && b.auraLabel && b.maxChance >= b.chance),
         JSON.stringify(g0.garden.breeds.map(b => [b.key, b.discovered, b.chance, b.conditionHint])));
@@ -1054,7 +1054,7 @@ const run = async () => {
       check('첫 교배(바질+딸기) → 이슬딸기 100% 성공 · 새 도감 등록',
         !!breedRes && breedRes.success === true && breedRes.isNew === true && breedRes.chance === 100 && breedRes.breed.key === 'dewberry' && breedRes.breed.rarity === 'R' && !!breedRes.breed.sprite,
         JSON.stringify(breedRes && { success: breedRes.success, isNew: breedRes.isNew, chance: breedRes.chance, key: breedRes.breed?.key }));
-      check('교배 재료 소모 + 보유 이슬딸기 +1 + 도감 1/8',
+      check('교배 재료 소모 + 보유 이슬딸기 +1 + 도감 1/24',
         !!breedGarden && breedGarden.garden.crops.basil === crops0.basil - 1 && breedGarden.garden.crops.strawberry === crops0.strawberry - 1 && breedGarden.garden.crops.dewberry === 1 && breedGarden.garden.progress.found === 1,
         JSON.stringify(breedGarden && { crops: breedGarden.garden.crops, prog: breedGarden.garden.progress }));
       check('교배 후 첫 교배 보장 종료(firstBreed=false) · 도감 발견 표시',

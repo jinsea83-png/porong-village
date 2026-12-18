@@ -39,9 +39,9 @@ function unitChecks() {
     findNearbySpot([{ id: 'd1', item: 'campfire', x: 10, y: 10, active: false }], { x: 10.5, y: 10.5 }) === null
     && findNearbySpot([{ id: 'd2', item: 'campfire', x: 10, y: 10, active: true }], { x: 10.5, y: 10.5 })?.kind === 'warm'
     && findNearbySpot([{ id: 'd3', item: 'parasol', x: 10, y: 10, active: false }], { x: 10.5, y: 10.5 })?.kind === 'picnic');
-  check('요리 데이터: 22종(차·음료 6 · 요리 11 · 디저트 5) · 버프 5종 · 등급 1~4 · NPC 16종 최애',
-    COOK_RECIPES.length === 22 && Object.keys(SPOT_KINDS).length === 5
-    && COOK_RECIPES.filter(r => r.cat === 'drink').length === 6 && COOK_RECIPES.filter(r => r.cat === 'dish').length === 11 && COOK_RECIPES.filter(r => r.cat === 'dessert').length === 5
+  check('요리 데이터: 34종(차·음료 10 · 요리 15 · 디저트 9) · 버프 5종 · 등급 1~4 · NPC 16종 최애',
+    COOK_RECIPES.length === 34 && Object.keys(SPOT_KINDS).length === 5
+    && COOK_RECIPES.filter(r => r.cat === 'drink').length === 10 && COOK_RECIPES.filter(r => r.cat === 'dish').length === 15 && COOK_RECIPES.filter(r => r.cat === 'dessert').length === 9
     && new Set(COOK_RECIPES.map(r => r.buff.type)).size === 5 && dishNpcServeInfo('rabbit', 'basil_toast')?.delta > 0);
   /* 먹기 버프 스케일 — 소품 곁에서 효과 +5% · 지속 ×1.25 */
   const p = { cooking: freshCookingState(), garden: { crops: {} }, fishing: { bag: {} }, gifts: {} };
@@ -141,8 +141,8 @@ try {
 
   /* ---------- 메타 ---------- */
   const meta = await (await fetch(`${BASE}/api/meta`)).json();
-  check('P11 meta: /api/meta 에 cooking(레시피 22종)·flea(토·일 10:00~22:00)·post(타임캡슐 7일)·v3sites 포함',
-    meta.cooking?.recipes?.length === 22 && meta.flea?.windowText?.includes('토·일 10:00~22:00') && meta.flea?.days?.join(',') === '6,0'
+  check('P11 meta: /api/meta 에 cooking(레시피 34종)·flea(토·일 10:00~22:00)·post(타임캡슐 7일)·v3sites 포함',
+    meta.cooking?.recipes?.length === 34 && meta.flea?.windowText?.includes('토·일 10:00~22:00') && meta.flea?.days?.join(',') === '6,0'
     && meta.post?.limits?.capsuleDays === 7 && meta.v3sites?.teahouse?.x === 27 && meta.v3sites?.teahouse?.y === 22 && meta.v3sites?.post?.x === 16 && meta.v3sites?.post?.y === 22
     && meta.cooking?.recipes?.every(r => Array.isArray(r.needs) && r.needs.length > 0 && r.buff?.type && r.buff?.pct > 0),
     JSON.stringify({ rec: meta.cooking?.recipes?.length, days: meta.flea?.days, cap: meta.post?.limits?.capsuleDays, sites: meta.v3sites }));
@@ -153,8 +153,8 @@ try {
   const wO = await owner.waitFor('welcome', 5000);
   owner.playerId = jO.playerId;
   const snap = wO.welcome;
-  check('P11 입장: me.cooking 기본값(22종·버프 0·도감 0) · me.post 요약 0 · village.flea(열림) · postCapsules [] ',
-    snap.me.cooking?.totalRecipes === 22 && snap.me.cooking.activeBuffs.length === 0 && snap.me.cooking.discoveredCount === 0
+  check('P11 입장: me.cooking 기본값(34종·버프 0·도감 0) · me.post 요약 0 · village.flea(열림) · postCapsules [] ',
+    snap.me.cooking?.totalRecipes === 34 && snap.me.cooking.activeBuffs.length === 0 && snap.me.cooking.discoveredCount === 0
     && snap.me.post?.unread === 0 && snap.me.post?.inboxCount === 0
     && snap.village.flea?.open === true && snap.village.flea.reason === 'forced' && snap.village.flea.guestSlots.length === 3 && snap.village.flea.guestSlots[2].x === 20
     && Array.isArray(snap.village.postCapsules) && snap.village.postCapsules.length === 0,

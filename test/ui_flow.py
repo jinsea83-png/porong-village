@@ -245,8 +245,8 @@ def main():
         pg.click("#ghBreedBtn"); pg.wait_for_timeout(950)
         ok("첫 교배 성공 → 이슬딸기 도감 등록", "dewberry" in (pg.evaluate("window.__porong.S.me.garden.discovered") or []))
         pg.click('#ghTabs .tab[data-ghtab="craft"]'); pg.wait_for_timeout(300)
-        ok("선물 제작 4종 · 희귀 도감 8칸(1/8)", pg.locator("#ghGiftList .gh-gift-row").count() == 4
-           and "1 / 8" in pg.inner_text("#ghPaneCraft .gh-progress"))
+        ok("선물 제작 4종 · 희귀 도감 24칸(1/24)", pg.locator("#ghGiftList .gh-gift-row").count() == 4
+           and "1 / 24" in pg.inner_text("#ghPaneCraft .gh-progress"))
         pg.screenshot(path=os.path.join(OUT, "flow-gh-craft.png"))
         pg.click('#ghGiftList .gh-craft-btn[data-gift="dewberry_jam"]'); pg.wait_for_timeout(900)
         ok("이슬딸기 잼 제작 → 보유 선물 +1",

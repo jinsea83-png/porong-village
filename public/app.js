@@ -55,7 +55,7 @@ const GH_TILES = [[23, 23], [24, 23], [23, 24], [24, 24]];
 const GH_CX = 23.5, GH_CY = 23.5;
 const START = { x: 22.5, y: 25.5 };
 const ZOOM = { min: 0.2, max: 2.5, defMobile: 1.7 };
-const STORAGE = { token: 'porong_token', theme: 'porong_theme', room: 'porong_room', profile: 'porong_profile', uiTheme: 'porong_ui_theme', tutorial: 'porong_tutorial_done', artStyle: 'porong_art_style' };
+const STORAGE = { token: 'porong_token', theme: 'porong_theme', room: 'porong_room', profile: 'porong_profile', uiTheme: 'porong_ui_theme', tutorial: 'porong_tutorial_done', artStyle: 'porong_art_style', connBar: 'porong_conn_bar' };
 const STYLE_GLYPH = { gardener: '🌿', florist: '🌸', traveler: '🧢', leaf: '🍃', slime: '💚', mushroom: '🍄', fox: '🦊', starlight_knight: '✨', moon_fairy: '🌙', golden_dragon: '👑' };
 const STYLE_SPRITE = { gardener: 'char_gardener', florist: 'char_florist', traveler: 'char_traveler', leaf: 'char_leaf', slime: 'char_slime', mushroom: 'char_mushroom', fox: 'char_fox', starlight_knight: 'rare_starlight_knight', moon_fairy: 'rare_moon_fairy', golden_dragon: 'rare_golden_dragon' };
 const STYLE_LABEL = { gardener: '정원사', florist: '꽃지기', traveler: '나그네', leaf: '잎새', slime: '새싹 슬라임', mushroom: '버섯 요정', fox: '아기 여우' };
@@ -72,7 +72,7 @@ const FESTIVAL_CLIENT = { startMin: 18 * 60, endMin: 24 * 60, weekendDays: [5, 6
 const S = {
   token: null, me: null, room: null, players: [], place: null, village: null,
   chats: [], presence: [], tool: null, blockSel: null, pending: null,
-  theme: 'default', uiTheme: 'warm', artStyle: 'diorama', auto: true, lang: 'ko',
+  theme: 'default', uiTheme: 'warm', artStyle: 'diorama', auto: true, lang: 'ko', showConnBar: true,
   pos: { x: START.x, y: START.y }, dir: 'down', path: [], moving: false, lastMove: 0,
   anim: { phase: 0, facing: 1, idle: 0, dustAt: 0 }, dust: [],
   remotes: new Map(), emotes: new Map(), scoutPos: new Map(),
@@ -4540,9 +4540,25 @@ function updatePeopleCount() {
   if ($('#peopleCount')) $('#peopleCount').textContent = n || 1;
   if ($('#peopleCount2')) $('#peopleCount2').textContent = `${n || 1}/${S.maxPlayers || 8}`;
   const onlineN = online.size || (S.connected && S.me ? 1 : 0);
+  /* 상단 상태 바에는 방 코드·전체 참여자 수를 빼고 지금 접속 중인 인원만 깔끔하게 (전체 인원은 우상단 👥 버튼·참여자 드로어에 이미 표시) */
   $('#onlineText').textContent = S.connected
-    ? `${S.room?.code || ''} · 접속 ${onlineN}명 / 참여자 ${n || 1}명`
+    ? `접속 ${onlineN}명`
     : '연결이 끊겼어요. 다시 연결 중…';
+}
+
+/* ⚙️ 설정: 상단 접속 인원 표시 ON/OFF — localStorage 에 저장해 재접속 후에도 유지된다.
+   #onlineBar 안에는 명성 배지·날씨 배지도 함께 있으므로 바 전체를 지우지 않고 접속 표시 영역(점·문구)만 숨긴다. */
+function applyConnBarPref() {
+  const bar = $('#onlineBar');
+  if (bar) bar.classList.toggle('conn-off', !S.showConnBar);
+  const cb = $('#setConnBar');
+  if (cb) cb.checked = !!S.showConnBar;
+}
+function setConnBarVisible(on, announce = false) {
+  S.showConnBar = !!on;
+  try { localStorage.setItem(STORAGE.connBar, S.showConnBar ? '1' : '0'); } catch (e) { /* 저장 금지 모드 */ }
+  applyConnBarPref();
+  if (announce) toast(S.showConnBar ? '👥 상단 접속 인원 표시를 켰어요' : '🌿 상단 접속 인원 표시를 껐어요 — 마을 화면을 더 넓게 볼 수 있어요', 'good');
 }
 
 function renderAll() {
@@ -5962,6 +5978,7 @@ function renderGhEnv(g) {
   if (nx) upLabel = `⬆️ Lv.${nx.level} 증축 🪙${nx.cost.coins} 🪵${nx.cost.wood} 🪨${nx.cost.stone}`;
   const xp = Number(g.xp) || 0;
   const xpNext = Number(g.xpNext) || 0;
+  const readyCount = (g.plots || []).filter(pl => pl && pl.crop && pl.ready).length;
   const xpPct = xpNext > 0 ? Math.max(0, Math.min(100, Math.round(xp / xpNext * 100))) : 100;
   const xpHtml = xpNext > 0
     ? `<div class="gh-xp" id="ghXp" title="온실에서 심기·물 주기·수확·교배·선물 제작을 하면 온실 경험치가 쌓이고, 가득 차면 저절로 진화해요!"><span class="gh-xp-lab">✨ 온실 XP</span><span class="gh-xp-bar"><i style="width:${xpPct}%"></i></span><b>${xp}/${xpNext}</b></div>`
@@ -5969,6 +5986,7 @@ function renderGhEnv(g) {
   box.innerHTML = `
     <div class="gh-lv" id="ghLevelBadge" title="${escapeHtml(g.levelDesc || '')}">${g.levelBadge || '🌿'} <b>Lv.${lv}</b> ${escapeHtml(g.levelName || '새싹 온실')} · <span class="gh-slot-n">${slots}칸</span></div>
     ${xpHtml}
+    <button type="button" class="btn small green gh-harvest-all${readyCount ? '' : ' hidden'}" id="ghHarvestAllBtn" title="다 자란 화분을 한 번에 수확해요">🌾 일괄 수확 <b>${readyCount}칸</b></button>
     <div class="gh-presets" id="ghPresets" role="group" aria-label="온실 환경 프리셋">
       ${presets.map(p => `<button type="button" class="gh-preset${p.active ? ' on' : ''}" data-preset="${p.key}" title="${escapeHtml(p.desc || '')}" aria-pressed="${p.active ? 'true' : 'false'}">${p.emoji} ${escapeHtml(p.name)}</button>`).join('')}
     </div>
@@ -5980,6 +5998,8 @@ function renderGhEnv(g) {
       send({ t: 'gh_preset', preset: b.dataset.preset });
     };
   });
+  const hab = box.querySelector('#ghHarvestAllBtn');
+  if (hab && readyCount) hab.onclick = () => { sfxPlay('harvest'); send({ t: 'crop_all' }); };
   const ub = box.querySelector('#ghUpgradeBtn');
   if (ub && nx) {
     ub.title = `${nx.badge || ''} Lv.${nx.level} ${nx.name} · 화분 ${nx.slots}칸` + (nx.affordable ? '' : ` · 부족: ${(nx.lacks || []).join(' ')}`);
@@ -6103,13 +6123,13 @@ function renderGhBreed(g) {
       <div class="gh-preview" id="ghPreview"></div>
       <div class="gh-slot-wrap" id="ghSlotB"></div>
     </div>
-    <div class="gh-pick">
-      <div class="gh-pick-lab">재료 고르기 <b>→ ${ghActiveSlot === 'a' ? '재료 A' : '재료 B'}에 넣기</b></div>
-      <div class="gh-pick-row" id="ghPickRow"></div>
-    </div>
     <div class="gh-breed-foot">
       <span class="gh-breed-msg" id="ghBreedMsg"></span>
       <button type="button" class="btn green gh-breed-btn" id="ghBreedBtn" ${enough ? '' : 'disabled'}>✨ 교배 시작</button>
+    </div>
+    <div class="gh-pick">
+      <div class="gh-pick-lab">재료 고르기 <b>→ ${ghActiveSlot === 'a' ? '재료 A' : '재료 B'}에 넣기</b></div>
+      <div class="gh-pick-row" id="ghPickRow"></div>
     </div>`;
   for (const slot of ['a', 'b']) {
     const el = document.createElement('div');
@@ -6674,6 +6694,13 @@ function startUiLoop() {
     maybeRefreshCreatures(false);
     if (typeof syncFestivalUi === 'function') syncFestivalUi();
     if ($('#mGreenhouse')?.classList.contains('open') && ghSeedPick < 0) renderGreenhouse();
+    /* 화단 탭에서 자라는 작물이 있으면 1.5초마다 최신 온실 상태를 받아옴 — 다 자라면 바로 [수확]·[🌾 일괄 수확] 버튼이 바뀐다 */
+    const ghOpen = $('#mGreenhouse')?.classList.contains('open');
+    const gPlots = S.me?.garden?.plots || [];
+    if (ghOpen && ghTab === 'beds' && ghSeedPick < 0 && gPlots.some(p => p && p.crop && !p.ready)) {
+      const n = serverNow();
+      if (!startUiLoop._ghAsk || n - startUiLoop._ghAsk >= 1500) { startUiLoop._ghAsk = n; send({ t: 'garden' }); }
+    }
   }, 1000);
 }
 
@@ -7051,6 +7078,11 @@ function openSettings() {
   syncSettingsStyleSelect(me.style || 'gardener');
   $('#setLang').value = me.lang;
   $('#setAuto').checked = !!me.autoTranslate;
+  const cbConn = $('#setConnBar');
+  if (cbConn) {
+    cbConn.checked = !!S.showConnBar;
+    cbConn.onchange = () => setConnBarVisible(cbConn.checked, true);
+  }
   const preview = () => drawCharInto($('#setPreview'), $('#setStyle').value || me.style, cfg);
   buildSwatches($('#setSkinOpts'), 'skin', cfg, preview);
   buildSwatches($('#setOutfitOpts'), 'outfit', cfg, preview);
@@ -11348,6 +11380,8 @@ function boot() {
   let savedUi = 'warm';
   try { savedUi = localStorage.getItem(STORAGE.uiTheme) || 'warm'; } catch (e) { savedUi = 'warm'; }
   setUiTheme(savedUi, false);
+  try { S.showConnBar = localStorage.getItem(STORAGE.connBar) !== '0'; } catch (e) { S.showConnBar = true; }
+  applyConnBarPref();
   dockCloseButtons();
   buildToolbar();
   initOrientation();
@@ -11568,6 +11602,8 @@ window.__porong = {
   setWeatherMode, setTimeMode, envApply, envSyncUi, envBadgeInfo, weatherOptInFlow, weatherOptOutFlow, envEffective,
   fetchRealWeather, refreshRealWeatherIfPermitted, openSettings, toggleMute,
   setBgmTrack, setBgmOn, setSfxOn, setBgmVol, setSfxVol, sfxPlay, audioResolveTrack,
+  setConnBarVisible, applyConnBarPref,
+  get connBarVisible() { return S.showConnBar; },
   get bgmKey() { return AUDIO.current; },
   get bgmUrl() { return AUDIO.el ? AUDIO.el.src : null; },
   /* 🌿 Phase 9 검수 훅 — 🎣 낚시 · 🏡 명성/꾸미기 · 🦋 생물 · 🏗️ 랜드마크 · 🎨 벽화 · 🎵 가든 비트 */

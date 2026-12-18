@@ -683,7 +683,7 @@ def main():
                 page.screenshot(path=os.path.join(OUT, "gh-breed.png"))
             page.click("#ghBreedBtn"); page.wait_for_timeout(800)
             disc = page.evaluate("window.__porong.S.me.garden.discovered")
-            ok(f"{name}: 교배 성공 → 이슬딸기 도감 등록(1/8)",
+            ok(f"{name}: 교배 성공 → 이슬딸기 도감 등록(1/24)",
                isinstance(disc, list) and "dewberry" in disc and page.evaluate("window.__porong.S.me.garden.progress.found") == 1, str(disc))
             ok(f"{name}: 교배 결과 메시지 표시", "이슬딸기" in page.inner_text("#ghBreedMsg"), page.inner_text("#ghBreedMsg"))
             ok(f"{name}: 교배 후 Slot 비움 · 보유 이슬딸기 1", page.evaluate("window.__porong.ghSlots.a") is None
@@ -694,10 +694,10 @@ def main():
             ok(f"{name}: 선물 제작 4종 카드 + 좋아하는 주민 표시",
                page.locator("#ghGiftList .gh-gift-row").count() == 4 and page.locator("#ghGiftList .gh-gift-lovers").count() == 4,
                str(page.locator("#ghGiftList .gh-gift-row").count()))
-            ok(f"{name}: 희귀 작물 도감 8칸 · 1/8 발견 · 미발견 ??? 7칸 + 힌트",
-               page.locator("#ghCollGrid .gh-coll-cell").count() == 8
-               and "1 / 8" in page.inner_text("#ghPaneCraft .gh-progress")
-               and page.locator("#ghCollGrid .gh-coll-cell.unknown").count() == 7
+            ok(f"{name}: 희귀 작물 도감 24칸 · 1/24 발견 · 미발견 ??? 23칸 + 힌트",
+               page.locator("#ghCollGrid .gh-coll-cell").count() == 24
+               and "1 / 24" in page.inner_text("#ghPaneCraft .gh-progress")
+               and page.locator("#ghCollGrid .gh-coll-cell.unknown").count() == 23
                and "힌트" in page.inner_text("#ghCollHint"), page.inner_text("#ghCollHint"))
             hint_txt = page.inner_text("#ghCollHint")
             ok(f"{name}: 🆕 도감 미발견 변이 힌트 — 교배 조건(온실 프리셋 · 날씨/시간대) 명시",
@@ -717,13 +717,13 @@ def main():
                str(page.evaluate("window.__porong.S.me.gifts")))
             ok(f"{name}: 제작 완료 메시지", "완성" in page.inner_text("#ghPaneCraft .gh-col-title"), page.inner_text("#ghPaneCraft .gh-col-title")[:80])
 
-            # 🆕 씨앗 고르기: 기본 4종 + 발견한 온실 전용 희귀 작물(이슬딸기 · 🌰 희귀 씨앗 1)
+            # 🆕 씨앗 고르기: 기본 4종 + 발견한 온실 전용 희귀 작물(이슬딸기 · 🌰 희귀 씨앗 2 = 시작 1 + 첫 교배 보상 1)
             page.evaluate("window.__porong.setGhTab('beds')"); page.wait_for_timeout(250)
             page.click("#ghPlots .gh-plot.empty"); page.wait_for_timeout(300)
             ok(f"{name}: 🆕 씨앗 고르기 — 기본 4종 + 발견한 온실 전용 희귀 작물(이슬딸기)",
                page.locator("#ghSeedPick .gsp-seed").count() == 5
                and page.locator("#ghRareGrid .gsp-seed.rare[data-crop=\"dewberry\"]").count() == 1
-               and "희귀 씨앗 1" in page.inner_text("#ghRarePick") and "야외 밭에서는 자라지 않아요" in page.inner_text("#ghRarePick"),
+               and "희귀 씨앗 2" in page.inner_text("#ghRarePick") and "야외 밭에서는 자라지 않아요" in page.inner_text("#ghRarePick"),
                page.inner_text("#ghRarePick").replace("\n", " ")[:120])
             ov_r = page.evaluate("(()=>{const b=document.querySelector('#mGreenhouse .mbody'); return [b.scrollHeight, b.clientHeight];})()")
             ok(f"{name}: 🆕 희귀 씨앗 고르기 화면 넘침 없음", ov_r[0] <= ov_r[1] + 4, json.dumps(ov_r))
@@ -1569,6 +1569,9 @@ def main():
         ok("이동 실시간 반영(B 서버 상태)", bool(dadp) and dadp[0]["place"] == pageA.evaluate("window.__porong.S.place"), json.dumps(dadp))
 
         # 감정 이모지: 같은 마을(A → B 방문 중)에서 실시간 전달
+        # (22,26) 타일 탭이 그 순간 지나가던 주민을 눌러 #mNpc 대화가 열렸을 수 있다 — 닫고 진행
+        if pageA.evaluate("document.getElementById('mNpc').classList.contains('open')"):
+            pageA.click("#mNpc .x"); pageA.wait_for_timeout(220)
         pageA.click("#btnEmote"); pageA.wait_for_timeout(250)
         ok("A: 😊 감정 팝오버 실제 표시", pageA.is_visible("#emoteBar") and bool(pageA.locator("#emoteBar").bounding_box()))
         pageA.click('#emoteBar .emote[data-emote="🎉"]'); pageB.wait_for_timeout(600)
@@ -1984,6 +1987,9 @@ def main():
             ctxB, pageB, errB = new_context(browser, 915, 412)
 
             def open_people_sh(page):
+                # 탐색 중 열린 모달(주민 대화 #mNpc·플리마켓 #mFlea 등)이 버튼을 가리면 닫고 드로어를 연다
+                page.evaluate("""() => { document.querySelectorAll('.modal.open').forEach(m => { if (m.id === 'mPhoto' || m.id === 'mGift') return; const x = m.querySelector('.x'); if (x) x.click(); else m.classList.remove('open'); }); }""")
+                page.wait_for_timeout(120)
                 is_open = page.evaluate("document.querySelector('#peopleDrawer').classList.contains('open')")
                 if not is_open:
                     page.click("#btnPeople"); page.wait_for_timeout(280)
@@ -2520,8 +2526,8 @@ def main():
             pageO.click("#thMarketBtn"); pageO.wait_for_timeout(550)
             mk0 = pageO.evaluate("""() => ({ open: document.getElementById('mMarket').classList.contains('open'), tab: window.__porong.marketTab, cards: document.querySelectorAll('#marketTrend .mt-card').length, mults: [...document.querySelectorAll('#marketTrend .mt-mult')].map(e => e.innerText), sellBtns: document.querySelectorAll('#marketPricesPane .mk-sell').length, items: document.querySelectorAll('#marketPricesPane .mk-item').length })""")
             mults_ok = len(mk0["mults"]) >= 2 and all(1.5 <= float(x.replace("×", "")) <= 2.0 for x in mk0["mults"])
-            ok("Phase9 시세: 마을회관 [🧺 시세·가판대] → 모달 · 오늘 오른 품목 2~3개(×1.5~×2.0) · 50품목 그리드 · 보유 품목 팔기 버튼",
-               mk0["open"] and mk0["tab"] == "prices" and 2 <= mk0["cards"] <= 3 and mults_ok and mk0["items"] == 50 and mk0["sellBtns"] >= 1,
+            ok("Phase9 시세: 마을회관 [🧺 시세·가판대] → 모달 · 오늘 오른 품목 2~3개(×1.5~×2.0) · 66품목 그리드 · 보유 품목 팔기 버튼",
+               mk0["open"] and mk0["tab"] == "prices" and 2 <= mk0["cards"] <= 3 and mults_ok and mk0["items"] == 66 and mk0["sellBtns"] >= 1,
                json.dumps(mk0, ensure_ascii=False))
             pageO.screenshot(path=os.path.join(OUT, "phase9-market-prices.png"))
             b0 = pageO.evaluate("({coins: window.__porong.S.me.coins, basil: window.__porong.S.me.garden.crops.basil || 0, used: window.__porong.S.me.marketDaily.sellUsed || 0, price: (window.__porong.market.items.find(i => i.kind === 'crop' && i.key === 'basil') || {}).price})")
