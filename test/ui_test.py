@@ -239,6 +239,10 @@ def main():
             (768, 1024, "tablet768"), (1024, 768, "tablet1024"),
             (915, 412, "land915"), (844, 390, "land844"),
         ] if PART in ("all", "viewports") else []
+        # UI_VPS=land915,land844 처럼 뷰포트를 골라 나눠 돌릴 수 있다 (긴 검수를 여러 번에 나눌 때)
+        _vps = [s.strip() for s in os.environ.get("UI_VPS", "").split(",") if s.strip()]
+        if _vps:
+            viewports = [v for v in viewports if v[2] in _vps]
         for (w, h, name) in viewports:
             portrait = h > w
             ctx, page, errors = new_context(browser, w, h)
@@ -489,16 +493,32 @@ def main():
                 }""", pos0)
                 page.wait_for_timeout(250)
 
-            # 🌿 온실 안 — ① 화단 · ② 교배소 · ③ 선물 제작 · 도감 (3탭)
+            # 🌿 온실 안 — ① 화단 · ② 교배소 · ③ 선물 제작 · 도감 · 💌 추억의 편지 (4탭)
             page.evaluate("window.__porong.openGreenhouse('beds')"); page.wait_for_timeout(360)
-            ok(f"{name}: 온실 안 모달 · 3탭(화단·교배소·선물 제작·도감)",
-               page.locator("#ghTabs .tab").count() == 3 and page.evaluate("window.__porong.ghTab") == "beds",
+            ok(f"{name}: 온실 안 모달 · 4탭(화단·교배소·선물 제작·도감·💌 추억의 편지)",
+               page.locator("#ghTabs .tab").count() == 4 and page.evaluate("window.__porong.ghTab") == "beds" and "추억의 편지" in page.inner_text("#ghTabs"),
                str(page.locator("#ghTabs .tab").count()))
             flow_txt = page.inner_text("#ghFlow").replace("\n", " ")
             ok(f"{name}: 1줄 흐름 배너(① 화단 키우기 → ② 두 작물 교배 → ③ NPC 최애 선물 만들기)",
                "① 화단 키우기" in flow_txt and "② 두 작물 교배" in flow_txt and "③ NPC 최애 선물 만들기" in flow_txt, flow_txt)
             ok(f"{name}: 화단 6칸", page.locator("#ghPlots .gh-plot").count() == 6,
                str(page.locator("#ghPlots .gh-plot").count()))
+            # 🆕 온실 레벨 배지 · 원터치 환경 프리셋 3종(☀️/💧/🌙) · 증축 버튼
+            env_txt = page.inner_text("#ghEnv").replace("\n", " ")
+            ok(f"{name}: 온실 레벨 배지(Lv.1 · 새싹 온실 · 6칸) · 증축 버튼",
+               "Lv.1" in env_txt and "새싹 온실" in env_txt and "6칸" in env_txt and "증축" in page.inner_text("#ghUpgradeBtn"), env_txt[:120])
+            ok(f"{name}: 원터치 환경 프리셋 3종(☀️ 따뜻한 햇살 / 💧 촉촉한 안개 / 🌙 별빛 보온)",
+               page.locator("#ghPresets .gh-preset").count() == 3
+               and all(t in page.inner_text("#ghPresets") for t in ("따뜻한 햇살", "촉촉한 안개", "별빛 보온"))
+               and page.locator("#ghPresets .gh-preset.on").count() == 1,
+               page.inner_text("#ghPresets").replace("\n", " "))
+            page.click('#ghPresets .gh-preset[data-preset="mist"]'); page.wait_for_timeout(500)
+            ok(f"{name}: 프리셋 탭 → 💧 촉촉한 안개 적용·유지", page.evaluate("window.__porong.S.me.garden.preset") == "mist"
+               and page.locator('#ghPresets .gh-preset[data-preset="mist"].on').count() == 1,
+               str(page.evaluate("window.__porong.S.me.garden.preset")))
+            if name == "land915":
+                page.screenshot(path=os.path.join(EVID, "porong-greenhouse-preset.png"))
+            page.click('#ghPresets .gh-preset[data-preset="sun"]'); page.wait_for_timeout(450)
             # 빈 화분을 바로 탭 → 씨앗 고르기 화면이 바로 열린다
             page.click("#ghPlots .gh-plot.empty"); page.wait_for_timeout(300)
             ok(f"{name}: 빈 화분 탭 → 바로 씨앗 고르기 4종",
@@ -543,6 +563,13 @@ def main():
                and "1 / 8" in page.inner_text("#ghPaneCraft .gh-progress")
                and page.locator("#ghCollGrid .gh-coll-cell.unknown").count() == 7
                and "힌트" in page.inner_text("#ghCollHint"), page.inner_text("#ghCollHint"))
+            hint_txt = page.inner_text("#ghCollHint")
+            ok(f"{name}: 🆕 도감 미발견 변이 힌트 — 교배 조건(온실 프리셋 · 날씨/시간대) 명시",
+               "조건" in hint_txt and "교배하면" in hint_txt and ("+10%" in hint_txt) and "교배해 보기" in hint_txt, hint_txt[:140])
+            page.click('#ghCollGrid .gh-coll-cell.unknown'); page.wait_for_timeout(200)
+            hint2 = page.inner_text("#ghCollHint")
+            ok(f"{name}: 🆕 다른 미발견 칸 힌트도 조건 포함(프리셋·분위기)",
+               "조건" in hint2 and ("안개" in hint2 or "햇살" in hint2 or "별빛" in hint2) and ("날" in hint2 or "시간대" in hint2), hint2[:140])
             if name == "land915":
                 page.screenshot(path=os.path.join(EVID, "porong-gh-craft.png"))
                 page.screenshot(path=os.path.join(OUT, "gh-craft.png"))
@@ -553,11 +580,95 @@ def main():
                page.evaluate("(window.__porong.S.me.gifts && window.__porong.S.me.gifts.dewberry_jam) || 0") == 1,
                str(page.evaluate("window.__porong.S.me.gifts")))
             ok(f"{name}: 제작 완료 메시지", "완성" in page.inner_text("#ghPaneCraft .gh-col-title"), page.inner_text("#ghPaneCraft .gh-col-title")[:80])
-            # 3탭 모두 넘침 없음
-            for tab in ("beds", "breed", "craft"):
+
+            # 🆕 씨앗 고르기: 기본 4종 + 발견한 온실 전용 희귀 작물(이슬딸기 · 🌰 희귀 씨앗 1)
+            page.evaluate("window.__porong.setGhTab('beds')"); page.wait_for_timeout(250)
+            page.click("#ghPlots .gh-plot.empty"); page.wait_for_timeout(300)
+            ok(f"{name}: 🆕 씨앗 고르기 — 기본 4종 + 발견한 온실 전용 희귀 작물(이슬딸기)",
+               page.locator("#ghSeedPick .gsp-seed").count() == 5
+               and page.locator("#ghRareGrid .gsp-seed.rare[data-crop=\"dewberry\"]").count() == 1
+               and "희귀 씨앗 1" in page.inner_text("#ghRarePick") and "야외 밭에서는 자라지 않아요" in page.inner_text("#ghRarePick"),
+               page.inner_text("#ghRarePick").replace("\n", " ")[:120])
+            ov_r = page.evaluate("(()=>{const b=document.querySelector('#mGreenhouse .mbody'); return [b.scrollHeight, b.clientHeight];})()")
+            ok(f"{name}: 🆕 희귀 씨앗 고르기 화면 넘침 없음", ov_r[0] <= ov_r[1] + 4, json.dumps(ov_r))
+            if name == "land915":
+                page.screenshot(path=os.path.join(EVID, "porong-greenhouse-rare-seed.png"))
+            page.click("#ghSeedCancel"); page.wait_for_timeout(200)
+
+            # 🆕 온실 증축(1→2단계): 코인·자재 소모, 화분 6→9칸, 배지 진화 (가로 폰 2종에서 실제 클릭으로 검증)
+            if name in ("land915", "land844"):
+                # 쿠폰(PORONGHOME +200🪙)을 실제 상점 UI로 먼저 받아 증축 후에도 밭 심기 검수에 지장이 없게 한다
+                page.click("#mGreenhouse .x"); page.wait_for_timeout(200)
+                page.evaluate("window.__porong.openShopModal('coupon')"); page.wait_for_timeout(350)
+                page.fill("#couponInput", "PORONGHOME"); page.click("#couponBtn"); page.wait_for_timeout(700)
+                page.click("#mShop .x"); page.wait_for_timeout(200)
+                page.evaluate("window.__porong.openGreenhouse('beds')"); page.wait_for_timeout(350)
+                coins_before_up = page.evaluate("window.__porong.S.me.coins")
+                page.click("#ghUpgradeBtn"); page.wait_for_timeout(800)
+                g_after_up = page.evaluate("window.__porong.S.me.garden")
+                ok(f"{name}: 🆕 온실 증축 1→2단계 — 화분 6→9칸 · Lv.2 햇살 온실 · 코인 소모",
+                   g_after_up.get("level") == 2 and g_after_up.get("slots") == 9 and len(g_after_up.get("plots") or []) == 9
+                   and "Lv.2" in page.inner_text("#ghLevelBadge") and "햇살 온실" in page.inner_text("#ghLevelBadge") and "9칸" in page.inner_text("#ghLevelBadge")
+                   and page.evaluate("window.__porong.S.me.coins") == coins_before_up - 400
+                   and page.locator("#ghPlots .gh-plot").count() == 9
+                   and page.evaluate("document.getElementById('ghPlots').classList.contains('four')") is True,
+                   json.dumps({"level": g_after_up.get("level"), "slots": g_after_up.get("slots"), "coins": page.evaluate("window.__porong.S.me.coins")}))
+                if name == "land915":
+                    page.screenshot(path=os.path.join(EVID, "porong-greenhouse-upgrade.png"))
+                page.click("#ghUpgradeBtn"); page.wait_for_timeout(500)
+                ok(f"{name}: 🆕 자재·코인 부족 시 3단계 증축은 거부 안내(레벨 유지)",
+                   page.evaluate("window.__porong.S.me.garden.level") == 2 and "부족" in page.inner_text("#toast .t"), page.inner_text("#toast .t"))
+
+            # 🆕 💌 도감 · 추억의 편지 탭
+            page.click('#ghTabs .tab[data-ghtab="letters"]'); page.wait_for_timeout(320)
+            ok(f"{name}: 🆕 💌 추억의 편지 탭 — 전체 16칸 · 0/16 수집 · 잠금 칸",
+               page.locator("#ghLetterGrid .gh-letter-card").count() == 16
+               and page.locator("#ghLetterGrid .gh-letter-card.locked").count() == 16
+               and "0 / 16" in page.inner_text("#ghLetterProgress")
+               and "+200" in page.inner_text("#ghLetterHint"), page.inner_text("#ghLetterProgress"))
+            page.click("#ghLetterGrid .gh-letter-card.locked"); page.wait_for_timeout(200)
+            ok(f"{name}: 🆕 잠금 편지 칸 → \"아직 받지 못한 편지\" 안내(+200 달성 조건)",
+               page.locator("#ghLetterView .letter-locked").count() == 1 and "+200" in page.inner_text("#ghLetterView"))
+            if name == "land915":
+                page.screenshot(path=os.path.join(EVID, "porong-letters-locked.png"))
+            # 보유 편지 열람 UI 검증(서버 지급은 E2E에서 검증 — 여기서는 보유 상태를 넣어 화면을 확인)
+            page.evaluate("""() => {
+              const P = window.__porong; const L = P.S.me.letters;
+              L.items[0].acquired = true; L.items[0].date = '2026-12-18'; L.count = 1;
+              P.ghLetterOpen = L.items[0].templateId; P.renderGhLetters(P.S.me.garden);
+            }"""); page.wait_for_timeout(350)
+            ok(f"{name}: 🆕 보유 편지 카드 — 캐릭터 사진 프레임 · 제목 · 고유 문구 · 획득일",
+               page.locator("#ghLetterGrid .gh-letter-card.got").count() == 1
+               and "1 / 16" in page.inner_text("#ghLetterProgress")
+               and page.locator("#ghLetterView .letter-card").count() == 1
+               and page.evaluate("document.getElementById('letterPhoto').naturalWidth") > 0
+               and len(page.inner_text("#ghLetterView .letter-body")) > 40
+               and "2026-12-18" in page.inner_text("#ghLetterView .letter-date")
+               and "토토 할머니" in page.inner_text("#ghLetterView .letter-sign"),
+               page.inner_text("#ghLetterView")[:120].replace("\n", " "))
+            if name == "land915":
+                page.screenshot(path=os.path.join(EVID, "porong-letters-collection.png"))
+
+            # 4탭 모두 넘침 없음
+            for tab in ("beds", "breed", "craft", "letters"):
                 page.evaluate(f"window.__porong.setGhTab('{tab}')"); page.wait_for_timeout(140)
                 ov = page.evaluate("(()=>{const b=document.querySelector('#mGreenhouse .mbody'); return [b.scrollHeight, b.clientHeight];})()")
                 ok(f"{name}: 온실 {tab} 탭 넘침(스크롤) 없음", ov[0] <= ov[1] + 4, json.dumps(ov))
+
+            # 🆕 📋 오늘의 마을 의뢰판 — 온실 푸터 진입 + 3건 카드
+            page.click("#ghReqBtn"); page.wait_for_timeout(500)
+            ok(f"{name}: 🆕 온실에서 📋 오늘의 의뢰판 열림 · 3건(주민·상점·마을회관)",
+               page.locator("#mRequests.open").count() == 1 and page.locator("#reqList .req-card-item").count() == 3
+               and page.locator("#reqList .req-face").count() == 3
+               and all(t in page.inner_text("#reqList") for t in ("주민 부탁", "상점 주문", "마을회관 의뢰")),
+               page.inner_text("#reqList").replace("\n", " ")[:120])
+            ok(f"{name}: 🆕 의뢰판 요약(날짜 · 완료 0/3 · 보상 표시) · 보상 칩",
+               "완료" in page.inner_text("#reqSummary") and "/ 3" in page.inner_text("#reqSummary") and "보상" in page.inner_text("#reqList"))
+            ov_req = page.evaluate("(()=>{const b=document.querySelector('#mRequests .mbody'); return [b.scrollHeight, b.clientHeight];})()")
+            ok(f"{name}: 🆕 의뢰판 모달 넘침 없음", ov_req[0] <= ov_req[1] + 4, json.dumps(ov_req))
+            if name == "land915":
+                page.screenshot(path=os.path.join(EVID, "porong-requests-board.png"))
+            page.click("#mRequests .x"); page.wait_for_timeout(150)
             page.click("#mGreenhouse .x"); page.wait_for_timeout(200)
             # 모바일은 기본 1.7× 확대
             z = page.evaluate("window.__porong.S.zoom")

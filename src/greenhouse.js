@@ -1,24 +1,46 @@
-/* 포롱 온실 마을 — 온실 화단 · 희귀 교배 연구소 · NPC 최애 선물 제작 · 희귀 작물 도감
-   (정의 + 순수 계산. 위치 검증·이벤트 발행은 world.js 의 plantCrop/tendCrop/harvestCrop/breedCrops/craftGift 가 맡는다)
-   - 화단 6칸: 기본 작물 4종(바질·딸기·라벤더·황금사과묘목)을 키워 수확 → 보유 작물(garden.crops)이 쌓인다
-   - 교배소: 보유 작물 2개(기본 + 희귀)를 조합해 희귀 품종 8종을 교배 (첫 교배는 반드시 성공!)
-   - 선물 제작: 희귀 작물로 NPC 최애 선물 4종을 만들어 주민에게 선물 (+18~25 호감도)
-   - 도감: 발견한 희귀 품종 / ??? 미발견 칸 + 간단한 교배 힌트 */
+/* 포롱 온실 마을 — 온실 화단 · 희귀 교배 연구소 · NPC 최애 선물 제작 · 희귀 작물 도감 · 온실 증축/환경 프리셋
+   (정의 + 순수 계산. 위치 검증·이벤트 발행은 world.js 의 plantCrop/tendCrop/harvestCrop/breedCrops/craftGift/upgradeGreenhouse/setGreenhousePreset 이 맡는다)
+   - 화단: 기본 작물 4종(바질·딸기·라벤더·황금사과묘목) + 발견한 희귀 품종(온실 전용 · 계절 초월 작물)
+   - 교배소: 보유 작물 2개를 조합해 희귀 품종 8종을 교배 (첫 교배는 반드시 성공!) · 온실 프리셋/날씨·시간대가 맞으면 확률 보너스
+   - 선물 제작: 희귀 작물로 NPC 최애 선물 4종을 만들어 주민에게 선물
+   - 도감: 발견한 희귀 품종 / ??? 미발견 칸 + 교배 조건(재료 · 어울리는 프리셋 · 날씨/시간대) 힌트
+   - 온실 레벨 1→2→3: 화단 슬롯 6→9→12칸 · 외형/배지 진화 */
 import { CRAFT_GIFT_ITEMS, NPC_TEMPLATES, templateOf } from './npc.js';
 
 export const CROP_ORDER = ['basil', 'strawberry', 'lavender', 'goldapple'];
 
 export const CROPS = {
-  basil: { key: 'basil', name: '바질', emoji: '🌿', seed: 2, coins: 60, growMs: 60000, reward: { coins: 80, mats: { seed: 2 } } },
-  strawberry: { key: 'strawberry', name: '딸기', emoji: '🍓', seed: 3, coins: 90, growMs: 150000, reward: { coins: 130, mats: { seed: 3 } } },
-  lavender: { key: 'lavender', name: '라벤더', emoji: '💜', seed: 4, coins: 140, growMs: 240000, reward: { coins: 200, mats: { seed: 4 } } },
-  goldapple: { key: 'goldapple', name: '황금사과묘목', emoji: '🍏', seed: 6, coins: 260, growMs: 360000, reward: { coins: 380, mats: { wood: 6, stone: 4 } } }
+  basil: { key: 'basil', name: '바질', emoji: '🌿', seed: 2, coins: 60, growMs: 60000, preferred: 'sun', reward: { coins: 80, mats: { seed: 2 } } },
+  strawberry: { key: 'strawberry', name: '딸기', emoji: '🍓', seed: 3, coins: 90, growMs: 150000, preferred: 'sun', reward: { coins: 130, mats: { seed: 3 } } },
+  lavender: { key: 'lavender', name: '라벤더', emoji: '💜', seed: 4, coins: 140, growMs: 240000, preferred: 'mist', reward: { coins: 200, mats: { seed: 4 } } },
+  goldapple: { key: 'goldapple', name: '황금사과묘목', emoji: '🍏', seed: 6, coins: 260, growMs: 360000, preferred: 'star', reward: { coins: 380, mats: { wood: 6, stone: 4 } } }
 };
 
-export const GARDEN_PLOTS = 6;
+export const GARDEN_PLOTS = 6;                 // 1단계(기본) 화분 칸
 export const MAX_WATERS = 2;
-/* 테스트에서 성장 시간을 줄일 수 있다 (기본 1 = 실제 시간) */
 export const CROP_GROW_SCALE = Math.max(0.005, Math.min(1, Number(process.env.CROP_GROW_SCALE || 1)));
+
+/* ---------- 온실 레벨 증축 (1 → 2 → 3단계) ---------- */
+export const GREENHOUSE_MAX_LEVEL = 3;
+export const GH_LEVELS = {
+  1: { level: 1, name: '새싹 온실', badge: '🌿', slots: 6, next: { coins: 400, wood: 40, stone: 25 }, desc: '화분 6칸 · 유리 한 겹 새싹 온실' },
+  2: { level: 2, name: '햇살 온실', badge: '🌿🌿', slots: 9, next: { coins: 1200, wood: 90, stone: 70 }, desc: '화분 9칸 · 햇살 돔이 더해진 온실' },
+  3: { level: 3, name: '별빛 온실', badge: '🌿🌿🌿', slots: 12, next: null, desc: '화분 12칸 · 별빛 지붕의 전설 온실' }
+};
+export function slotsForLevel(level) {
+  const l = Math.max(1, Math.min(GREENHOUSE_MAX_LEVEL, Math.floor(Number(level) || 1)));
+  return GH_LEVELS[l].slots;
+}
+
+/* ---------- 가벼운 온도·빛 관리 — 원터치 프리셋 3종 (한 번 고르면 계속 유지 · 작물은 절대 죽지 않는다) ---------- */
+export const PRESET_BONUS_PCT = 10;   // 프리셋이 맞으면 교배 성공 확률 +10%
+export const AURA_BONUS_PCT = 10;     // 날씨·시간대 분위기가 맞으면 교배 성공 확률 +10%
+export const GH_PRESET_ORDER = ['sun', 'mist', 'star'];
+export const GH_PRESETS = {
+  sun: { key: 'sun', name: '따뜻한 햇살', emoji: '☀️', desc: '햇살 가득 · ☀️ 햇살을 좋아하는 작물 수확 +1 · 교배 확률 +10%' },
+  mist: { key: 'mist', name: '촉촉한 안개', emoji: '💧', desc: '촉촉한 물안개 · 💧 안개를 좋아하는 작물 수확 +1 · 교배 확률 +10%' },
+  star: { key: 'star', name: '별빛 보온', emoji: '🌙', desc: '은은한 별빛 보온 · 🌙 별빛을 좋아하는 작물 수확 +1 · 교배 확률 +10%' }
+};
 
 /* 새 플레이어(또는 구 상태 이전한 플레이어)가 바로 교배를 맛볼 수 있는 입문 작물 */
 export const STARTER_CROPS = { basil: 2, strawberry: 2, lavender: 1, goldapple: 0 };
@@ -29,27 +51,60 @@ export const RARITIES = {
   UR: { key: 'UR', label: '전설', emoji: '👑', order: 3 }
 };
 
-/* 희귀 품종 8종 — recipe 는 순서 없이 두 작물 조합. chance 는 % 성공 확률 */
+/* 희귀 품종 8종 — recipe 는 순서 없이 두 작물 조합. chance 는 기본 성공 확률(%)
+   preferred: 어울리는 온실 프리셋 / aura: 어울리는 날씨·시간대(분위기 보너스) */
 export const RARE_BREEDS = [
   { key: 'dewberry', name: '이슬딸기', emoji: '🍓', sprite: 'gh_dewberry', rarity: 'R',
-    recipe: ['strawberry', 'basil'], chance: 90, desc: '아침 이슬을 머금은 달콤한 딸기' },
+    recipe: ['strawberry', 'basil'], chance: 90, preferred: 'mist', aura: { weather: 'rain' }, desc: '아침 이슬을 머금은 달콤한 딸기' },
   { key: 'moonlav', name: '달빛 라벤더', emoji: '🌙', sprite: 'gh_moonlav', rarity: 'R',
-    recipe: ['lavender', 'basil'], chance: 90, desc: '은은한 달빛 향이 감도는 라벤더' },
+    recipe: ['lavender', 'basil'], chance: 90, preferred: 'star', aura: { phase: 'night' }, desc: '은은한 달빛 향이 감도는 라벤더' },
   { key: 'sunsetbloom', name: '노을꽃', emoji: '🌺', sprite: 'gh_sunsetbloom', rarity: 'R',
-    recipe: ['strawberry', 'lavender'], chance: 85, desc: '노을빛으로 물든 다정한 꽃' },
+    recipe: ['strawberry', 'lavender'], chance: 85, preferred: 'sun', aura: { phase: 'sunset' }, desc: '노을빛으로 물든 다정한 꽃' },
   { key: 'starmint', name: '별빛 민트', emoji: '✨', sprite: 'gh_starmint', rarity: 'R',
-    recipe: ['basil', 'goldapple'], chance: 85, desc: '반짝이는 향이 피어오르는 민트' },
+    recipe: ['basil', 'goldapple'], chance: 85, preferred: 'star', aura: { weather: 'snow' }, desc: '반짝이는 향이 피어오르는 민트' },
   { key: 'goldberry', name: '황금딸기', emoji: '🏅', sprite: 'gh_goldberry', rarity: 'SR',
-    recipe: ['strawberry', 'goldapple'], chance: 75, desc: '금빛으로 반짝이는 고급 딸기' },
+    recipe: ['strawberry', 'goldapple'], chance: 75, preferred: 'sun', aura: { phase: 'day' }, desc: '금빛으로 반짝이는 고급 딸기' },
   { key: 'glasslav', name: '유리 라벤더', emoji: '🔮', sprite: 'gh_glasslav', rarity: 'SR',
-    recipe: ['lavender', 'goldapple'], chance: 75, desc: '유리처럼 투명한 보랏빛 꽃' },
+    recipe: ['lavender', 'goldapple'], chance: 75, preferred: 'mist', aura: { phase: 'morning' }, desc: '유리처럼 투명한 보랏빛 꽃' },
   { key: 'rubyberry', name: '루비 베리', emoji: '❤️', sprite: 'gh_rubyberry', rarity: 'SR',
-    recipe: ['strawberry', 'strawberry'], chance: 70, desc: '쌍둥이 딸기가 맺은 루비 열매' },
+    recipe: ['strawberry', 'strawberry'], chance: 70, preferred: 'sun', aura: { weather: 'clear' }, desc: '쌍둥이 딸기가 맺은 루비 열매' },
   { key: 'rainbowcrown', name: '무지개 왕관', emoji: '👑', sprite: 'gh_rainbowcrown', rarity: 'UR',
-    recipe: ['dewberry', 'moonlav'], chance: 65, desc: '일곱 빛깔로 빛나는 온실의 보석' }
+    recipe: ['dewberry', 'moonlav'], chance: 65, preferred: 'star', aura: { weather: 'blossom' }, desc: '일곱 빛깔로 빛나는 온실의 보석' }
 ];
 
 export const RARE_BY_KEY = Object.fromEntries(RARE_BREEDS.map(b => [b.key, b]));
+
+/* 날씨·시간대(분위기) 조건 문구 */
+export const AURA_INFO = {
+  rain: { icon: '🌧️', label: '비 오는 날' },
+  snow: { icon: '❄️', label: '눈 오는 날' },
+  clear: { icon: '☀️', label: '맑은 날' },
+  blossom: { icon: '🌸', label: '봄꽃 흩날리는 날' },
+  autumn: { icon: '🍁', label: '가을단풍 날' },
+  morning: { icon: '🌅', label: '아침 시간대' },
+  day: { icon: '🌤️', label: '한낮 시간대' },
+  sunset: { icon: '🌇', label: '노을 시간대' },
+  night: { icon: '🌙', label: '밤 시간대' }
+};
+const VALID_WEATHERS = ['clear', 'rain', 'snow', 'blossom', 'autumn'];
+const VALID_PHASES = ['morning', 'day', 'sunset', 'night'];
+
+export function auraLabelOf(b) {
+  if (!b || !b.aura) return '';
+  const a = b.aura;
+  if (a.weather) return `${AURA_INFO[a.weather]?.icon || '🌦️'} ${AURA_INFO[a.weather]?.label || a.weather}`;
+  if (a.phase) return `${AURA_INFO[a.phase]?.icon || '🕒'} ${AURA_INFO[a.phase]?.label || a.phase}`;
+  return '';
+}
+
+/** 교배할 때 클라이언트가 알려 준 현재 날씨·시간대(분위기)가 이 품종의 조건과 맞는지 */
+export function auraMatches(breed, opt = {}) {
+  if (!breed || !breed.aura || !opt) return false;
+  const a = breed.aura;
+  const weather = VALID_WEATHERS.includes(opt.weather) ? opt.weather : null;
+  const phase = VALID_PHASES.includes(opt.phase) ? opt.phase : null;
+  return !!((a.weather && weather === a.weather) || (a.phase && phase === a.phase));
+}
 
 /* NPC 최애 선물 제작 레시피 4종 — 결과물 정보(이름·이모지)는 npc.js 의 CRAFT_GIFT_ITEMS */
 export const CRAFT_RECIPES = [
@@ -59,13 +114,37 @@ export const CRAFT_RECIPES = [
   { id: 'rainbow_wreath', sprite: 'gh_gift_wreath', recipe: { rainbowcrown: 1, sunsetbloom: 1 } }
 ];
 
+/* ---------- 온실 전용 · 계절 초월 희귀 작물 재배 (발견한 희귀 품종을 화단에 심는다) ----------
+   희귀 씨앗 1개 + 코인으로 심고, 다 자라면 그 희귀 작물을 수확한다. 야외 밭에서는 자라지 않는다. */
+export const RARE_PLANT_SPEC = {
+  R: { growMs: 90000, coins: 60, rewardCoins: 80 },
+  SR: { growMs: 150000, coins: 120, rewardCoins: 160 },
+  UR: { growMs: 240000, coins: 240, rewardCoins: 320 }
+};
+export const RARE_PLANTS = {};
+for (const b of RARE_BREEDS) {
+  const spec = RARE_PLANT_SPEC[b.rarity];
+  RARE_PLANTS[b.key] = {
+    key: b.key, name: b.name, emoji: b.emoji, sprite: b.sprite, rarity: b.rarity, rare: true,
+    preferred: b.preferred, needRareSeed: 1, seed: 0, coins: spec.coins, growMs: spec.growMs, rewardCoins: spec.rewardCoins
+  };
+}
+export const RARE_PLANT_ORDER = RARE_BREEDS.map(b => b.key);
+
+/** 화단에 심을 수 있는 모든 작물(기본 4 + 희귀 8) */
+export function plantInfoOf(key) {
+  if (CROPS[key]) return { ...CROPS[key], rare: false, sprite: null, needRareSeed: 0 };
+  if (RARE_PLANTS[key]) return { ...RARE_PLANTS[key] };
+  return null;
+}
+
 /* 교배·선물 제작에 쓰이는 모든 작물(기본 4 + 희귀 8) 메타 */
 export const ITEM_INFO = {};
 for (const k of CROP_ORDER) {
-  ITEM_INFO[k] = { key: k, name: CROPS[k].name, emoji: CROPS[k].emoji, kind: 'crop', rarity: null, sprite: null };
+  ITEM_INFO[k] = { key: k, name: CROPS[k].name, emoji: CROPS[k].emoji, kind: 'crop', rarity: null, sprite: null, preferred: CROPS[k].preferred };
 }
 for (const b of RARE_BREEDS) {
-  ITEM_INFO[b.key] = { key: b.key, name: b.name, emoji: b.emoji, kind: 'rare', rarity: b.rarity, sprite: b.sprite };
+  ITEM_INFO[b.key] = { key: b.key, name: b.name, emoji: b.emoji, kind: 'rare', rarity: b.rarity, sprite: b.sprite, preferred: b.preferred };
 }
 export const ITEM_ORDER = Object.keys(ITEM_INFO);
 
@@ -78,11 +157,19 @@ export function findBreed(a, b) {
 }
 export function recipeKeyOf(a, b) { return pairKey(a, b); }
 
-/** 플레이어의 온실 상태(화단·보유 작물·도감)를 보장한다 */
+/** 플레이어의 온실 상태(화단·보유 작물·도감·레벨·프리셋)를 보장한다 */
 export function greenhouseOf(p) {
   if (!p.garden || typeof p.garden !== 'object') p.garden = {};
   const g = p.garden;
-  if (!Array.isArray(g.plots) || g.plots.length !== GARDEN_PLOTS) g.plots = new Array(GARDEN_PLOTS).fill(null);
+  let lv = Math.floor(Number(g.level) || 1);
+  if (!Number.isFinite(lv) || lv < 1) lv = 1;
+  if (lv > GREENHOUSE_MAX_LEVEL) lv = GREENHOUSE_MAX_LEVEL;
+  g.level = lv;
+  const slots = slotsForLevel(lv);
+  if (!Array.isArray(g.plots)) g.plots = new Array(slots).fill(null);
+  while (g.plots.length < slots) g.plots.push(null);
+  if (g.plots.length > slots) g.plots.length = slots;
+  if (!GH_PRESETS[g.preset]) g.preset = 'sun';
   if (!g.crops || typeof g.crops !== 'object' || Array.isArray(g.crops)) g.crops = { ...STARTER_CROPS };
   if (!Array.isArray(g.discovered)) g.discovered = [];
   if (!Number.isFinite(g.breedCount)) g.breedCount = 0;
@@ -106,15 +193,32 @@ export function farmRegrowMs(cropKey) {
   return Math.max(1200, Math.round((FARM_REGROW_MS[cropKey] || 20000) * CROP_GROW_SCALE));
 }
 
-/** 이번 교배의 실제 성공 확률 — 생애 첫 교배는 반드시 성공(100%) */
-export function breedChance(p, breed) {
+/** 이번 교배의 실제 성공 확률 — 생애 첫 교배는 반드시 성공(100%)
+    + 어울리는 온실 프리셋(+10%) + 날씨·시간대 분위기(+10%) */
+export function breedChance(p, breed, opt = {}) {
   const g = greenhouseOf(p);
-  return (g.breedCount || 0) === 0 ? 100 : breed.chance;
+  if ((g.breedCount || 0) === 0) return 100;
+  let ch = breed.chance;
+  if (breed.preferred && g.preset === breed.preferred) ch += PRESET_BONUS_PCT;
+  if (auraMatches(breed, opt)) ch += AURA_BONUS_PCT;
+  return Math.min(100, ch);
+}
+
+function conditionHintOf(b) {
+  const parts = [];
+  const pr = GH_PRESETS[b.preferred];
+  if (pr) parts.push(`${pr.emoji} ${pr.name}에서 교배하면 확률 +${PRESET_BONUS_PCT}%`);
+  const al = auraLabelOf(b);
+  if (al) parts.push(`${al}에 교배하면 반짝 보너스 +${AURA_BONUS_PCT}%`);
+  return parts.join(' · ');
 }
 
 function breedView(p, b) {
   const g = greenhouseOf(p);
   const rarity = RARITIES[b.rarity] || RARITIES.R;
+  const pr = GH_PRESETS[b.preferred];
+  const presetBonus = g.preset === b.preferred ? PRESET_BONUS_PCT : 0;
+  const baseChance = breedChance(p, b);                 // 프리셋 보너스 반영(분위기 제외)
   return {
     key: b.key, name: b.name, emoji: b.emoji, sprite: b.sprite, desc: b.desc,
     rarity: b.rarity, rarityLabel: rarity.label, rarityEmoji: rarity.emoji,
@@ -122,8 +226,12 @@ function breedView(p, b) {
     recipeNames: b.recipe.map(k => ITEM_INFO[k].name),
     recipeIcons: b.recipe.map(k => ITEM_INFO[k].emoji),
     hint: b.recipe.map(k => ITEM_INFO[k].name).join(' + '),
+    conditionHint: conditionHintOf(b),
+    preferredPreset: b.preferred, preferredName: pr ? pr.name : '', preferredEmoji: pr ? pr.emoji : '',
+    presetBonus, aura: b.aura || null, auraLabel: auraLabelOf(b), auraBonus: AURA_BONUS_PCT,
     chance: b.chance,
-    effectiveChance: breedChance(p, b),
+    effectiveChance: baseChance,
+    maxChance: Math.min(100, breedChance(p, b, { weather: b.aura?.weather, phase: b.aura?.phase })),
     discovered: g.discovered.includes(b.key),
     owned: g.crops[b.key] || 0
   };
@@ -137,7 +245,6 @@ function giftRecipeView(p, r) {
     sprite: ITEM_INFO[k].sprite || null, rarity: ITEM_INFO[k].rarity || null,
     need, have: g.crops[k] || 0, ok: (g.crops[k] || 0) >= need
   }));
-  /* 이 마을에 지금 살고 있는 주민 중 이 선물을 최애로 여기는 주민 */
   const lovers = (p.npcs || []).map(n => {
     const t = templateOf(n);
     return { npcId: n.id, name: t.name, role: t.role, species: t.species, sprite: t.sprite, templateId: t.id, loves: (t.favoriteGifts || []).includes(r.id) };
@@ -154,19 +261,52 @@ function giftRecipeView(p, r) {
 
 function clamp01(v) { return Math.max(0, Math.min(1, v)); }
 
-/** 온실 화면 전체 뷰 — 화단 6칸 + 보유 작물 + 희귀 도감 + 교배/제작 정보 */
+function matIcon(k) { return k === 'wood' ? '🪵' : k === 'seed' ? '🌸' : '🪨'; }
+
+/** 다음 레벨 증축 정보 (비용 · 부족분) */
+function nextLevelView(p, level) {
+  const lv = GH_LEVELS[level];
+  if (!lv || !lv.next) return null;
+  const c = lv.next;
+  const lacks = [];
+  if ((p.coins || 0) < c.coins) lacks.push(`🪙${c.coins - (p.coins || 0)}`);
+  if ((p.mats?.wood || 0) < c.wood) lacks.push(`🪵${c.wood - (p.mats?.wood || 0)}`);
+  if ((p.mats?.stone || 0) < c.stone) lacks.push(`🪨${c.stone - (p.mats?.stone || 0)}`);
+  const nl = GH_LEVELS[level + 1];
+  return {
+    level: level + 1, name: nl.name, badge: nl.badge, slots: nl.slots,
+    cost: { coins: c.coins, wood: c.wood, stone: c.stone },
+    affordable: lacks.length === 0, lacks
+  };
+}
+
+/** 온실 화면 전체 뷰 — 화단(레벨별 슬롯) + 프리셋 + 보유 작물 + 희귀 도감 + 교배/제작 정보 */
 export function gardenView(p, now = Date.now()) {
   const g = greenhouseOf(p);
   const crops = {};
   for (const k of ITEM_ORDER) crops[k] = g.crops[k] || 0;
-  const rarityOf = c => c.reward;
   const plots = g.plots.map((pl, i) => {
     if (!pl) return { i, crop: null };
-    const c = CROPS[pl.crop] || CROPS.basil;
+    const c = CROPS[pl.crop] || RARE_PLANTS[pl.crop] || null;
+    if (!c) return { i, crop: null };
+    const rare = !!RARE_PLANTS[pl.crop];
     const total = Math.max(1, pl.growMs);
     const left = Math.max(0, pl.endAt - now);
+    const presetBonus = (c.preferred && g.preset === c.preferred) ? 1 : 0;
+    const waterBonus = (pl.waters || 0) >= MAX_WATERS ? 1 : 0;
+    const yieldCount = 1 + waterBonus + presetBonus;
+    let rewardText = '';
+    if (rare) {
+      rewardText = `🪙${c.rewardCoins}`;
+    } else {
+      const r = c.reward;
+      const parts = [];
+      if (r.coins) parts.push(`🪙${r.coins}`);
+      for (const [k, v] of Object.entries(r.mats || {})) parts.push(`${matIcon(k)}${v}`);
+      rewardText = parts.join(' ');
+    }
     return {
-      i, crop: c.key, name: c.name, emoji: c.emoji,
+      i, crop: c.key, name: c.name, emoji: c.emoji, sprite: c.sprite || null, rare,
       progress: +clamp01((total - left) / total).toFixed(3),
       ready: left <= 0,
       leftMs: left,
@@ -174,17 +314,37 @@ export function gardenView(p, now = Date.now()) {
       maxWaters: MAX_WATERS,
       seed: c.seed,
       plantCoins: c.coins,
-      rewardText: (() => {
-        const r = rarityOf(c);
-        const parts = [];
-        if (r.coins) parts.push(`🪙${r.coins}`);
-        for (const [k, v] of Object.entries(r.mats || {})) parts.push(`${k === 'wood' ? '🪵' : k === 'seed' ? '🌸' : '🪨'}${v}`);
-        return parts.join(' ');
-      })(),
-      bonusYield: (pl.waters || 0) >= MAX_WATERS
+      preferred: c.preferred || null,
+      presetBonus: !!presetBonus,
+      yield: yieldCount,
+      rewardText,
+      bonusYield: waterBonus > 0
+    };
+  });
+  /* 화단에 심을 수 있는 희귀 품종(발견한 것만) */
+  const rareOptions = RARE_BREEDS.map(b => {
+    const rp = RARE_PLANTS[b.key];
+    return {
+      key: rp.key, name: rp.name, emoji: rp.emoji, sprite: rp.sprite, rarity: rp.rarity,
+      coins: rp.coins, needRareSeed: rp.needRareSeed, haveRareSeed: p.rareSeeds || 0,
+      growMs: rp.growMs, preferred: rp.preferred, preferredName: GH_PRESETS[rp.preferred]?.name || '',
+      discovered: g.discovered.includes(b.key), owned: g.crops[b.key] || 0
     };
   });
   return {
+    level: g.level,
+    levelName: GH_LEVELS[g.level].name,
+    levelBadge: GH_LEVELS[g.level].badge,
+    levelDesc: GH_LEVELS[g.level].desc,
+    slots: g.plots.length,
+    maxLevel: GREENHOUSE_MAX_LEVEL,
+    nextLevel: nextLevelView(p, g.level),
+    preset: g.preset,
+    presets: GH_PRESET_ORDER.map(k => ({
+      key: k, name: GH_PRESETS[k].name, emoji: GH_PRESETS[k].emoji, desc: GH_PRESETS[k].desc, active: g.preset === k
+    })),
+    rareSeeds: p.rareSeeds || 0,
+    rareOptions,
     plots,
     crops,
     discovered: g.discovered.slice(),
@@ -205,11 +365,21 @@ export function greenhouseMeta() {
     breeds: RARE_BREEDS.map(b => ({
       key: b.key, name: b.name, emoji: b.emoji, sprite: b.sprite, rarity: b.rarity,
       rarityLabel: RARITIES[b.rarity].label, recipe: b.recipe.slice(),
-      recipeNames: b.recipe.map(k => ITEM_INFO[k].name), chance: b.chance, desc: b.desc
+      recipeNames: b.recipe.map(k => ITEM_INFO[k].name), chance: b.chance, desc: b.desc,
+      preferred: b.preferred, aura: b.aura || null, conditionHint: conditionHintOf(b)
     })),
     craftRecipes: CRAFT_RECIPES.map(r => ({
       ...CRAFT_GIFT_ITEMS[r.id], id: r.id, sprite: r.sprite,
       recipe: Object.entries(r.recipe).map(([k, need]) => ({ key: k, name: ITEM_INFO[k].name, emoji: ITEM_INFO[k].emoji, need }))
+    })),
+    levels: Object.values(GH_LEVELS).map(l => ({ level: l.level, name: l.name, badge: l.badge, slots: l.slots, next: l.next ? { ...l.next } : null, desc: l.desc })),
+    presets: GH_PRESET_ORDER.map(k => ({ key: k, name: GH_PRESETS[k].name, emoji: GH_PRESETS[k].emoji, desc: GH_PRESETS[k].desc })),
+    presetBonusPct: PRESET_BONUS_PCT,
+    auraBonusPct: AURA_BONUS_PCT,
+    rarePlants: RARE_BREEDS.map(b => ({
+      key: b.key, name: b.name, emoji: b.emoji, sprite: b.sprite, rarity: b.rarity,
+      coins: RARE_PLANTS[b.key].coins, growMs: RARE_PLANTS[b.key].growMs, rewardCoins: RARE_PLANTS[b.key].rewardCoins,
+      preferred: b.preferred
     })),
     rareCount: RARE_BREEDS.length,
     craftCount: CRAFT_RECIPES.length

@@ -12,10 +12,12 @@ import {
   terraform, undo, gather, harvestTree, harvest, BLOCKED_BY_WATER,
   checkIn, missionsView, claimMission, attendReward, plantCrop, tendCrop, harvestCrop,
   breedCrops, craftGift, farmPlant, farmHarvest, giftNpc,
-  gardenView, kstDate, kstWeekKey, JOB_POOL, CROPS, GARDEN_PLOTS, ATTEND_DAYS
+  gardenView, kstDate, kstWeekKey, JOB_POOL, CROPS, GARDEN_PLOTS, ATTEND_DAYS,
+  setGreenhousePreset, upgradeGreenhouse, requestDeliver, requestClaim, requestsView,
+  lettersView, talkNpc, chooseNpc, claimGift, GH_PRESETS, GH_LEVELS
 } from '../src/world.js';
 import { generateVillage, blockProtected, blockTiles, BLOCK, MAP_N, blockCount, MAP_TILES, PLAZA, GH, isVillageRoad, isYardTile, isFarmTile, FARM_PLOTS, PRESET_ORDER, countWater } from '../src/terrain.js';
-import { ensureNpcState } from '../src/npc.js';
+import { ensureNpcState, DAILY_TALK_CAP, DAILY_CAP_MSG, GIFT_ITEMS, GIFT_ORDER } from '../src/npc.js';
 
 const PORT = 4311;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -175,6 +177,17 @@ const run = async () => {
     check('NPC 메타: 선물 6종 · 템플릿 14종 이상 · 파티 비용', Array.isArray(meta.npcs?.giftItems) && meta.npcs.giftItems.length === 6 && meta.npcs.templateCount >= 14 && meta.npcs.partyCost?.coins === 120,
       JSON.stringify({ g: meta.npcs?.giftItems?.length, t: meta.npcs?.templateCount, c: meta.npcs?.partyCost }));
     check('NPC 호감도 범위 -150~+200 · 친구 +50 · 이사 -100', meta.npcs?.affinityMin === -150 && meta.npcs?.affinityMax === 200 && meta.npcs?.friendAt === 50 && meta.npcs?.moveOutAt === -100);
+    check('🆕 NPC 메타: 일일 대화 상한 +20 · 최고 호감도 편지 보상(+200) · 추억의 편지 16종 · 의뢰판 3건',
+      meta.npcs?.dailyTalkCap === 20 && meta.npcs?.letterRewardAt === 200 && meta.npcs?.lettersTotal === 16 && meta.npcs?.requestsPerDay === 3 && /선물/.test(meta.npcs?.dailyCapMsg || ''),
+      JSON.stringify({ cap: meta.npcs?.dailyTalkCap, letters: meta.npcs?.lettersTotal, req: meta.npcs?.requestsPerDay }));
+    check('🆕 온실 메타: 레벨 3단계(6→9→12칸) · 프리셋 3종(☀️/💧/🌙) · 온실 전용 희귀 작물 8종 · 교배 조건 힌트',
+      meta.greenhouse?.levels?.length === 3 && meta.greenhouse.levels.map(l => l.slots).join(',') === '6,9,12'
+      && meta.greenhouse.levels[0].next?.coins === 400 && meta.greenhouse.levels[2].next === null
+      && meta.greenhouse?.presets?.length === 3 && meta.greenhouse.presets.map(p => p.emoji).join('') === '☀️💧🌙'
+      && meta.greenhouse.presets.map(p => p.name).join('/') === '따뜻한 햇살/촉촉한 안개/별빛 보온'
+      && meta.greenhouse?.rarePlants?.length === 8
+      && meta.greenhouse.breeds.every(b => b.preferred && !!b.aura && /프리셋|교배/.test(b.conditionHint || '')),
+      JSON.stringify({ levels: meta.greenhouse?.levels?.map(l => l.slots), presets: meta.greenhouse?.presets?.map(p => p.name), rare: meta.greenhouse?.rarePlants?.length }));
 
     // ---- 자유 입장: 방 코드·닉네임·캐릭터 외형 (관계 태그 없음) ----
     const jA = await join({ nick: '지우', style: 'florist', avatar: { skin: 0, outfit: 0, hat: 0 } });
@@ -540,28 +553,55 @@ const run = async () => {
       const mGift = a.mark();
       a.send({ t: 'npc_gift', npcId: npcA.id, item: 'carrot_cake' });
       const giftRes = await a.waitFor('npc-gift', 3000, null, mGift);
-      check('NPC에게 선물 주기 → 호감도 상승 + 선물 소모', giftRes.delta >= 5 && giftRes.npc.affinity === affBeforeGift + giftRes.delta && (giftRes.favorite === true || giftRes.favorite === false),
+      check('NPC에게 선물 주기 → 호감도 상승(상점 선물 +3~14) + 선물 소모', giftRes.delta >= 3 && giftRes.delta <= 14 && giftRes.npc.affinity === affBeforeGift + giftRes.delta && (giftRes.favorite === true || giftRes.favorite === false),
         JSON.stringify({ delta: giftRes.delta, fav: giftRes.favorite, aff: giftRes.npc.affinity }));
 
       // 4) 호감도 +50 이상 → 먼저 말 걸기 + 우편함 선물 (틱 · NPC_PROACTIVE_SEC=2)
+      //    🆕 대화 등 일반 상호작용은 NPC당 하루 +20 상한 · 선물은 상한과 무관하게 계속 상승
       const npcB = npcs0[1];
       a.send({ t: 'move', x: npcB.x + 0.5, y: npcB.y + 0.5, dir: 'down', moving: false });
       await sleep(150);
       let npcBState = npcB;
-      for (let i = 0; i < 4; i++) {
-        if (npcBState.affinity >= 50) break;
+      let bTalkTotal = 0;
+      for (let i = 0; i < 6; i++) {
+        if (npcBState.affinity >= 50 || npcBState.dailyRemaining === 0) break;
         const mt = a.mark(); a.send({ t: 'npc_talk', npcId: npcB.id });
         await a.waitFor('npc-dialogue', 3000, null, mt);
         const mc1 = a.mark(); a.send({ t: 'npc_choice', npcId: npcB.id, choice: 'warm' });
         const c1 = await a.waitFor('npc-dialogue', 3000, null, mc1);
-        npcBState = c1.npc;
-        if (npcBState.affinity >= 50) break;
+        npcBState = c1.npc; bTalkTotal += c1.delta || 0;
+        if (npcBState.affinity >= 50 || npcBState.dailyRemaining === 0) break;
         const mc2 = a.mark(); a.send({ t: 'npc_choice', npcId: npcB.id, choice: 'warm' });
         const c2 = await a.waitFor('npc-dialogue', 3000, null, mc2);
-        npcBState = c2.npc;
+        npcBState = c2.npc; bTalkTotal += c2.delta || 0;
       }
-      check('따뜻한 대화 반복으로 호감도 +50(친구) 달성', npcBState.affinity >= 50 && npcBState.tier?.label === '친구',
-        JSON.stringify({ aff: npcBState.affinity, tier: npcBState.tier }));
+      check('대화 호감도는 하루 +20 상한에서 멈춤 (일일 상한)', bTalkTotal === DAILY_TALK_CAP && npcBState.affinity === DAILY_TALK_CAP && npcBState.dailyGain === DAILY_TALK_CAP && npcBState.dailyRemaining === 0,
+        JSON.stringify({ talk: bTalkTotal, aff: npcBState.affinity, gain: npcBState.dailyGain, rem: npcBState.dailyRemaining }));
+      // 상한에 닿은 뒤에도 대화는 가능하지만 호감도 대신 안내 문구
+      const mCap1 = a.mark(); a.send({ t: 'npc_talk', npcId: npcB.id });
+      const capOpen = await a.waitFor('npc-dialogue', 3000, null, mCap1);
+      check('상한 도달 뒤 대화 시작: 선택지 유지 + 상한 안내 표시', capOpen.choices?.length === 2 && capOpen.capped === true && capOpen.capNotice === DAILY_CAP_MSG, JSON.stringify({ capped: capOpen.capped, notice: capOpen.capNotice }));
+      const mCap2 = a.mark(); a.send({ t: 'npc_choice', npcId: npcB.id, choice: 'warm' });
+      const capChoice = await a.waitFor('npc-dialogue', 3000, null, mCap2);
+      check('상한 도달 뒤 다정한 대답 → 호감도 0 + "오늘은 충분히 친해졌어요! 선물로 마음을 더 전할 수 있어요" 안내',
+        capChoice.delta === 0 && capChoice.capped === true && capChoice.capNotice === DAILY_CAP_MSG && capChoice.npc.affinity === DAILY_TALK_CAP,
+        JSON.stringify({ delta: capChoice.delta, aff: capChoice.npc.affinity, notice: capChoice.capNotice }));
+      // 상한과 무관하게 선물은 계속 호감도를 올린다 → 상점 최애 선물로 +50(친구)까지
+      const shopFav = (npcB.favoriteGifts || []).find(g => GIFT_ORDER.includes(g)) || 'carrot_cake';
+      let boughtFav = 0, haveFav = 0;
+      for (let i = 0; i < 10 && npcBState.affinity < 50; i++) {
+        const mb = a.mark(); a.send({ t: 'shop', action: 'gift', arg: shopFav });
+        await a.waitFor('you', 3000, m => ((m.me.gifts && m.me.gifts[shopFav]) || 0) === haveFav + 1, mb);
+        boughtFav += 1; haveFav += 1;
+        const mg = a.mark(); a.send({ t: 'npc_gift', npcId: npcB.id, item: shopFav });
+        const gg = await a.waitFor('npc-gift', 3000, null, mg);
+        haveFav -= 1;
+        npcBState = gg.npc;
+      }
+      check('따뜻한 대화(상한 +20) + 상점 최애 선물로 호감도 +50(친구) 달성', npcBState.affinity >= 50 && npcBState.tier?.label === '친구',
+        JSON.stringify({ aff: npcBState.affinity, tier: npcBState.tier, gifts: boughtFav }));
+      check('선물은 일일 상한과 무관하게 계속 호감도 상승', npcBState.dailyGain === DAILY_TALK_CAP && npcBState.affinity > DAILY_TALK_CAP,
+        JSON.stringify({ aff: npcBState.affinity, dailyGain: npcBState.dailyGain }));
 
       const mPro = a.mark();
       const pro = await a.waitFor('npc-proactive', 9000, m => m.npcId === npcB.id, mPro).catch(() => null);
@@ -921,11 +961,11 @@ const run = async () => {
     const mCrop = a.mark();
     a.send({ t: 'crop', plot: 0 });
     const cropToast = await a.waitFor('toast', 4000, m => /수확/.test(m.text || ''), mCrop).catch(() => null);
-    check('다 자란 바질 수확(코인·자재 보상 · 물 2회 → ×2)', !!cropToast && /바질/.test(cropToast.text || '') && /×2/.test(cropToast.text || ''), cropToast?.text);
+    check('다 자란 바질 수확(코인·자재 보상 · 물 2회 + 기본 프리셋 ☀️ 보너스 → ×3)', !!cropToast && /바질/.test(cropToast.text || '') && /×3/.test(cropToast.text || '') && /보너스/.test(cropToast.text || ''), cropToast?.text);
     const mCropPlot = a.mark(); a.send({ t: 'garden' });
     const gardenAfterCrop = await a.waitFor('garden', 3000, m => m.garden.plots[0].crop === null, mCropPlot).catch(() => null);
     check('수확한 화분은 다시 비어 있음', !!gardenAfterCrop);
-    check('수확한 작물이 보유 작물에 쌓임 (입문 2 + 물 2회 보너스 2 = 4)', !!gardenAfterCrop && gardenAfterCrop.garden.crops.basil === 4, JSON.stringify(gardenAfterCrop?.garden.crops));
+    check('수확한 작물이 보유 작물에 쌓임 (입문 2 + 물 2회 보너스 + ☀️ 프리셋 보너스 = 5)', !!gardenAfterCrop && gardenAfterCrop.garden.crops.basil === 5, JSON.stringify(gardenAfterCrop?.garden.crops));
 
     const mEmptyCrop = a.mark();
     a.send({ t: 'crop', plot: 0 });
@@ -937,13 +977,14 @@ const run = async () => {
       const mG0 = a.mark(); a.send({ t: 'garden' });
       const g0 = await a.waitFor('garden', 3000, null, mG0);
       const crops0 = g0.garden.crops;
-      check('입문 작물 지급(바질 4·딸기 2·라벤더 1) + 희귀 8종·제작 4종 안내',
-        crops0.basil === 4 && crops0.strawberry === 2 && crops0.lavender === 1 && crops0.goldapple === 0
+      check('입문 작물 지급(바질 2 + 물 2회·☀️ 프리셋 보너스 수확 3 = 5 · 딸기 2 · 라벤더 1) + 희귀 8종·제작 4종 안내',
+        crops0.basil === 5 && crops0.strawberry === 2 && crops0.lavender === 1 && crops0.goldapple === 0
         && g0.garden.breeds.length === 8 && g0.garden.recipes.length === 4 && g0.garden.progress.total === 8 && g0.garden.firstBreed === true,
         JSON.stringify({ crops: crops0, breeds: g0.garden.breeds?.length, first: g0.garden.firstBreed }));
-      check('미발견 도감 0/8 · 모든 희귀 품종에 힌트·확률·스프라이트',
-        g0.garden.progress.found === 0 && g0.garden.breeds.every(b => !b.discovered && b.hint && b.chance >= 50 && b.sprite.startsWith('gh_') && b.recipe.length === 2),
-        JSON.stringify(g0.garden.breeds.map(b => [b.key, b.discovered, b.chance])));
+      check('미발견 도감 0/8 · 모든 희귀 품종에 힌트·확률·스프라이트 + 🆕 프리셋/날씨·시간대 조건 힌트',
+        g0.garden.progress.found === 0 && g0.garden.breeds.every(b => !b.discovered && b.hint && b.chance >= 50 && b.sprite.startsWith('gh_') && b.recipe.length === 2
+          && b.conditionHint && b.preferredPreset && b.preferredName && b.auraLabel && b.maxChance >= b.chance),
+        JSON.stringify(g0.garden.breeds.map(b => [b.key, b.discovered, b.chance, b.conditionHint])));
       const jam0 = g0.garden.recipes.find(r => r.id === 'dewberry_jam');
       check('선물 레시피 카드: 재료 필요량·좋아하는 주민·무지개 화환은 모든 주민 최애',
         g0.garden.recipes.every(r => r.ingredients.length >= 1 && r.name && r.sprite.startsWith('gh_'))
@@ -994,6 +1035,23 @@ const run = async () => {
       a.send({ t: 'craft', id: 'moontea' });
       const craftBad = await a.waitFor('toast', 3000, m => m.kind === 'bad', mCraftBad).catch(() => null);
       check('재료가 없으면 선물 제작 거부', !!craftBad && craftBad.code === 'no-crop', JSON.stringify(craftBad));
+
+      // 🆕 WS: 온실 프리셋 · 의뢰판 · 추억의 편지
+      const mPresetW = a.mark(); a.send({ t: 'gh_preset', preset: 'star' });
+      const presetW = await a.waitFor('garden', 4000, m => m.garden.preset === 'star', mPresetW).catch(() => null);
+      check('WS gh_preset: 온실 프리셋(🌙 별빛 보온) 변경 → garden.preset 유지 · 1단계 6칸',
+        !!presetW && presetW.garden.presets.find(p => p.key === 'star')?.active === true && presetW.garden.level === 1 && presetW.garden.slots === 6 && presetW.garden.nextLevel?.cost?.coins === 400,
+        JSON.stringify(presetW && { preset: presetW.garden.preset, lv: presetW.garden.level, slots: presetW.garden.slots }));
+      const mReqW = a.mark(); a.send({ t: 'requests' });
+      const reqW = await a.waitFor('requests', 3000, null, mReqW).catch(() => null);
+      check('WS requests: 오늘의 마을 의뢰판 3건(주민·상점·마을회관) 수신',
+        !!reqW && reqW.requests.items.length === 3 && reqW.requests.items.map(i => i.kind).join(',') === 'npc,shop,townhall' && reqW.requests.items.every(i => i.requester?.name && i.itemName && i.rewardText),
+        JSON.stringify(reqW && reqW.requests.items.map(i => [i.kind, i.itemKey, i.rewardText])));
+      const mLtrW = a.mark(); a.send({ t: 'letters' });
+      const ltrW = await a.waitFor('letters', 3000, null, mLtrW).catch(() => null);
+      check('WS letters: 추억의 편지 16종 수집 뷰(아직 0/16 · 잠금 16칸)',
+        !!ltrW && ltrW.letters.total === 16 && ltrW.letters.count === 0 && ltrW.letters.items.length === 16 && ltrW.letters.items.every(i => i.acquired === false && i.body.length > 30 && i.sprite),
+        JSON.stringify(ltrW && { total: ltrW.letters.total, count: ltrW.letters.count }));
 
       const dewLovers = craftRes?.gift?.lovers || [];
       if (dewLovers.length) {
@@ -1232,6 +1290,239 @@ const run = async () => {
         JSON.stringify(giftCrafted.favorite !== undefined ? { fav: giftCrafted.favorite, delta: giftCrafted.delta } : giftCrafted.error));
       const giftNormalUnit = (() => { pB.gifts.carrot_cake = 0; const r = giftNpc(pB, roomB, pB.npcs[0].id, 'moontea', { x: pB.npcs[0].x + 0.5, y: pB.npcs[0].y + 0.5 }); return r; })();
       check('없는 제작 선물은 안내(온실 선물 제작 안내)', !giftNormalUnit.ok && giftNormalUnit.code === 'no-item' && /온실/.test(giftNormalUnit.error || ''), JSON.stringify(giftNormalUnit.error));
+
+      // ---- 🆕 일일 호감도 상한(+20) · 선물 무제한 · 최고 호감도(+200) 추억의 편지 (단위) ----
+      {
+        const pN = mkP();
+        pN.map = generateVillage('river', 42); pN.seed = 42;
+        pN.letters = []; pN.rareSeeds = 2; pN.gifts = {}; pN.mailbox = []; pN.npcs = undefined;
+        pN.coins = 0; pN.gems = 0;
+        ensureNpcState(pN);
+        const roomN = { code: 'LETTER', players: { [pN.id]: pN }, chats: [], respawns: [] };
+        const n0 = pN.npcs[0]; n0.templateId = 'rabbit'; n0.affinity = 0; n0.dailyGain = undefined; n0.talkCount = 0;
+        const posN = { x: n0.x + 0.5, y: n0.y + 0.5 };
+        let talkTotal = 0, gotCap = false, capMsgSeen = '';
+        for (let i = 0; i < 8 && !gotCap; i++) {
+          const t0 = talkNpc(pN, roomN, n0.id, posN);
+          if (!t0.ok) break;
+          const r1 = chooseNpc(pN, roomN, n0.id, 'warm');
+          talkTotal += r1.delta || 0;
+          if (r1.capped) { gotCap = true; capMsgSeen = r1.capNotice; break; }
+          const r2 = chooseNpc(pN, roomN, n0.id, 'warm');
+          talkTotal += r2.delta || 0;
+          if (r2.capped) { gotCap = true; capMsgSeen = r2.capNotice; break; }
+        }
+        check('대화 등 일반 상호작용 호감도는 NPC당 하루 +20 상한', gotCap === true && talkTotal === DAILY_TALK_CAP && n0.affinity === DAILY_TALK_CAP,
+          JSON.stringify({ talkTotal, aff: n0.affinity, capped: gotCap }));
+        check('상한 도달 안내 문구("오늘은 충분히 친해졌어요! 선물로 마음을 더 전할 수 있어요")', capMsgSeen === DAILY_CAP_MSG, capMsgSeen);
+        talkNpc(pN, roomN, n0.id, posN);
+        const capR = chooseNpc(pN, roomN, n0.id, 'warm');
+        check('상한 도달 뒤에도 대화는 가능 — 호감도 0 · 선택지 2 · 안내 유지',
+          capR.ok === true && capR.delta === 0 && capR.capped === true && capR.capNotice === DAILY_CAP_MSG && capR.affinity === DAILY_TALK_CAP,
+          JSON.stringify({ ok: capR.ok, delta: capR.delta, capped: capR.capped, notice: capR.capNotice }));
+        pN.gifts.carrot_cake = 1;
+        const giftAfterCap = giftNpc(pN, roomN, n0.id, 'carrot_cake', posN);
+        check('선물은 일일 상한과 무관하게 계속 호감도 상승 (최애 상점 선물 +10~14)',
+          giftAfterCap.ok === true && giftAfterCap.favorite === true && giftAfterCap.delta >= 10 && giftAfterCap.delta <= 14 && n0.affinity === DAILY_TALK_CAP + giftAfterCap.delta && n0.dailyGain.amount === DAILY_TALK_CAP,
+          JSON.stringify({ delta: giftAfterCap.delta, aff: n0.affinity, fav: giftAfterCap.favorite }));
+        // 상점 보통 선물은 +3~5 (선물 밸런스)
+        pN.gifts.berry_basket = 1;
+        const giftNormalBal = giftNpc(pN, roomN, n0.id, 'berry_basket', posN);
+        check('상점 보통 선물은 +3~5로 완만하게 (선물 밸런스)', giftNormalBal.ok === true && giftNormalBal.favorite === false && giftNormalBal.delta >= 3 && giftNormalBal.delta <= 5,
+          JSON.stringify({ delta: giftNormalBal.delta, fav: giftNormalBal.favorite }));
+        pN.npcDayShift = 1;
+        talkNpc(pN, roomN, n0.id, posN);
+        const nextDayR = chooseNpc(pN, roomN, n0.id, 'warm');
+        check('날짜가 바뀌면 일일 대화 상한이 리셋돼 다시 오른다', nextDayR.ok === true && nextDayR.delta >= 8 && nextDayR.delta <= 15 && !nextDayR.capped,
+          JSON.stringify({ delta: nextDayR.delta, capped: nextDayR.capped, gain: nextDayR.used }));
+
+        // 최고 호감도 +200 → 캐릭터 사진 편지 지급 + 우편함 도착 알림 + 도감 보관
+        n0.affinity = 195; pN.letters = []; pN.mailbox = [];
+        pN.gifts.dewberry_jam = 1;
+        const letterGift = giftNpc(pN, roomN, n0.id, 'dewberry_jam', posN);
+        const ach = (letterGift.events || []).map(ev => ev.msg).find(m => m && m.t === 'letter-achieved');
+        const mailLetter = (pN.mailbox || []).find(g => g.letter === true && g.templateId === 'rabbit');
+        check('최고 호감도 +200 달성 → 호감도 200 · 추억의 편지 지급 · 우편함 도착 알림',
+          n0.affinity === 200 && !!ach && ach.letter.templateId === 'rabbit' && ach.letter.sprite === 'npc_rabbit' && !!mailLetter && pN.letters.length === 1 && pN.letters[0].templateId === 'rabbit' && /^\d{4}-\d{2}-\d{2}$/.test(pN.letters[0].date || ''),
+          JSON.stringify({ aff: n0.affinity, ach: ach && ach.letter, mail: mailLetter && mailLetter.fromName, letters: pN.letters }));
+        check('+200 달성 순간 우편함 알림 안내(toast)', (letterGift.events || []).some(ev => ev.msg?.t === 'toast' && /추억의 편지가 우편함에 도착/.test(ev.msg.text || '')),
+          JSON.stringify((letterGift.events || []).filter(ev => ev.msg?.t === 'toast').map(ev => ev.msg.text)));
+        pN.gifts.dewberry_jam = 1;
+        const giftAgain = giftNpc(pN, roomN, n0.id, 'dewberry_jam', posN);
+        const achAgain = (giftAgain.events || []).some(ev => ev.msg?.t === 'letter-achieved');
+        check('추억의 편지는 NPC(캐릭터)당 1회만 지급 — 다시 선물해도 중복 없음', pN.letters.length === 1 && !achAgain && pN.mailbox.filter(g => g.letter).length === 1, JSON.stringify({ letters: pN.letters.length, achAgain }));
+        const lvN = lettersView(pN);
+        const rabbitLetter = lvN.items.find(i => i.templateId === 'rabbit');
+        check('도감 💌 추억의 편지: 전체 16종 · 보유 1/16 · 실제 캐릭터 사진(sprite)·고유 문구·획득일',
+          lvN.total === 16 && lvN.count === 1 && rabbitLetter.acquired === true && rabbitLetter.sprite === 'npc_rabbit' && rabbitLetter.title.length >= 2 && rabbitLetter.body.length > 40 && /^\d{4}-\d{2}-\d{2}$/.test(rabbitLetter.date || ''),
+          JSON.stringify({ total: lvN.total, count: lvN.count, item: rabbitLetter && { t: rabbitLetter.title, sprite: rabbitLetter.sprite, date: rabbitLetter.date } }));
+        check('주민 16종 모두에게 서로 다른 고유 편지 문구와 스프라이트 준비',
+          lvN.items.every(i => i.body.length > 30 && i.title.length >= 2 && !!i.sprite) && new Set(lvN.items.map(i => i.body)).size === 16 && new Set(lvN.items.map(i => i.sprite)).size === 16,
+          JSON.stringify({ bodies: new Set(lvN.items.map(i => i.body)).size, sprites: new Set(lvN.items.map(i => i.sprite)).size }));
+        check('미보유 편지 15종은 acquired=false (도감에서 잠금 표시)', lvN.items.filter(i => !i.acquired).length === 15 && lvN.items.filter(i => !i.acquired).every(i => i.date === null));
+        const openRes = claimGift(pN, roomN, mailLetter.id);
+        const openEv = (openRes.events || []).map(ev => ev.msg).find(m => m && m.t === 'letter-open');
+        check('우편함 편지 알림 확인 → 도감 추억의 편지 열람(letter-open) · 알림 정리',
+          openRes.ok === true && !!openEv && openEv.templateId === 'rabbit' && openEv.letters.count === 1 && !pN.mailbox.some(g => g.letter),
+          JSON.stringify({ ok: openRes.ok, ev: openEv && openEv.templateId, mailbox: pN.mailbox.length }));
+        check('편지 수집은 도감에 영구 보관(열람 후에도 letters 유지)', pN.letters.length === 1 && lettersView(pN).count === 1);
+      }
+
+      // ---- 🆕 온실 프리셋(☀️/💧/🌙) · 레벨 증축(1→3단계) · 온실 전용 희귀 작물 (단위) ----
+      {
+        const pG = mkP();
+        pG.map = generateVillage('river', 42); pG.seed = 42;
+        pG.coins = 6000; pG.gems = 0; pG.mats = { wood: 300, seed: 300, stone: 300 }; pG.rareSeeds = 1;
+        pG.garden = { level: 1, preset: 'sun', plots: new Array(6).fill(null), crops: { basil: 2, strawberry: 2, lavender: 2, goldapple: 2 }, discovered: [], breedCount: 1 };
+        pG.gifts = {}; pG.npcs = undefined; ensureNpcState(pG);
+        const roomG = { code: 'GHUP', players: { [pG.id]: pG }, chats: [], respawns: [] };
+        const posG = { x: 22.5, y: 25.5 };
+        const gv0 = gardenView(pG);
+        check('온실 1단계: 화분 6칸 · 프리셋 3종(☀️ 따뜻한 햇살 / 💧 촉촉한 안개 / 🌙 별빛 보온) · 다음 증축 비용',
+          gv0.level === 1 && gv0.slots === 6 && gv0.plots.length === 6 && gv0.presets.length === 3
+          && gv0.presets.map(p => p.emoji).join('') === '☀️💧🌙' && gv0.presets.some(p => p.name === '따뜻한 햇살') && gv0.presets.some(p => p.name === '촉촉한 안개') && gv0.presets.some(p => p.name === '별빛 보온')
+          && gv0.nextLevel?.level === 2 && gv0.nextLevel.cost.coins === GH_LEVELS[1].next.coins && gv0.nextLevel.slots === 9,
+          JSON.stringify({ lv: gv0.level, slots: gv0.slots, presets: gv0.presets, next: gv0.nextLevel }));
+        const setMist = setGreenhousePreset(pG, roomG, 'mist');
+        check('온실 프리셋 원터치 변경(💧 촉촉한 안개) → 계속 유지', setMist.ok === true && gardenView(pG).preset === 'mist' && gardenView(pG).presets.find(p => p.key === 'mist').active === true && gardenView(pG).presets.filter(p => p.active).length === 1,
+          JSON.stringify({ ok: setMist.ok, preset: gardenView(pG).preset }));
+        check('알 수 없는 프리셋은 거부', setGreenhousePreset(pG, roomG, 'lava').ok === false);
+        // 프리셋이 어울리는 작물: 라벤더(💧) — 수확 +1
+        const plMist = plantCrop(pG, roomG, 0, 'lavender', posG);
+        pG.garden.plots[0].endAt = Date.now() - 1;
+        const lavBefore = pG.garden.crops.lavender || 0;
+        const harvMist = harvestCrop(pG, roomG, 0, posG);
+        check('어울리는 프리셋(라벤더×💧 안개) 수확 → +1 보너스', plMist.ok === true && harvMist.ok === true && harvMist.presetBonus === true && harvMist.count === 2 && (pG.garden.crops.lavender || 0) === lavBefore + 2,
+          JSON.stringify(harvMist.ok ? { count: harvMist.count, preset: harvMist.presetBonus } : harvMist.error));
+        // 프리셋이 안 맞아도 작물은 죽지 않고 그대로 수확 가능 (보너스만 없음)
+        const plMismatch = plantCrop(pG, roomG, 1, 'basil', posG);
+        const plotAlive = !!pG.garden.plots[1] && pG.garden.plots[1].crop === 'basil';
+        pG.garden.plots[1].endAt = Date.now() - 1;
+        const harvMismatch = harvestCrop(pG, roomG, 1, posG);
+        check('프리셋이 안 맞아도(바질×💧 안개) 작물은 죽지 않고 그대로 자라 수확 가능 — 보너스만 없음',
+          plMismatch.ok === true && plotAlive && harvMismatch.ok === true && harvMismatch.presetBonus === false && harvMismatch.count === 1,
+          JSON.stringify(harvMismatch.ok ? { count: harvMismatch.count, preset: harvMismatch.presetBonus } : harvMismatch.error));
+        // 도감 힌트(미발견 조건)
+        const dewMist = gardenView(pG).breeds.find(b => b.key === 'dewberry');
+        check('도감 교배 힌트: 미발견 품종에 어울리는 프리셋·날씨/시간대 조건 안내',
+          dewMist.discovered === false && dewMist.preferredPreset === 'mist' && /촉촉한 안개/.test(dewMist.conditionHint) && /비 오는 날/.test(dewMist.conditionHint) && dewMist.presetBonus === 10 && dewMist.maxChance === 100 && !!dewMist.auraLabel,
+          JSON.stringify({ cond: dewMist.conditionHint, presetBonus: dewMist.presetBonus, max: dewMist.maxChance }));
+        // 교배 보너스: 프리셋·분위기
+        setGreenhousePreset(pG, roomG, 'sun');
+        pG.garden.crops.basil = 5; pG.garden.crops.strawberry = 5;
+        const breedNoBonus = breedCrops(pG, roomG, 'basil', 'strawberry', posG, () => 91, { weather: 'clear', phase: 'day' });
+        check('프리셋·분위기가 안 맞으면 기본 확률 그대로(90%) — 페널티 없음',
+          breedNoBonus.ok === true && breedNoBonus.success === false && breedNoBonus.chance === 90 && breedNoBonus.presetBonus === 0 && breedNoBonus.auraBonus === 0,
+          JSON.stringify({ ok: breedNoBonus.ok, chance: breedNoBonus.chance, p: breedNoBonus.presetBonus, a: breedNoBonus.auraBonus }));
+        setGreenhousePreset(pG, roomG, 'mist');
+        pG.garden.crops.basil = 5; pG.garden.crops.strawberry = 5;
+        const breedPreset = breedCrops(pG, roomG, 'basil', 'strawberry', posG, () => 95, { weather: 'clear', phase: 'day' });
+        check('어울리는 온실 프리셋(💧 안개)에서 교배 → 확률 +10% 보너스로 성공',
+          breedPreset.ok === true && breedPreset.success === true && breedPreset.presetBonus === 10 && breedPreset.auraBonus === 0 && breedPreset.chance === 100,
+          JSON.stringify({ ok: breedPreset.ok, success: breedPreset.success, chance: breedPreset.chance, p: breedPreset.presetBonus }));
+        setGreenhousePreset(pG, roomG, 'sun');
+        pG.garden.crops.basil = 5; pG.garden.crops.strawberry = 5;
+        const breedAura = breedCrops(pG, roomG, 'basil', 'strawberry', posG, () => 95, { weather: 'rain', phase: 'day' });
+        check('날씨 분위기(🌧️ 비 오는 날)가 맞으면 교배 확률 +10% 보너스',
+          breedAura.ok === true && breedAura.success === true && breedAura.auraBonus === 10 && breedAura.presetBonus === 0 && breedAura.chance === 100,
+          JSON.stringify({ ok: breedAura.ok, success: breedAura.success, chance: breedAura.chance, a: breedAura.auraBonus }));
+        // 온실 증축 1 → 2 → 3단계
+        const upCoins = pG.coins, upWood = pG.mats.wood, upStone = pG.mats.stone;
+        const up2 = upgradeGreenhouse(pG, roomG, posG);
+        const gv2 = gardenView(pG);
+        check('온실 증축 1→2단계: 코인·자재 소모 · 화분 6→9칸 · 외형/배지 진화(🌿🌿 햇살 온실)',
+          up2.ok === true && pG.coins === upCoins - GH_LEVELS[1].next.coins && pG.mats.wood === upWood - GH_LEVELS[1].next.wood && pG.mats.stone === upStone - GH_LEVELS[1].next.stone
+          && gv2.level === 2 && gv2.slots === 9 && gv2.plots.length === 9 && gv2.levelName === '햇살 온실' && gv2.levelBadge === '🌿🌿' && gv2.nextLevel?.level === 3,
+          JSON.stringify({ ok: up2.ok, lv: gv2.level, slots: gv2.slots, name: gv2.levelName, coins: pG.coins }));
+        const up3 = upgradeGreenhouse(pG, roomG, posG);
+        const gv3 = gardenView(pG);
+        check('온실 증축 2→3단계: 화분 9→12칸 · 별빛 온실(🌿🌿🌿) · 더 이상 증축 없음',
+          up3.ok === true && gv3.level === 3 && gv3.slots === 12 && gv3.plots.length === 12 && gv3.levelName === '별빛 온실' && gv3.levelBadge === '🌿🌿🌿' && gv3.nextLevel === null,
+          JSON.stringify({ ok: up3.ok, lv: gv3.level, slots: gv3.slots, name: gv3.levelName }));
+        const up4 = upgradeGreenhouse(pG, roomG, posG);
+        check('온실 3단계 이상은 증축 불가', !up4.ok && up4.code === 'max', JSON.stringify(up4.error));
+        const plantHigh = plantCrop(pG, roomG, 11, 'basil', posG);
+        check('증축한 12번째 화분(인덱스 11)에 심기 가능', plantHigh.ok === true && pG.garden.plots[11]?.crop === 'basil', JSON.stringify(plantHigh.ok ? pG.garden.plots[11] : plantHigh.error));
+        // 1단계에서는 7번째 자리 불가
+        const pG1 = mkP(); pG1.coins = 100; pG1.mats = { wood: 50, seed: 50, stone: 50 };
+        pG1.garden = { level: 1, preset: 'sun', plots: new Array(6).fill(null), crops: {}, discovered: [], breedCount: 0 };
+        const roomG1 = { code: 'GH1', players: { [pG1.id]: pG1 }, chats: [], respawns: [] };
+        const overSlot = plantCrop(pG1, roomG1, 6, 'basil', posG);
+        const upTooPoor = upgradeGreenhouse(pG1, roomG1, posG);
+        check('1단계 6칸 밖(7번째)은 심기 불가 · 자재/코인 부족 시 증축 거부', !overSlot.ok && !upTooPoor.ok && upTooPoor.code === 'no-coin', JSON.stringify({ over: overSlot.error, up: upTooPoor.error }));
+        // 온실 전용 희귀 작물 재배 — 발견 + 희귀 씨앗
+        pG.garden.discovered = ['dewberry'];
+        pG.rareSeeds = 1; setGreenhousePreset(pG, roomG, 'star');
+        const rareUndisc = plantCrop(pG, roomG, 2, 'moonlav', posG);
+        check('미발견 희귀 품종은 화단에 심기 거부(도감 등록 필요)', !rareUndisc.ok && rareUndisc.code === 'undiscovered', JSON.stringify(rareUndisc.error));
+        const coinsBeforeRare = pG.coins;
+        const rarePlantRes = plantCrop(pG, roomG, 2, 'dewberry', posG);
+        check('온실 전용 희귀 작물(이슬딸기) 심기 → 🌰 희귀 씨앗 1 + 코인 60 소모 · rare 표시',
+          rarePlantRes.ok === true && pG.rareSeeds === 0 && pG.coins === coinsBeforeRare - 60 && pG.garden.plots[2]?.crop === 'dewberry' && pG.garden.plots[2]?.rare === true,
+          JSON.stringify({ ok: rarePlantRes.ok, seeds: pG.rareSeeds, coinsDiff: coinsBeforeRare - pG.coins, plot: pG.garden.plots[2] }));
+        const noSeedRes = plantCrop(pG, roomG, 3, 'dewberry', posG);
+        check('희귀 씨앗이 없으면 희귀 작물 심기 거부(의뢰판 보상 안내)', !noSeedRes.ok && noSeedRes.code === 'no-seed' && /의뢰판/.test(noSeedRes.error || ''), JSON.stringify(noSeedRes.error));
+        setGreenhousePreset(pG, roomG, 'mist'); // 이슬딸기 선호 = 💧 안개
+        pG.garden.plots[2].endAt = Date.now() - 1;
+        const dewBefore = pG.garden.crops.dewberry || 0;
+        const rareHarv = harvestCrop(pG, roomG, 2, posG);
+        check('희귀 작물 수확 → 이슬딸기 +1 (+프리셋 보너스 +1) · 코인 보상 · 온실 안에서만 자람',
+          rareHarv.ok === true && rareHarv.count === 2 && rareHarv.presetBonus === true && (pG.garden.crops.dewberry || 0) === dewBefore + 2 && pG.garden.plots[2] === null,
+          JSON.stringify(rareHarv.ok ? { count: rareHarv.count, dew: pG.garden.crops.dewberry } : rareHarv.error));
+        const emptyFarmU = pG.map.tiles.findIndex((t, i) => t === 'd' && !(i in pG.map.farm));
+        const efx = emptyFarmU % MAP_N, efy = Math.floor(emptyFarmU / MAP_N);
+        const farmRareBad = farmPlant(pG, roomG, emptyFarmU, 'dewberry', { x: efx + 0.5, y: efy + 0.5 });
+        check('야외 밭에는 온실 전용 희귀 작물을 심을 수 없음 (역할 분리)', !farmRareBad.ok, JSON.stringify(farmRareBad.error));
+        // 야외 밭 비 오는 날 보너스
+        const pF2 = mkP(); pF2.map = generateVillage('river', 42); pF2.seed = 42; pF2.coins = 0; pF2.mats = { wood: 0, seed: 0, stone: 0 };
+        const roomF2 = { code: 'FARMW', players: { [pF2.id]: pF2 }, chats: [], respawns: [] };
+        const fk2 = Object.keys(pF2.map.farm)[0]; const fi2 = Number(fk2);
+        const ck2 = pF2.map.farm[fi2].crop;
+        const rainHarv = farmHarvest(pF2, roomF2, fi2, { x: (fi2 % MAP_N) + 0.5, y: Math.floor(fi2 / MAP_N) + 0.5 }, 'rain');
+        check('야외 밭은 날씨 영향을 받는다 — 🌧️ 비 오는 날 수확 → 작물 +2 · 코인 +20 (물 보너스)',
+          rainHarv.ok === true && rainHarv.rainBonus === true && rainHarv.count === 2 && rainHarv.coins === 20 && pF2.coins === 20 && (pF2.mats.seed || 0) === 1,
+          JSON.stringify({ ok: rainHarv.ok, count: rainHarv.count, coins: rainHarv.coins, rain: rainHarv.rainBonus }));
+      }
+
+      // ---- 🆕 📋 오늘의 마을 의뢰판 (단위) ----
+      {
+        const pQ = mkP();
+        pQ.map = generateVillage('river', 42); pQ.seed = 42; pQ.coins = 100; pQ.gems = 0; pQ.rareSeeds = 0;
+        pQ.mats = { wood: 0, seed: 0, stone: 0 }; pQ.npcs = undefined; ensureNpcState(pQ);
+        pQ.garden = { level: 1, preset: 'sun', plots: new Array(6).fill(null), crops: {}, discovered: [], breedCount: 0 };
+        pQ.gifts = {}; pQ.npcDayShift = 0;
+        const roomQ = { code: 'REQ', players: { [pQ.id]: pQ }, chats: [], respawns: [] };
+        const rq0 = requestsView(pQ);
+        check('오늘의 마을 의뢰판: 매일 3건 — 주민 NPC · 🛒 상점 · 🏛 마을회관',
+          rq0.items.length === 3 && rq0.total === 3 && rq0.items.map(i => i.kind).join(',') === 'npc,shop,townhall' && rq0.items.every(i => i.need >= 1 && i.itemName && i.requester?.name && i.requester?.kind === i.kind),
+          JSON.stringify(rq0.items.map(i => [i.kind, i.requester?.name, i.itemKey, i.need])));
+        check('의뢰 보상: 코인 · 자재 (+ 희귀 씨앗/별빛 보석)',
+          rq0.items.every(i => i.rewards.coins > 0 && i.rewardText.includes('🪙') && (i.rewards.rareSeed > 0 || i.rewards.gems > 0 || Object.keys(i.rewards.mats || {}).length > 0)),
+          JSON.stringify(rq0.items.map(i => i.rewardText)));
+        check('오늘의 의뢰 3건은 아이템이 겹치지 않게 구성', new Set(rq0.items.map(i => i.itemKey)).size >= 2, JSON.stringify(rq0.items.map(i => i.itemKey)));
+        const rqFirst = rq0.items[0];
+        const tooEarly = requestClaim(pQ, roomQ, rqFirst.id);
+        check('납품 전 보상 수령 거부', !tooEarly.ok && tooEarly.code === 'not-delivered', JSON.stringify(tooEarly.error));
+        const lackDel = requestDeliver(pQ, roomQ, rqFirst.id);
+        check('보유 작물이 부족하면 납품 거부(안내)', !lackDel.ok && lackDel.code === 'lack', JSON.stringify(lackDel.error));
+        pQ.garden.crops[rqFirst.itemKey] = rqFirst.need + 1;
+        const del1 = requestDeliver(pQ, roomQ, rqFirst.id);
+        check('의뢰 납품 → 작물 차감 · delivered 표시 · 보상 받기 가능',
+          del1.ok === true && pQ.garden.crops[rqFirst.itemKey] === 1 && requestsView(pQ).items[0].delivered === true && requestsView(pQ).items[0].canClaim === true,
+          JSON.stringify({ ok: del1.ok, left: pQ.garden.crops[rqFirst.itemKey], req: requestsView(pQ).items[0].delivered }));
+        const coinsQ = pQ.coins, rwQ = rqFirst.rewards;
+        const cl1 = requestClaim(pQ, roomQ, rqFirst.id);
+        check('완료 의뢰 보상 수령 → 코인·자재 지급 · claimed · 완료 1/3',
+          cl1.ok === true && pQ.coins === coinsQ + rwQ.coins && requestsView(pQ).items[0].claimed === true && requestsView(pQ).completed === 1 && pQ.mats.seed + pQ.mats.wood + pQ.mats.stone >= Object.values(rwQ.mats || {}).reduce((a, b) => a + b, 0),
+          JSON.stringify({ ok: cl1.ok, coins: pQ.coins, completed: requestsView(pQ).completed }));
+        const clAgain = requestClaim(pQ, roomQ, rqFirst.id);
+        check('같은 의뢰 보상 중복 수령 거부', !clAgain.ok && clAgain.code === 'already-done', JSON.stringify(clAgain.error));
+        const dateQ = requestsView(pQ).date;
+        pQ.npcDayShift = 1;
+        const rqNext = requestsView(pQ);
+        check('날짜가 바뀌면 의뢰판이 새 3건으로 리셋', rqNext.date !== dateQ && rqNext.items.length === 3 && rqNext.completed === 0 && rqNext.claimed === 0,
+          JSON.stringify({ before: dateQ, after: rqNext.date, items: rqNext.items.length }));
+      }
 
       // 야외 밭 단위 검증
       const pF = mkP();

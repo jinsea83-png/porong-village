@@ -4,6 +4,7 @@
    - 호감도 +50 이상이면 먼저 말을 걸고 선물을 보내옴 (우편함에서 받기)
    - 호감도 -100 이하이면 즉시 이사(빈집) → 다음 날 새 NPC가 이사 옴 */
 import crypto from 'node:crypto';
+import { LETTER_TEMPLATES } from './letters.js';
 
 /* ---------- 호감도 구간 ---------- */
 export const AFFINITY_MIN = -150;
@@ -11,6 +12,12 @@ export const AFFINITY_MAX = 200;
 export const MOVE_OUT_AT = -100;
 export const FRIEND_AT = 50;
 export const CLOSE_AT = 120;
+/* 일반 상호작용(대화·파티)으로 하루에 오를 수 있는 호감도 상한 — NPC당 하루 +20 (날짜가 바뀌면 리셋)
+   선물 지급만은 이 상한과 무관하게 계속 호감도를 올릴 수 있다 */
+export const DAILY_TALK_CAP = 20;
+export const DAILY_CAP_MSG = '오늘은 충분히 친해졌어요! 선물로 마음을 더 전할 수 있어요';
+/* 최고 호감도(+200) 달성 보상 — '캐릭터 사진이 들어간 편지' 수집품 (NPC당 1회 · 템플릿 기준) */
+export const LETTER_REWARD_AT = AFFINITY_MAX;
 
 export const TIERS = [
   { key: 'seomeok', label: '서먹', emoji: '🌫️', min: AFFINITY_MIN, max: -1, desc: '서먹서먹한 사이' },
@@ -864,21 +871,82 @@ export function templateOf(npc) {
   return NPC_BY_ID[npc && npc.templateId] || NPC_TEMPLATES[0];
 }
 
-export function npcView(npc) {
+export function npcView(npc, p = null) {
   const t = templateOf(npc);
   const tier = tierOf(npc.affinity);
+  const day = p ? effectiveDay(p) : kstDate();
+  const used = (npc.dailyGain && npc.dailyGain.date === day) ? Math.max(0, Number(npc.dailyGain.amount) || 0) : 0;
   return {
     id: npc.id, templateId: t.id, name: t.name, species: t.species, gender: t.gender, role: t.role,
     personality: t.personality, speechStyle: t.speechStyle, sprite: t.sprite,
     favoriteGifts: t.favoriteGifts, dislikedTopics: t.dislikedTopics,
     houseId: npc.houseId, x: npc.x, y: npc.y,
     affinity: npc.affinity, tier: { key: tier.key, label: tier.label, emoji: tier.emoji, desc: tier.desc },
-    talkCount: npc.talkCount || 0
+    talkCount: npc.talkCount || 0,
+    dailyGain: used, dailyRemaining: Math.max(0, DAILY_TALK_CAP - used), dailyCap: DAILY_TALK_CAP,
+    letterCollected: !!(p && Array.isArray(p.letters) && p.letters.some(l => l.templateId === t.id)),
+    letterAt: LETTER_REWARD_AT
   };
 }
 
 export function npcPublicList(p) {
-  return (p.npcs || []).map(npcView);
+  return (p.npcs || []).map(n => npcView(n, p));
+}
+
+/* ---------- 일일 대화 상한 도우미 ---------- */
+function dailyGainOf(npc, p, now) {
+  const day = effectiveDay(p, now);
+  if (!npc.dailyGain || npc.dailyGain.date !== day) return 0;
+  return Math.max(0, Number(npc.dailyGain.amount) || 0);
+}
+function addDailyGain(npc, p, now, amt) {
+  const day = effectiveDay(p, now);
+  npc.dailyGain = { date: day, amount: dailyGainOf(npc, p, now) + amt };
+  return npc.dailyGain.amount;
+}
+
+/* ---------- 💌 추억의 편지 수집 뷰 (전체 16종 · 미발견 칸 포함) ---------- */
+export function lettersView(p) {
+  const owned = new Map((p.letters || []).map(l => [l.templateId, l]));
+  const items = NPC_TEMPLATES.map(t => {
+    const got = owned.get(t.id);
+    const lt = LETTER_TEMPLATES[t.id] || { title: `${t.name}의 편지`, body: '' };
+    return {
+      templateId: t.id, name: t.name, species: t.species, gender: t.gender, role: t.role,
+      personality: t.personality, sprite: t.sprite,
+      title: lt.title, body: lt.body,
+      acquired: !!got,
+      date: got ? got.date : null,
+      at: got ? got.at : null,
+      npcId: got ? got.npcId : null
+    };
+  });
+  return { total: items.length, count: items.filter(i => i.acquired).length, items };
+}
+
+/** 호감도가 최고(+200)에 닿았으면 NPC당 1회 '추억의 편지'를 지급하고 우편함에 도착 알림을 보낸다 */
+export function maybeAwardLetter(p, npc, now = Date.now()) {
+  ensureNpcState(p, now);
+  if ((npc.affinity || 0) < LETTER_REWARD_AT) return [];
+  if (p.letters.some(l => l.templateId === npc.templateId)) return [];
+  const t = templateOf(npc);
+  const lt = LETTER_TEMPLATES[t.id] || { title: `${t.name}의 편지`, body: '' };
+  const date = effectiveDay(p, now);
+  p.letters.push({ templateId: t.id, npcId: npc.id, name: t.name, at: now, date });
+  const notice = {
+    id: crypto.randomUUID().slice(0, 8), kind: 'letter', letter: true,
+    templateId: t.id, fromNpcId: npc.id, fromName: t.name, sprite: t.sprite,
+    line: `최고 호감도 +${LETTER_REWARD_AT} 달성! ${t.name}의 추억의 편지가 도착했어요.`,
+    items: null, at: now
+  };
+  p.mailbox.push(notice);
+  if (p.mailbox.length > 30) p.mailbox.splice(0, p.mailbox.length - 30);
+  addNews(p, 'letter', '💌', `${t.name}와(과) 최고 호감도 +${LETTER_REWARD_AT} 달성! 추억의 편지가 우편함에 도착했어요.`, now);
+  return [
+    { toPlayer: p.id, msg: { t: 'letter-achieved', letter: { templateId: t.id, name: t.name, sprite: t.sprite, title: lt.title, date }, mailboxCount: p.mailbox.length } },
+    { toPlayer: p.id, msg: { t: 'toast', text: `💌 최고 호감도 +${LETTER_REWARD_AT}! ${t.name}의 추억의 편지가 우편함에 도착했어요. 📖 도감 > 💌 추억의 편지에서 열어 보세요!`, kind: 'good' } },
+    { toPlayer: p.id, msg: { t: 'mailbox', mailbox: p.mailbox } }
+  ];
 }
 
 /* ---------- 상태 초기화 / 마이그레이션 ---------- */
@@ -925,6 +993,7 @@ export function ensureNpcState(p, now = Date.now()) {
   }
   if (!p.mailbox) p.mailbox = [];
   if (!p.gifts) p.gifts = {};
+  if (!Array.isArray(p.letters)) p.letters = [];
   if (!p.townhall) p.townhall = { news: [], lastPartyAt: 0 };
   if (!Array.isArray(p.townhall.news)) p.townhall.news = [];
   if (!Number.isFinite(p.npcDayShift)) p.npcDayShift = 0;
@@ -996,9 +1065,11 @@ export function talkToNpc(p, r, npcId, pos, meView, cfg = {}, now = Date.now()) 
     events: [{
       toPlayer: p.id,
       msg: {
-        t: 'npc-dialogue', npc: npcView(npc), first, phase: 'open', round: 1,
+        t: 'npc-dialogue', npc: npcView(npc, p), first, phase: 'open', round: 1,
         line, question: null, choices: ROUND1_CHOICES.map(c => ({ key: c.key, tone: c.tone, emoji: c.emoji, hint: c.hint, text: c.text })),
-        delta: 0, closed: false, movedOut: false
+        delta: 0, closed: false, movedOut: false,
+        used: dailyGainOf(npc, p, now), dailyCap: DAILY_TALK_CAP, dailyRemaining: Math.max(0, DAILY_TALK_CAP - dailyGainOf(npc, p, now)),
+        capped: dailyGainOf(npc, p, now) >= DAILY_TALK_CAP, capNotice: dailyGainOf(npc, p, now) >= DAILY_TALK_CAP ? DAILY_CAP_MSG : null
       }
     }]
   };
@@ -1020,8 +1091,21 @@ export function chooseNpcReply(p, r, npcId, choiceKey, meView, cfg = {}, now = D
   else if (choiceKey === 'neutral') delta = 3 + crypto.randomInt(0, 3); // +3 ~ +5
   else delta = -(25 + crypto.randomInt(0, 16));                        // -25 ~ -40
 
+  /* 일일 대화 상한: 긍정 호감도는 NPC당 하루 +20까지 — 상한에 닿으면 대화는 되지만 호감도는 오르지 않고 안내를 띄운다
+     (부정 호감도는 상한과 무관하게 그대로 적용) */
   const before = npc.affinity;
-  npc.affinity = clampAffinity(npc.affinity + delta);
+  let capped = false;
+  let capNotice = null;
+  if (delta > 0) {
+    const room = Math.max(0, DAILY_TALK_CAP - dailyGainOf(npc, p, now));
+    const allowed = Math.min(delta, room);
+    npc.affinity = clampAffinity(npc.affinity + allowed);
+    const gained = npc.affinity - before;
+    if (gained > 0) addDailyGain(npc, p, now, gained);
+    if (delta > allowed) { capped = true; capNotice = DAILY_CAP_MSG; }
+  } else {
+    npc.affinity = clampAffinity(npc.affinity + delta);
+  }
   const actualDelta = npc.affinity - before;
   npc.talkCount = (npc.talkCount || 0) + 1;
   const tierAfter = tierOf(npc.affinity);
@@ -1059,14 +1143,17 @@ export function chooseNpcReply(p, r, npcId, choiceKey, meView, cfg = {}, now = D
   events.unshift({
     toPlayer: p.id,
     msg: {
-      t: 'npc-dialogue', npc: npcView(npc), phase: closed ? 'close' : 'reply', round,
+      t: 'npc-dialogue', npc: npcView(npc, p), phase: closed ? 'close' : 'reply', round,
       line, question, choices, delta: actualDelta, affinity: npc.affinity,
       tier: { key: tierAfter.key, label: tierAfter.label, emoji: tierAfter.emoji, desc: tierAfter.desc },
-      closed, movedOut
+      closed, movedOut,
+      used: dailyGainOf(npc, p, now), dailyCap: DAILY_TALK_CAP, dailyRemaining: Math.max(0, DAILY_TALK_CAP - dailyGainOf(npc, p, now)),
+      capped, capNotice
     }
   });
+  if (!movedOut) events.push(...maybeAwardLetter(p, npc, now));
   if (meView) events.push({ toPlayer: p.id, msg: { t: 'you', me: meView(p) } });
-  return { ok: true, delta: actualDelta, affinity: npc.affinity, movedOut, events };
+  return { ok: true, delta: actualDelta, affinity: npc.affinity, movedOut, capped, capNotice, events };
 }
 
 /* ---------- 놀러온 친구 마을 주민과 인사하기 (방문 대화) ----------
@@ -1086,14 +1173,17 @@ export function visitTalkToNpc(owner, visitor, npcId, pos, now = Date.now()) {
   const first = (npc.talkCount || 0) === 0;
   const line = first ? t.firstMeet : pick(t.openings[tier.key]);
   visitor.visitTalk = { ownerId: owner.id, npcId: npc.id, round: 1, at: now };
+  const usedV = dailyGainOf(npc, owner, now);
   return {
     ok: true,
     events: [{
       toPlayer: visitor.id,
       msg: {
-        t: 'npc-dialogue', visit: true, visitorId: visitor.id, npc: npcView(npc), first, phase: 'open', round: 1,
+        t: 'npc-dialogue', visit: true, visitorId: visitor.id, npc: npcView(npc, owner), first, phase: 'open', round: 1,
         line, question: null, choices: ROUND1_CHOICES.map(c => ({ key: c.key, tone: c.tone, emoji: c.emoji, hint: c.hint, text: c.text })),
-        delta: 0, closed: false, movedOut: false
+        delta: 0, closed: false, movedOut: false,
+        used: usedV, dailyCap: DAILY_TALK_CAP, dailyRemaining: Math.max(0, DAILY_TALK_CAP - usedV),
+        capped: usedV >= DAILY_TALK_CAP, capNotice: usedV >= DAILY_TALK_CAP ? DAILY_CAP_MSG : null
       }
     }]
   };
@@ -1115,7 +1205,18 @@ export function visitChooseNpcReply(owner, visitor, npcId, choiceKey, now = Date
   else if (choiceKey === 'playful' || choiceKey === 'neutral') delta = 3 + crypto.randomInt(0, 3);
   else delta = -(25 + crypto.randomInt(0, 16));                        // -25 ~ -40
   const before = npc.affinity;
-  npc.affinity = clampAffinity(npc.affinity + delta);
+  let capped = false;
+  let capNotice = null;
+  if (delta > 0) {
+    const room = Math.max(0, DAILY_TALK_CAP - dailyGainOf(npc, owner, now));
+    const allowed = Math.min(delta, room);
+    npc.affinity = clampAffinity(npc.affinity + allowed);
+    const gained = npc.affinity - before;
+    if (gained > 0) addDailyGain(npc, owner, now, gained);
+    if (delta > allowed) { capped = true; capNotice = DAILY_CAP_MSG; }
+  } else {
+    npc.affinity = clampAffinity(npc.affinity + delta);
+  }
   const actualDelta = npc.affinity - before;
   npc.talkCount = (npc.talkCount || 0) + 1;
   if (npc.affinity >= FRIEND_AT && !npc.nextProactiveAt) npc.nextProactiveAt = now + 120000;
@@ -1142,13 +1243,16 @@ export function visitChooseNpcReply(owner, visitor, npcId, choiceKey, now = Date
   events.push({
     toPlayer: visitor.id,
     msg: {
-      t: 'npc-dialogue', visit: true, visitorId: visitor.id, npc: npcView(npc), phase: closed ? 'close' : 'reply', round,
+      t: 'npc-dialogue', visit: true, visitorId: visitor.id, npc: npcView(npc, owner), phase: closed ? 'close' : 'reply', round,
       line, question, choices, delta: actualDelta, affinity: npc.affinity,
       tier: { key: tierAfter.key, label: tierAfter.label, emoji: tierAfter.emoji, desc: tierAfter.desc },
-      closed, movedOut: false
+      closed, movedOut: false,
+      used: dailyGainOf(npc, owner, now), dailyCap: DAILY_TALK_CAP, dailyRemaining: Math.max(0, DAILY_TALK_CAP - dailyGainOf(npc, owner, now)),
+      capped, capNotice
     }
   });
-  return { ok: true, delta: actualDelta, affinity: npc.affinity, events };
+  events.push(...maybeAwardLetter(owner, npc, now));
+  return { ok: true, delta: actualDelta, affinity: npc.affinity, capped, capNotice, events };
 }
 
 export function giveNpcGift(p, r, npcId, itemId, pos, meView, cfg = {}, now = Date.now()) {
@@ -1163,7 +1267,12 @@ export function giveNpcGift(p, r, npcId, itemId, pos, meView, cfg = {}, now = Da
   p.gifts[itemId] -= 1;
   if (p.gifts[itemId] <= 0) delete p.gifts[itemId];
   const favorite = t.favoriteGifts.includes(itemId);
-  const delta = favorite ? 18 + crypto.randomInt(0, 8) : 5 + crypto.randomInt(0, 4);
+  /* 선물은 일일 대화 상한과 무관하게 계속 호감도를 올린다 — 밸런스: 온실에서 만든 최애 선물이 가장 효율적,
+     상점 선물은 조금씩(최애 +10~14 · 보통 +3~5) 올려 +200까지 천천히 닿게 한다 */
+  const crafted = !!item.crafted;
+  const delta = favorite
+    ? (crafted ? 18 + crypto.randomInt(0, 8) : 10 + crypto.randomInt(0, 5))
+    : (crafted ? 5 + crypto.randomInt(0, 4) : 3 + crypto.randomInt(0, 3));
   const before = npc.affinity;
   npc.affinity = clampAffinity(npc.affinity + delta);
   const actualDelta = npc.affinity - before;
@@ -1175,7 +1284,7 @@ export function giveNpcGift(p, r, npcId, itemId, pos, meView, cfg = {}, now = Da
     {
       toPlayer: p.id,
       msg: {
-        t: 'npc-gift', npc: npcView(npc), item: { id: item.id, name: item.name, emoji: item.emoji },
+        t: 'npc-gift', npc: npcView(npc, p), item: { id: item.id, name: item.name, emoji: item.emoji },
         favorite, line, delta: actualDelta, affinity: npc.affinity,
         tier: { key: tier.key, label: tier.label, emoji: tier.emoji, desc: tier.desc }, movedOut: false
       }
@@ -1185,6 +1294,7 @@ export function giveNpcGift(p, r, npcId, itemId, pos, meView, cfg = {}, now = Da
       msg: { t: 'toast', text: `🎁 ${t.name}에게 ${item.emoji} ${item.name} 선물! 호감도 ${actualDelta >= 0 ? '+' : ''}${actualDelta}${favorite ? ' (최애 선물!)' : ''}`, kind: 'good' }
     }
   ];
+  events.push(...maybeAwardLetter(p, npc, now));
   if (meView) events.push({ toPlayer: p.id, msg: { t: 'you', me: meView(p) } });
   return { ok: true, delta: actualDelta, favorite, events };
 }
@@ -1195,6 +1305,16 @@ export function claimNpcGift(p, r, giftId, meView, now = Date.now()) {
   const idx = (p.mailbox || []).findIndex(g => g.id === giftId);
   if (idx < 0) return { ok: false, error: '이미 받았거나 없는 선물이에요.' };
   const gift = p.mailbox.splice(idx, 1)[0];
+  if (gift.letter) {
+    /* 추억의 편지 도착 알림 — 확인하면 우편함에서 사라지고, 편지는 📖 도감 > 💌 추억의 편지에 영구 보관된다 */
+    const events = [
+      { toPlayer: p.id, msg: { t: 'letter-open', templateId: gift.templateId, letters: lettersView(p) } },
+      { toPlayer: p.id, msg: { t: 'mailbox', mailbox: p.mailbox } },
+      { toPlayer: p.id, msg: { t: 'toast', text: `💌 ${gift.fromName}의 추억의 편지를 열었어요. 📖 도감 > 💌 추억의 편지에 보관했어요.`, kind: 'good' } }
+    ];
+    if (meView) events.push({ toPlayer: p.id, msg: { t: 'you', me: meView(p) } });
+    return { ok: true, gift, letter: true, events };
+  }
   if (gift.items.coins) p.coins += gift.items.coins;
   if (gift.items.gems) p.gems = (p.gems || 0) + gift.items.gems;
   for (const [k, v] of Object.entries(gift.items.mats || {})) addMats(p, k, v);
@@ -1274,18 +1394,26 @@ export function hostParty(p, r, meView, cfg = {}, now = Date.now()) {
   p.coins -= c.coins;
   for (const k of ['wood', 'seed', 'stone']) p.mats[k] -= c[k];
   let boosted = 0;
+  const letterEvents = [];
   for (const npc of p.npcs) {
     const before = npc.affinity;
-    npc.affinity = clampAffinity(npc.affinity + PARTY_BOOST);
+    /* 파티도 일반 상호작용 — 일일 대화 상한(+20) 안에서만 오른다 */
+    const room = Math.max(0, DAILY_TALK_CAP - dailyGainOf(npc, p, now));
+    const allow = Math.min(PARTY_BOOST, room);
+    npc.affinity = clampAffinity(npc.affinity + allow);
+    const gained = npc.affinity - before;
+    if (gained > 0) addDailyGain(npc, p, now, gained);
     if (npc.affinity !== before) boosted++;
     if (npc.affinity >= FRIEND_AT && !npc.nextProactiveAt) npc.nextProactiveAt = now + (cfg.npcProactiveMs || 120000);
+    letterEvents.push(...maybeAwardLetter(p, npc, now));
   }
   p.townhall.lastPartyAt = now;
   addNews(p, 'party', '🎉', `마을회관 파티 성공! 모든 이웃의 호감도가 +${PARTY_BOOST} 올랐어요.`, now);
   const events = [
     { toPlayer: p.id, msg: { t: 'toast', text: `🎉 마을회관 파티! 모든 이웃 호감도 +${PARTY_BOOST} (🪙${c.coins} · 🪵${c.wood} 🌸${c.seed} 🪨${c.stone})`, kind: 'good' } },
     { toPlayer: p.id, msg: { t: 'townhall', townhall: townhallView(p) } },
-    { toPlayer: p.id, msg: { t: 'npc-party', boost: PARTY_BOOST } }
+    { toPlayer: p.id, msg: { t: 'npc-party', boost: PARTY_BOOST } },
+    ...letterEvents
   ];
   if (meView) events.push({ toPlayer: p.id, msg: { t: 'you', me: meView(p) } });
   return { ok: true, boost: PARTY_BOOST, boosted, events };

@@ -285,6 +285,7 @@
     </div>
     <div class="mfoot">
       <span class="muted left">사업자등록·PG 전이라 실제 청구는 없어요. <b class="demo">테스트 모드</b></span>
+      <button class="btn tiny green" id="shopReqBtn" type="button">📋 오늘의 의뢰판</button>
       <button class="btn ghost" data-close>닫기</button>
     </div>
   </div>
@@ -338,7 +339,7 @@
 <!-- ================= 모달: 온실 안 (화단 · 교배소 · 선물 제작 · 도감) ================= -->
 <div class="modal" id="mGreenhouse">
   <div class="modal-card wide gh-card">
-    <div class="mhead"><b><img class="ui-ic h" src="/assets/ui_greenhouse.png" alt=""> 온실 안</b><span class="sub" id="ghSub">화단 키우기 · 희귀 교배 · 선물 제작 · 도감</span></div>
+    <div class="mhead"><b><img class="ui-ic h" src="/assets/ui_greenhouse.png" alt=""> 온실 안</b><span class="sub" id="ghSub">화단 키우기 · 희귀 교배 · 선물 제작 · 도감 · 추억의 편지</span></div>
     <button class="x" data-close>✕</button>
     <div class="mbody">
       <div class="gh-flow" id="ghFlow" aria-label="온실 이용 순서">
@@ -352,16 +353,20 @@
         <button type="button" class="tab on" data-ghtab="beds" role="tab">🌱 화단</button>
         <button type="button" class="tab" data-ghtab="breed" role="tab">🧬 교배소</button>
         <button type="button" class="tab" data-ghtab="craft" role="tab">🎁 선물 제작 · 도감</button>
+        <button type="button" class="tab" data-ghtab="letters" role="tab">💌 추억의 편지</button>
       </div>
       <div class="gh-pane" id="ghPaneBeds">
+        <div id="ghEnv" class="gh-env"></div>
         <div id="ghPlots" class="gh-plots"></div>
         <div id="ghSeedPick" class="gh-seedpick hidden"></div>
       </div>
       <div class="gh-pane hidden" id="ghPaneBreed"></div>
       <div class="gh-pane hidden" id="ghPaneCraft"></div>
+      <div class="gh-pane hidden" id="ghPaneLetters"></div>
     </div>
     <div class="mfoot">
       <span class="muted left" id="ghFoot">💧 물 주기: 남은 성장 시간 25% 단축 (화분당 2회)</span>
+      <button class="btn tiny green" id="ghReqBtn" type="button">📋 오늘의 의뢰판</button>
       <button class="btn ghost" data-close>닫기</button>
     </div>
   </div>
@@ -405,11 +410,13 @@
         <span class="npc-line" id="npcLine"></span>
         <span class="npc-delta hidden" id="npcDelta"></span>
       </div>
+      <div class="npc-notice hidden" id="npcNotice"></div>
       <div class="npc-question hidden" id="npcQuestion"></div>
       <div class="npc-choices" id="npcChoices"></div>
       <div class="npc-gift-row">
         <button class="btn small green gift-btn" id="npcGiftToggle" type="button"><img class="ui-ic sm" src="/assets/ui_gift.png" alt=""> 선물 주기</button>
-        <span class="muted">좋아하는 선물이면 호감도가 크게 올라요!</span>
+        <button class="btn small hidden" id="npcLetterBtn" type="button">💌 추억의 편지</button>
+        <span class="muted" id="npcCap">오늘 대화 호감도 0/20 · 선물은 상한 없이 계속!</span>
       </div>
       <div class="npc-gifts hidden" id="npcGifts"></div>
     </div>
@@ -458,6 +465,7 @@
     </div>
     <div class="mfoot">
       <span class="muted left">호감도 −100 이하가 되면 이웃이 이사를 가요.</span>
+      <button class="btn tiny green" id="thReqBtn" type="button">📋 오늘의 의뢰판</button>
       <button class="btn ghost" data-close>닫기</button>
     </div>
   </div>
@@ -466,11 +474,27 @@
 <!-- ================= 모달: 우편함 (이웃 선물) ================= -->
 <div class="modal" id="mMailbox">
   <div class="modal-card wide mail-card">
-    <div class="mhead"><b>📬 우편함</b><span class="sub">호감도 +50 이상 이웃이 보내온 선물</span></div>
+    <div class="mhead"><b>📬 우편함</b><span class="sub">호감도 +50 이웃 선물 · 최고 호감도 💌 추억의 편지 도착 알림</span></div>
     <button class="x" data-close>✕</button>
     <div class="mbody" id="mailBody"></div>
     <div class="mfoot">
-      <span class="muted left">받기를 누르면 코인·자재·별빛 보석이 바로 들어와요.</span>
+      <span class="muted left">받기를 누르면 코인·자재·별빛 보석이 들어오고, 💌 추억의 편지는 📖 도감 &gt; 💌 추억의 편지에 보관돼요.</span>
+      <button class="btn ghost" data-close>닫기</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 모달: 📋 오늘의 마을 의뢰판 ================= -->
+<div class="modal" id="mRequests">
+  <div class="modal-card wide req-card">
+    <div class="mhead"><b>📋 오늘의 마을 의뢰판</b><span class="sub" id="reqSub">매일 3건 · 납품하고 보상 받기</span></div>
+    <button class="x" data-close>✕</button>
+    <div class="mbody">
+      <div class="req-summary" id="reqSummary"></div>
+      <div class="req-list" id="reqList"></div>
+    </div>
+    <div class="mfoot">
+      <span class="muted left" id="reqFoot">매일 자정에 새 의뢰가 걸려요 · 희귀 씨앗 🌰 은 온실 희귀 작물 심기에 쓰여요</span>
       <button class="btn ghost" data-close>닫기</button>
     </div>
   </div>

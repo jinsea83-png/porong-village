@@ -1293,14 +1293,16 @@ const CROP_VIS = {
 function drawGreenhouseCrops(sx, sy) {
   const plots = S.me?.garden?.plots || [];
   if (!plots.length) return;
+  /* 화단 6칸(1단계) → 9칸 → 12칸까지 온실 안에 차례로 자란다 */
   const spots = [
-    [-40, -52], [-18, -46], [4, -44], [26, -48], [-28, -28], [16, -26]
+    [-40, -52], [-18, -46], [4, -44], [26, -48], [-28, -28], [16, -26],
+    [-52, -38], [38, -36], [-8, -60], [14, -60], [-34, -18], [28, -18]
   ];
   ctx.save();
-  for (let i = 0; i < Math.min(6, plots.length); i++) {
+  for (let i = 0; i < Math.min(spots.length, plots.length); i++) {
     const pl = plots[i];
     if (!pl || !pl.crop) continue;
-    const info = CROP_VIS[pl.crop] || CROP_VIS.basil;
+    const info = CROP_VIS[pl.crop] || (pl.rare ? { c: '#c88ce0' } : CROP_VIS.basil);
     const [dx, dy] = spots[i];
     const x = sx + dx, y = sy + dy;
     const t = clamp(pl.progress || 0, 0, 1);
@@ -1868,9 +1870,43 @@ function drawScene(ts) {
       }
     } else if (o.kind === 'gh') {
       const { sx, sy } = tileScreen(GH_CX, GH_CY, 0);
-      groundShadow(sx, sy + 16, 44, 15, 0.24);
+      const ghLv = Math.max(1, Math.min(3, Number(S.me?.garden?.level) || 1));
+      // 온실 외형 진화: 2단계 햇살 돔 광채 · 3단계 별빛 왕관 반짝임 · 레벨 별 배지
+      if (ghLv >= 2) {
+        const glow = ctx.createRadialGradient(sx, sy - 52, 8, sx, sy - 52, ghLv >= 3 ? 108 : 90);
+        const ga = (0.16 + Math.sin(ts / 900) * 0.05) * (ghLv >= 3 ? 1.5 : 1);
+        glow.addColorStop(0, ghLv >= 3 ? `rgba(196,172,255,${ga})` : `rgba(255,232,150,${ga})`);
+        glow.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.save(); ctx.fillStyle = glow;
+        ctx.beginPath(); ctx.ellipse(sx, sy - 52, ghLv >= 3 ? 92 : 78, ghLv >= 3 ? 86 : 72, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      }
+      groundShadow(sx, sy + 16, 44 + (ghLv - 1) * 4, 15 + (ghLv - 1), 0.24);
       drawArt('greenhouse', sx, sy + 17);
+      if (ghLv >= 3) {
+        // 별빛 온실: 지붕 위 별 장식
+        ctx.save();
+        for (let i = 0; i < 4; i++) {
+          const a = ts / 1300 + i * 1.7;
+          const px = sx + Math.cos(a) * (30 + i * 6), py = sy - 86 - Math.sin(a * 1.3) * 14;
+          ctx.globalAlpha = 0.55 + Math.sin(ts / 420 + i) * 0.35;
+          ctx.font = '11px sans-serif'; ctx.textAlign = 'center';
+          ctx.fillText('✨', px, py);
+        }
+        ctx.restore();
+      }
       drawGreenhouseCrops(sx, sy + 17);
+      if (ghLv >= 2) {
+        ctx.save();
+        ctx.font = '900 10px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(59,36,22,.72)';
+        const lab = `${'🌿'.repeat(ghLv)} Lv.${ghLv}`;
+        ctx.strokeText(lab, sx, sy - 104);
+        ctx.fillStyle = ghLv >= 3 ? '#ffe9a6' : '#fff7d6';
+        ctx.fillText(lab, sx, sy - 104);
+        ctx.restore();
+      }
       const ready = (S.me?.garden?.plots || []).filter(p => p && p.ready).length;
       if (ready > 0) {
         const pulse = 0.5 + Math.sin(ts / 500) * 0.3;
@@ -2413,11 +2449,14 @@ function updateMe(me) {
   S.mailbox = me.mailbox || [];
   S.gifts = me.gifts || {};
   if (me.townhall) S.townhall = me.townhall;
+  if (me.requests) S.requests = me.requests;
+  if (me.letters) S.letters = me.letters;
   updateMailBadge();
   if ($('#mMission')?.classList.contains('open')) renderMission();
   if ($('#mGreenhouse')?.classList.contains('open')) renderGreenhouse();
   if ($('#mMailbox')?.classList.contains('open')) renderMailbox();
   if ($('#mTownhall')?.classList.contains('open')) renderTownhall();
+  if ($('#mRequests')?.classList.contains('open')) renderRequests();
   if ($('#mNpc')?.classList.contains('open')) { renderNpcHeader(S.npcModal?.npc); renderNpcGifts(); }
   if ($('#mShop')?.classList.contains('open') && shopTab === 'gift') renderShop('gift');
 }
@@ -2549,6 +2588,7 @@ function handle(m) {
       }
       if (m.kind === 'plant') { if (S.me && m.by === S.me.nick) sfxPlay('plant'); break; }
       if (m.kind === 'crop') { if (S.me && m.by === S.me.nick) { sfxPlay('harvest'); sfxPlay('coin'); } break; }
+      if (m.kind === 'ghupgrade') { toast(`🏡 온실이 Lv.${m.level}로 증축됐어요!`, 'good'); break; }
       break;
     case 'scout-sent':
       updateScoutPanel();
@@ -2573,11 +2613,37 @@ function handle(m) {
       updateHarvest();
       if ($('#mGreenhouse')?.classList.contains('open')) renderGreenhouse();
       break;
+    case 'requests':
+      if (S.me && m.requests) S.me.requests = m.requests;
+      if ($('#mRequests')?.classList.contains('open')) renderRequests();
+      break;
+    case 'letters':
+      if (S.me && m.letters) S.me.letters = m.letters;
+      if ($('#mGreenhouse')?.classList.contains('open')) renderGreenhouse();
+      break;
+    case 'letter-achieved':
+      sfxPlay('fanfare');
+      if (m.letter) { S.lastLetterAchieved = m.letter; }
+      break;
+    case 'letter-open':
+      if (S.me && m.letters) S.me.letters = m.letters;
+      ghLetterOpen = m.templateId || ghLetterOpen;
+      closeModal('#mMailbox');
+      closeModal('#mRequests');
+      if (S.place === S.me.id) {
+        ghTab = 'letters'; ghSeedPick = -1;
+        renderGreenhouse();
+        openModal('#mGreenhouse');
+        send({ t: 'garden' });
+        sfxPlay('claim');
+      }
+      break;
     case 'breed-result': {
       const rInfo = m.refunded ? (CROP_LIST.find(c => c.key === m.refunded) || (S.me?.garden?.breeds || []).find(b => b.key === m.refunded)) : null;
       ghBreedResult = {
         success: !!m.success, isNew: !!m.isNew, chance: m.chance,
         name: m.breed?.name || '', emoji: m.breed?.emoji || '',
+        bonusText: m.bonusText || '',
         refundedName: rInfo ? rInfo.name : null
       };
       ghSlots = { a: null, b: null };
@@ -3415,7 +3481,7 @@ function tapFarm(idx) {
     addFloat(sx, sy - 24, `⏳ ${sec}초`, '#ffe9a8');
     return;
   }
-  walkToTarget([[x, y]], standTilesAround(x, y), () => send({ t: 'farm_harvest', idx }));
+  walkToTarget([[x, y]], standTilesAround(x, y), () => send({ t: 'farm_harvest', idx, weather: envEffective().weather }));
 }
 
 /* 빈 밭에 씨앗 심기 모달 */
@@ -3631,10 +3697,15 @@ $$('.modal').forEach(m => {
 /* ---------- 랜덤 직업 · 미션/출석 · 온실 화단 ---------- */
 const JOBS = ['정원사', '꽃지기', '나무꾼', '연금술사', '탐험가', '온실 관리인', '새싹 돌보미', '별빛 채집가', '씨앗 상인', '허브 요리사', '물길지기', '바람 손님'];
 const CROP_LIST = [
-  { key: 'basil', name: '바질', emoji: '🌿', seed: 2, coins: 60, grow: '1분' },
-  { key: 'strawberry', name: '딸기', emoji: '🍓', seed: 3, coins: 90, grow: '2분 30초' },
-  { key: 'lavender', name: '라벤더', emoji: '💜', seed: 4, coins: 140, grow: '4분' },
-  { key: 'goldapple', name: '황금사과묘목', emoji: '🍏', seed: 6, coins: 260, grow: '6분' }
+  { key: 'basil', name: '바질', emoji: '🌿', seed: 2, coins: 60, grow: '1분', preferred: 'sun' },
+  { key: 'strawberry', name: '딸기', emoji: '🍓', seed: 3, coins: 90, grow: '2분 30초', preferred: 'sun' },
+  { key: 'lavender', name: '라벤더', emoji: '💜', seed: 4, coins: 140, grow: '4분', preferred: 'mist' },
+  { key: 'goldapple', name: '황금사과묘목', emoji: '🍏', seed: 6, coins: 260, grow: '6분', preferred: 'star' }
+];
+const GH_PRESET_FALLBACK = [
+  { key: 'sun', name: '따뜻한 햇살', emoji: '☀️' },
+  { key: 'mist', name: '촉촉한 안개', emoji: '💧' },
+  { key: 'star', name: '별빛 보온', emoji: '🌙' }
 ];
 
 let missionTab = 'daily';
@@ -3645,6 +3716,9 @@ let ghActiveSlot = 'a';
 let ghBreedResult = null;
 let ghCraftMsg = null;
 let ghCollSel = null;
+let ghLetterSel = null;
+let ghLetterOpen = null;
+let reqListOpen = false;
 let farmPickIdx = -1;
 const CRAFT_GIFT_LIST = [
   { id: 'dewberry_jam', name: '이슬딸기 잼', emoji: '🍓', sprite: 'gh_gift_jam' },
@@ -3779,7 +3853,7 @@ function openMission(tab) {
   missionBadge();
 }
 
-/* ---------- 온실 안 (① 화단 · ② 교배소 · ③ 선물 제작 · 도감) ---------- */
+/* ---------- 온실 안 (① 화단 · ② 교배소 · ③ 선물 제작 · 도감 · 💌 추억의 편지) ---------- */
 function ghItemInfo(key) {
   const g = S.me?.garden;
   const b = (g?.breeds || []).find(x => x.key === key);
@@ -3804,17 +3878,21 @@ function ghRecipeMatches(b, a, bb) {
   const r = b.recipe || [];
   return (r[0] === a && r[1] === bb) || (r[0] === bb && r[1] === a);
 }
+function ghPresetInfo(g, key) {
+  return (g?.presets || []).find(p => p.key === key) || GH_PRESET_FALLBACK.find(p => p.key === key) || { key, emoji: '🌿', name: key };
+}
 
 function renderGhFoot(g) {
   const el = $('#ghFoot');
   if (!el) return;
-  if (ghTab === 'beds') el.innerHTML = `🧺 보유 작물 ${ghBagText(g)} · 💧 물 2회 주면 수확 2배`;
-  else if (ghTab === 'breed') el.textContent = (g.firstBreed ? '✨ 첫 교배는 100% 성공! ' : '') + '🍃 실패해도 재료 B 1개는 돌려받아요';
+  if (ghTab === 'beds') el.innerHTML = `🧺 보유 ${ghBagText(g)} · 🌰${g.rareSeeds || 0}`;
+  else if (ghTab === 'breed') el.textContent = (g.firstBreed ? '✨ 첫 교배는 100% 성공! ' : '') + '🍃 실패해도 재료 B 1개 반환 · 프리셋·날씨 보너스 +10%';
+  else if (ghTab === 'letters') el.textContent = '💌 최고 호감도 +200 주민의 편지 · 도착은 📬 우편함으로 알려요';
   else el.textContent = "🎁 만든 선물은 주민 대화의 '🎁 선물 주기'에서 호감도 +18~25!";
 }
 
 function setGhTab(tab) {
-  ghTab = ['beds', 'breed', 'craft'].includes(tab) ? tab : 'beds';
+  ghTab = ['beds', 'breed', 'craft', 'letters'].includes(tab) ? tab : 'beds';
   ghSeedPick = -1;
   renderGreenhouse();
 }
@@ -3822,7 +3900,7 @@ function setGhTab(tab) {
 function openGreenhouse(tab) {
   if (!S.me) return;
   if (S.place !== S.me.id) { toast('내 마을 온실에서만 가꿀 수 있어요.', 'bad'); return; }
-  ghTab = ['beds', 'breed', 'craft'].includes(tab) ? tab : 'beds';
+  ghTab = ['beds', 'breed', 'craft', 'letters'].includes(tab) ? tab : 'beds';
   ghSeedPick = -1;
   ghSlots = { a: null, b: null };
   ghActiveSlot = 'a';
@@ -3842,27 +3920,66 @@ function renderGreenhouse() {
   $('#ghPaneBeds')?.classList.toggle('hidden', ghTab !== 'beds');
   $('#ghPaneBreed')?.classList.toggle('hidden', ghTab !== 'breed');
   $('#ghPaneCraft')?.classList.toggle('hidden', ghTab !== 'craft');
+  $('#ghPaneLetters')?.classList.toggle('hidden', ghTab !== 'letters');
   renderGhFoot(g);
   if (ghTab === 'beds') renderGhBeds(g);
   else if (ghTab === 'breed') renderGhBreed(g);
+  else if (ghTab === 'letters') renderGhLetters(g);
   else renderGhCraft(g);
+}
+
+/* 온실 상단: 레벨 증축 배지 + 원터치 환경 프리셋 3종 (☀️ 따뜻한 햇살 / 💧 촉촉한 안개 / 🌙 별빛 보온) */
+function renderGhEnv(g) {
+  const box = $('#ghEnv');
+  if (!box) return;
+  const lv = g.level || 1;
+  const slots = g.slots || (g.plots || []).length || 6;
+  const presets = g.presets && g.presets.length ? g.presets : GH_PRESET_FALLBACK.map(p => ({ ...p, active: (g.preset || 'sun') === p.key }));
+  const active = presets.find(p => p.active) || presets[0];
+  const nx = g.nextLevel;
+  let upLabel = '🏆 최고 단계';
+  if (nx) upLabel = `⬆️ Lv.${nx.level} 증축 🪙${nx.cost.coins} 🪵${nx.cost.wood} 🪨${nx.cost.stone}`;
+  box.innerHTML = `
+    <div class="gh-lv" id="ghLevelBadge" title="${escapeHtml(g.levelDesc || '')}">${g.levelBadge || '🌿'} <b>Lv.${lv}</b> ${escapeHtml(g.levelName || '새싹 온실')} · <span class="gh-slot-n">${slots}칸</span></div>
+    <div class="gh-presets" id="ghPresets" role="group" aria-label="온실 환경 프리셋">
+      ${presets.map(p => `<button type="button" class="gh-preset${p.active ? ' on' : ''}" data-preset="${p.key}" title="${escapeHtml(p.desc || '')}" aria-pressed="${p.active ? 'true' : 'false'}">${p.emoji} ${escapeHtml(p.name)}</button>`).join('')}
+    </div>
+    <button type="button" class="btn tiny green gh-up-btn${nx ? '' : ' max'}" id="ghUpgradeBtn" ${nx ? '' : 'disabled'}>${upLabel}</button>`;
+  box.querySelectorAll('.gh-preset').forEach(b => {
+    b.onclick = () => {
+      if (b.classList.contains('on')) return;
+      sfxPlay('click');
+      send({ t: 'gh_preset', preset: b.dataset.preset });
+    };
+  });
+  const ub = box.querySelector('#ghUpgradeBtn');
+  if (ub && nx) {
+    ub.title = `${nx.badge || ''} Lv.${nx.level} ${nx.name} · 화분 ${nx.slots}칸` + (nx.affordable ? '' : ` · 부족: ${(nx.lacks || []).join(' ')}`);
+    ub.classList.toggle('lack', !nx.affordable);
+    ub.onclick = () => { sfxPlay('build'); send({ t: 'gh_upgrade' }); };
+  }
+  const cur = box.querySelector('.gh-preset.on');
+  if (cur && active) cur.setAttribute('aria-pressed', 'true');
 }
 
 /* ① 화단 — 빈 화분을 누르면 바로 씨앗 고르기 화면이 열린다 */
 function renderGhBeds(g) {
   const wrap = $('#ghPlots'), pick = $('#ghSeedPick');
   if (!wrap || !pick) return;
+  renderGhEnv(g);
   const choosing = ghSeedPick >= 0;
+  $('#ghPaneBeds')?.classList.toggle('choosing', choosing);
   wrap.classList.toggle('hidden', choosing);
   pick.classList.toggle('hidden', !choosing);
   if (choosing) { renderGhSeedPick(g); return; }
   const plots = g.plots || [];
   wrap.innerHTML = '';
-  for (let i = 0; i < 6; i++) {
+  wrap.classList.toggle('four', plots.length >= 9);
+  for (let i = 0; i < plots.length; i++) {
     const pl = plots[i];
     const card = document.createElement('div');
     const has = !!(pl && pl.crop);
-    card.className = 'gh-plot' + (!has ? ' empty' : pl.ready ? ' ready' : ' growing');
+    card.className = 'gh-plot' + (!has ? ' empty' : pl.ready ? ' ready' : ' growing') + (has && pl.rare ? ' rare' : '');
     card.dataset.plot = i;
     if (!has) {
       card.setAttribute('role', 'button');
@@ -3872,12 +3989,14 @@ function renderGhBeds(g) {
     } else {
       const pct = Math.round((pl.progress || 0) * 100);
       const bonus = (pl.waters || 0) >= (pl.maxWaters || 2);
-      card.innerHTML = `<div class="gh-emoji">${pl.emoji}</div><b>${escapeHtml(pl.name)}</b>
+      const emojiHtml = pl.sprite ? `<img class="gh-spr" src="/assets/${pl.sprite}.png" alt="${escapeHtml(pl.name)}">` : pl.emoji;
+      const yld = pl.yield || 1;
+      card.innerHTML = `<div class="gh-emoji">${emojiHtml}</div><b>${escapeHtml(pl.name)}</b>
         <span class="mini-bar"><i style="width:${pct}%"></i></span>
-        <small class="gh-stat">${pl.ready ? '다 자랐어요!' : `${Math.max(1, Math.ceil(pl.leftMs / 1000))}초`} · <span class="gh-water">💧${pl.waters}/${pl.maxWaters}</span>${bonus ? ' · ×2' : ''}</small>`;
+        <small class="gh-stat">${pl.ready ? '다 자랐어요!' : `${Math.max(1, Math.ceil(pl.leftMs / 1000))}초`} · <span class="gh-water">💧${pl.waters}/${pl.maxWaters}</span>${bonus ? ' · ×2' : ''}${pl.presetBonus ? ' · ✨+1' : ''}</small>`;
       if (pl.ready) {
         const b = document.createElement('button');
-        b.type = 'button'; b.className = 'btn small green gh-act'; b.textContent = `🌾 수확${bonus ? ' ×2' : ''}`;
+        b.type = 'button'; b.className = 'btn small green gh-act'; b.textContent = `🌾 수확${yld > 1 ? ' ×' + yld : ''}`;
         b.onclick = (ev) => { ev.stopPropagation(); send({ t: 'crop', plot: i }); };
         card.appendChild(b);
       } else {
@@ -3896,7 +4015,8 @@ function renderGhSeedPick(g) {
   const box = $('#ghSeedPick');
   if (!box) return;
   const me = S.me;
-  box.innerHTML = `<div class="gsp-head"><b>🪴 화분 ${ghSeedPick + 1}에 심을 씨앗</b><button type="button" class="btn small ghost" id="ghSeedCancel">← 화단으로</button></div><div class="gsp-grid" id="ghSeedGrid"></div>`;
+  const presetKey = g.preset || 'sun';
+  box.innerHTML = `<div class="gsp-head"><b>🪴 화분 ${ghSeedPick + 1}에 심을 씨앗</b><button type="button" class="btn small ghost" id="ghSeedCancel">← 화단으로</button></div><div class="gsp-grid" id="ghSeedGrid"></div><div id="ghRarePick"></div>`;
   const grid = $('#ghSeedGrid');
   for (const c of CROP_LIST) {
     const b = document.createElement('button');
@@ -3906,9 +4026,30 @@ function renderGhSeedPick(g) {
     const lackCoin = me.coins < c.coins;
     b.disabled = lackSeed || lackCoin;
     b.dataset.crop = c.key;
-    b.innerHTML = `<span class="gsp-em">${c.emoji}</span><b>${c.name}</b><small>🌸${c.seed} · 🪙${c.coins}</small><small class="gsp-grow">⏱ ${c.grow}</small>${b.disabled ? `<i class="gsp-lack">${lackSeed ? '꽃씨 부족' : '코인 부족'}</i>` : ''}`;
+    const fit = c.preferred === presetKey ? ' · ✨+1' : '';
+    b.innerHTML = `<span class="gsp-em">${c.emoji}</span><b>${c.name}</b><small>🌸${c.seed} · 🪙${c.coins}</small><small class="gsp-grow">⏱ ${c.grow}${fit}</small>${b.disabled ? `<i class="gsp-lack">${lackSeed ? '꽃씨 부족' : '코인 부족'}</i>` : ''}`;
     b.onclick = () => { send({ t: 'plant', plot: ghSeedPick, crop: c.key }); ghSeedPick = -1; renderGreenhouse(); };
     grid.appendChild(b);
+  }
+  /* 온실 전용 · 계절 초월 희귀 작물 (도감에 발견한 품종만 · 🌰 희귀 씨앗 1개 + 코인) */
+  const rareWrap = $('#ghRarePick');
+  const rareOpts = (g.rareOptions || []).filter(r => r.discovered);
+  if (rareWrap && rareOpts.length) {
+    rareWrap.innerHTML = `<div class="gsp-rare-head"><b>🌿 온실 전용 · 계절 초월 희귀 작물</b><small>🌰 희귀 씨앗 ${g.rareSeeds || 0}개 · 야외 밭에서는 자라지 않아요</small></div><div class="gsp-rare-row" id="ghRareGrid"></div>`;
+    const rg = $('#ghRareGrid');
+    for (const r of rareOpts) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'gsp-seed rare r-' + r.rarity;
+      const lackSeed = (g.rareSeeds || 0) < r.needRareSeed;
+      const lackCoin = me.coins < r.coins;
+      b.disabled = lackSeed || lackCoin;
+      b.dataset.crop = r.key;
+      const fit = r.preferred === presetKey ? ' · ✨+1' : '';
+      b.innerHTML = `<img class="gsp-spr" src="/assets/${r.sprite}.png" alt="${escapeHtml(r.name)}"><b>${escapeHtml(r.name)}</b><small>🌰${r.needRareSeed} · 🪙${r.coins}</small><small class="gsp-grow">보유 ×${r.owned}${fit}</small>${b.disabled ? `<i class="gsp-lack">${lackSeed ? '희귀 씨앗 부족' : '코인 부족'}</i>` : ''}`;
+      b.onclick = () => { send({ t: 'plant', plot: ghSeedPick, crop: r.key }); ghSeedPick = -1; renderGreenhouse(); };
+      rg.appendChild(b);
+    }
   }
   const cancel = $('#ghSeedCancel');
   if (cancel) cancel.onclick = () => { ghSeedPick = -1; renderGreenhouse(); };
@@ -3965,12 +4106,19 @@ function renderGhBreed(g) {
     pv.className = 'gh-preview unknown';
     pv.innerHTML = `<span class="gp-lab">예상 결과</span><div class="gp-icon">🤔</div><b class="gp-name">알 수 없는 조합</b><small class="gp-sub">다른 작물을 조합해 보세요</small>`;
   } else {
-    const chance = g.firstBreed ? 100 : breed.chance;
+    /* 어울리는 온실 프리셋(+10%) + 지금 날씨·시간대 분위기(+10%) — 도감에 적힌 조건을 그대로 적용한다 */
+    const en = envEffective();
+    const presetHit = (breed.preferredPreset && g.preset === breed.preferredPreset);
+    const auraHit = !!(breed.aura && ((breed.aura.weather && breed.aura.weather === en.weather) || (breed.aura.phase && breed.aura.phase === en.phase)));
+    const pBonus = presetHit ? 10 : 0, aBonus = auraHit ? 10 : 0;
+    const chance = g.firstBreed ? 100 : Math.min(100, (breed.chance || 0) + pBonus + aBonus);
+    const bonusTxt = [presetHit ? `${breed.preferredEmoji} +10%` : '', auraHit ? `${breed.auraLabel} +10%` : ''].filter(Boolean).join(' · ');
     pv.className = 'gh-preview known r-' + breed.rarity;
     pv.innerHTML = `<span class="gp-lab">예상 결과</span>
       <img class="gp-sprite" src="/assets/${breed.sprite}.png" alt="${escapeHtml(breed.name)}">
       <b class="gp-name">${escapeHtml(breed.name)} <i class="gh-rar r-${breed.rarity}">${breed.rarity}</i></b>
-      <span class="gp-chance">성공 확률 <b>${chance}%</b>${g.firstBreed ? ' <i>첫 교배 보장!</i>' : ''}</span>
+      <span class="gp-chance">성공 확률 <b>${chance}%</b>${g.firstBreed ? ' <i>첫 교배 보장!</i>' : (bonusTxt ? ` <i>${escapeHtml(bonusTxt)}</i>` : '')}</span>
+      <span class="gp-cond" title="어울리는 조건이 맞으면 교배 확률이 올라가요"><i class="${presetHit ? 'hit' : ''}">${breed.preferredEmoji} ${escapeHtml(breed.preferredName || '')}${presetHit ? ' ✓' : ''}</i><i class="${auraHit ? 'hit' : ''}">${escapeHtml(breed.auraLabel || '')}${auraHit ? ' ✓' : ''}</i></span>
       <span class="gp-new ${breed.discovered ? 'found' : 'new'}">${breed.discovered ? '📖 발견한 품종' : '🆕 미발견 도감!'}</span>`;
   }
   const row = $('#ghPickRow');
@@ -4009,7 +4157,7 @@ function renderGhBreed(g) {
   if (ghBreedResult) {
     msg.className = 'gh-breed-msg ' + (ghBreedResult.success ? 'good' : 'bad');
     msg.innerHTML = ghBreedResult.success
-      ? `🎉 <b>${escapeHtml(ghBreedResult.name)}</b> 교배 성공!${ghBreedResult.isNew ? ' 🆕 도감 등록!' : ''}`
+      ? `🎉 <b>${escapeHtml(ghBreedResult.name)}</b> 교배 성공!${ghBreedResult.isNew ? ' 🆕 도감 등록!' : ''}${ghBreedResult.bonusText ? ` <small class="gh-bonus">(${escapeHtml(ghBreedResult.bonusText)})</small>` : ''}`
       : `🍃 아쉽게 실패… <b>${escapeHtml(ghBreedResult.refundedName || '재료 B')}</b> 1개는 돌려받았어요`;
   } else if (breed && enough) {
     msg.className = 'gh-breed-msg hint';
@@ -4025,7 +4173,8 @@ function renderGhBreed(g) {
   btn.onclick = () => {
     if (!enough) return;
     sfxPlay('breed');
-    send({ t: 'breed', a: ghSlots.a, b: ghSlots.b });
+    const en = envEffective();
+    send({ t: 'breed', a: ghSlots.a, b: ghSlots.b, weather: en.weather, phase: en.phase });
     btn.disabled = true;
     btn.textContent = '✨ 교배 중…';
   };
@@ -4099,8 +4248,144 @@ function renderGhCraft(g) {
   if (hint && sel) {
     hint.innerHTML = sel.discovered
       ? `✅ <b>${escapeHtml(sel.name)}</b> · ${escapeHtml(sel.desc || '')}`
-      : `💡 힌트: <b>${escapeHtml(sel.hint)}</b> · 성공 확률 ${sel.chance}%`;
+      : `💡 힌트: <b>${escapeHtml(sel.hint)}</b> 조합 · 기본 확률 ${sel.chance}%<br><span class="gh-cond-hint">조건: ${escapeHtml(sel.conditionHint || '')}</span> <button type="button" class="btn tiny ghost gh-go-breed" id="ghGoBreed">🧬 이 조합 교배해 보기</button>`;
+    const gb = $('#ghGoBreed');
+    if (gb) gb.onclick = () => {
+      ghSlots = { a: sel.recipe[0], b: sel.recipe[1] };
+      ghActiveSlot = 'a'; ghBreedResult = null;
+      setGhTab('breed');
+    };
   }
+}
+
+/* ---------- 💌 도감 · 추억의 편지 (최고 호감도 +200 수집품) ---------- */
+function renderGhLetters(g) {
+  const pane = $('#ghPaneLetters');
+  if (!pane) return;
+  const L = S.me?.letters || { total: 16, count: 0, items: [] };
+  const items = L.items || [];
+  if (!ghLetterOpen) ghLetterOpen = (items.find(i => i.acquired) || {}).templateId || null;
+  const opened = items.find(i => i.templateId === ghLetterOpen) || null;
+  pane.innerHTML = `
+    <div class="gh-letters-wrap">
+      <section class="gh-lcol">
+        <div class="gh-col-title">📖 도감 · 💌 추억의 편지 <b class="gh-progress" id="ghLetterProgress">${L.count || 0} / ${L.total || 16} 수집</b></div>
+        <div class="gh-letter-grid" id="ghLetterGrid"></div>
+        <div class="gh-letter-hint" id="ghLetterHint">최고 호감도 <b>+200</b>을 달성하면 주민 한 명당 편지 1통 · 도착하면 📬 우편함으로 알려요</div>
+      </section>
+      <section class="gh-lview" id="ghLetterView"></section>
+    </div>`;
+  const grid = $('#ghLetterGrid');
+  for (const it of items) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `gh-letter-card ${it.acquired ? 'got' : 'locked'}${ghLetterOpen === it.templateId ? ' sel' : ''}`;
+    b.dataset.template = it.templateId;
+    b.title = it.acquired ? `${it.name}의 편지 — ${it.title}` : '아직 받지 못한 편지 (최고 호감도 +200)';
+    b.innerHTML = it.acquired
+      ? `<img src="/assets/${escapeHtml(it.sprite)}.png" alt="${escapeHtml(it.name)}"><b>${escapeHtml(it.name)}</b><small>${escapeHtml((it.date || '').slice(5))}</small>`
+      : `<span class="hl-lock">✉️</span><b>???</b><small>+200</small>`;
+    b.onclick = () => {
+      ghLetterOpen = it.templateId;
+      renderGhLetters(S.me.garden);
+    };
+    grid.appendChild(b);
+  }
+  const view = $('#ghLetterView');
+  if (!view) return;
+  if (opened && opened.acquired) {
+    view.innerHTML = `
+      <article class="letter-card" data-template="${opened.templateId}">
+        <div class="letter-photo">
+          <span class="lp-tape" aria-hidden="true"></span>
+          <img id="letterPhoto" src="/assets/${escapeHtml(opened.sprite)}.png" alt="${escapeHtml(opened.name)}">
+          <span class="lp-name">${escapeHtml(opened.name)}</span>
+        </div>
+        <div class="letter-paper">
+          <div class="letter-top"><b class="letter-title">${escapeHtml(opened.title)}</b><span class="letter-date">${escapeHtml(opened.date || '')}</span></div>
+          <p class="letter-body">${escapeHtml(opened.body || '').replace(/\n/g, '<br>')}</p>
+          <div class="letter-sign">— ${escapeHtml(opened.name)} <small>(${escapeHtml(opened.species)} · ${escapeHtml(opened.role)})</small></div>
+        </div>
+      </article>`;
+  } else if (opened) {
+    view.innerHTML = `
+      <div class="letter-locked">
+        <div class="ll-stamp">✉️</div>
+        <b>아직 받지 못한 편지예요</b>
+        <p>이 주민과의 호감도를 <b>+200</b>까지 채우면 캐릭터 사진이 들어간 편지가 도착해요.</p>
+        <small>지금까지 모은 편지 ${L.count || 0} / ${L.total || 16}</small>
+      </div>`;
+  } else {
+    view.innerHTML = `
+      <div class="letter-locked empty">
+        <div class="ll-stamp">💌</div>
+        <b>아직 모은 편지가 없어요</b>
+        <p>주민과 대화하고 선물을 주며 호감도를 <b>+200</b>까지 올려 보세요. 최고 호감도에 닿는 순간 편지가 📬 우편함에 도착해요!</p>
+        <small>🌰 희귀 씨앗으로 온실에서 희귀 작물을 키우면 최애 선물을 만들기 쉬워요</small>
+      </div>`;
+  }
+}
+
+/* ---------- 📋 오늘의 마을 의뢰판 ---------- */
+function openRequests() {
+  if (!S.me) return;
+  renderRequests();
+  openModal('#mRequests');
+  send({ t: 'requests' });
+}
+function renderRequests() {
+  const me = S.me;
+  const box = $('#reqList');
+  if (!box || !me) return;
+  const R = me.requests || { date: '', total: 3, completed: 0, claimed: 0, items: [] };
+  const items = R.items || [];
+  const sum = $('#reqSummary');
+  if (sum) {
+    sum.innerHTML = `<span class="req-chip">📅 <b>${escapeHtml(R.date || '')}</b></span>
+      <span class="req-chip">✅ 완료 <b>${R.completed || 0}</b> / ${R.total || items.length}</span>
+      <span class="req-chip">🌰 희귀 씨앗 <b>${me.rareSeeds || 0}</b></span>
+      <span class="req-chip">🪙 <b>${me.coins || 0}</b></span>`;
+  }
+  box.innerHTML = '';
+  for (const it of items) {
+    const card = document.createElement('div');
+    card.className = 'req-card-item' + (it.claimed ? ' done' : it.delivered ? ' ready' : it.canDeliver ? ' can' : '');
+    card.dataset.req = it.id;
+    const reqSprite = it.requester?.sprite;
+    const itemIcon = it.itemSprite ? `<img class="req-item-ic" src="/assets/${it.itemSprite}.png" alt="">` : `<span class="req-item-em">${it.itemEmoji}</span>`;
+    card.innerHTML = `
+      <div class="req-top">
+        <img class="req-face" src="/assets/${escapeHtml(reqSprite || 'ui_townhall')}.png" alt="">
+        <div class="req-who"><b>${it.requester?.emoji || '📋'} ${escapeHtml(it.requester?.name || '')}</b><small>${it.kind === 'npc' ? escapeHtml(it.requester?.role || '주민') + ' · 주민 부탁' : it.kind === 'shop' ? '상점 주문' : '마을회관 의뢰'}</small></div>
+      </div>
+      <div class="req-need">${itemIcon}<div><b>${escapeHtml(it.itemName)} <span class="req-cnt">×${it.need}</span></b><small>보유 ${it.have} / ${it.need}${it.itemKind === 'gift' ? ' · 온실 선물 제작' : it.itemKind === 'rare' ? ' · 교배·온실 재배' : ' · 온실·밭'}</small></div></div>
+      <div class="req-reward"><span class="req-rw-lab">보상</span>${escapeHtml(it.rewardText || '')}</div>`;
+    let btn;
+    if (it.claimed) {
+      const done = document.createElement('span');
+      done.className = 'req-done';
+      done.textContent = '✅ 완료';
+      card.appendChild(done);
+    } else if (it.delivered) {
+      btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'btn small green req-claim'; btn.dataset.req = it.id;
+      btn.textContent = '🎁 보상 받기';
+      btn.onclick = () => { sfxPlay('claim'); send({ t: 'request_claim', id: it.id }); };
+      card.appendChild(btn);
+    } else {
+      btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'btn small green req-deliver'; btn.dataset.req = it.id;
+      btn.textContent = it.canDeliver ? '📦 납품하기' : `${it.itemEmoji} ${it.need - (it.have || 0)}개 더 필요`;
+      btn.disabled = !it.canDeliver;
+      btn.onclick = () => { if (!btn.disabled) send({ t: 'request_deliver', id: it.id }); };
+      card.appendChild(btn);
+    }
+    box.appendChild(card);
+  }
+  const foot = $('#reqFoot');
+  if (foot) foot.textContent = `오늘 ${R.completed || 0}/${R.total || 3}건 완료 · 매일 자정에 새 의뢰가 걸려요 · 희귀 씨앗 🌰 은 온실 희귀 작물 심기에 쓰여요`;
+  const sub = $('#reqSub');
+  if (sub) sub.textContent = `매일 3건 · 주민·상점·마을회관이 원하는 작물·꽃·선물을 납품하세요`;
 }
 
 /* ---------- 상점 ---------- */
@@ -4496,6 +4781,10 @@ function initGame() {
   $$('#ghTabs .tab, #ghFlow .ghf-step').forEach(t => {
     t.onclick = () => setGhTab(t.dataset.ghtab);
   });
+  ['#ghReqBtn', '#thReqBtn', '#shopReqBtn'].forEach(sel => {
+    const el = $(sel);
+    if (el) el.onclick = () => openRequests();
+  });
 
   $('#zoomIn').onclick = () => zoomCenter(1.25);
   $('#zoomOut').onclick = () => zoomCenter(0.8);
@@ -4615,6 +4904,21 @@ function renderNpcHeader(n) {
   const bar = $('#npcAffBar'); if (bar) { bar.style.width = affinityPct(a) + '%'; bar.className = affinityClass(a); }
   const num = $('#npcAffNum'); if (num) { num.textContent = (a > 0 ? '+' : '') + a; num.className = affinityClass(a); }
   const desc = $('#npcTierDesc'); if (desc) desc.textContent = tier.desc || '';
+  const cap = $('#npcCap');
+  if (cap) {
+    const used = n.dailyGain || 0, lim = n.dailyCap || 20;
+    cap.textContent = used >= lim
+      ? `💬 오늘 대화 호감도 ${used}/${lim} · 오늘은 상한 도달! 선물은 상한 없이 계속 올라요`
+      : `💬 오늘 대화 호감도 ${used}/${lim} · 선물은 상한 없이 계속 올라요`;
+    cap.classList.toggle('full', used >= lim);
+  }
+  const lb = $('#npcLetterBtn');
+  if (lb) {
+    const can = a >= (n.letterAt || 200) || n.letterCollected;
+    lb.classList.toggle('hidden', !can);
+    lb.textContent = n.letterCollected ? '💌 추억의 편지 보기' : '💌 추억의 편지 받기';
+    lb.onclick = () => { closeModal('#mNpc'); ghLetterOpen = n.templateId; openGreenhouse('letters'); };
+  }
 }
 
 function setNpcDelta(delta) {
@@ -4628,11 +4932,17 @@ function setNpcDelta(delta) {
 
 function onNpcDialogue(m) {
   const n = m.npc;
-  S.npcModal = { npc: n, line: m.line, question: m.question, choices: m.choices || [], closed: !!m.closed, movedOut: !!m.movedOut, delta: m.delta || 0 };
+  S.npcModal = { npc: n, line: m.line, question: m.question, choices: m.choices || [], closed: !!m.closed, movedOut: !!m.movedOut, delta: m.delta || 0, capNotice: m.capNotice || null, capped: !!m.capped };
   renderNpcHeader(n);
   openModal('#mNpc');
   $('#npcLine').textContent = m.line || '';
   setNpcDelta(m.delta || 0);
+  const capN = $('#npcNotice');
+  if (capN) {
+    capN.textContent = m.capNotice ? `💡 ${m.capNotice}` : '';
+    capN.classList.toggle('hidden', !m.capNotice);
+    capN.classList.toggle('on', !!m.capped);
+  }
   const q = $('#npcQuestion');
   q.textContent = m.question || '';
   q.classList.toggle('hidden', !m.question || !!m.closed);
@@ -4666,6 +4976,7 @@ function onNpcGift(m) {
   renderNpcHeader(n);
   $('#npcLine').textContent = m.line || '';
   setNpcDelta(m.delta || 0);
+  const capN = $('#npcNotice'); if (capN) capN.classList.add('hidden');
   renderNpcGifts();
   if (!$('#mNpc').classList.contains('open')) openModal('#mNpc');
 }
@@ -4732,22 +5043,37 @@ function renderMailbox() {
   const list = (S.mailbox || []).slice().reverse();
   body.innerHTML = '';
   if (!list.length) {
-    body.innerHTML = `<p class="muted">아직 도착한 선물이 없어요. 이웃과 호감도가 +50(친구)이 넘으면 먼저 말을 걸고 선물을 보내 와요!</p>`;
+    body.innerHTML = `<p class="muted">아직 도착한 선물·편지가 없어요. 이웃과 호감도가 +50(친구)이 넘으면 먼저 말을 걸고 선물을 보내 오고, 최고 호감도 +200을 달성하면 💌 추억의 편지가 도착해요!</p>`;
     return;
   }
   for (const g of list) {
     const row = document.createElement('div');
-    row.className = 'mail-row';
-    row.innerHTML = `<img class="mail-portrait" src="/assets/${escapeHtml(g.sprite)}.png" alt="">
-      <div class="mail-txt"><b>${escapeHtml(g.fromName)}의 선물</b>
-        <span class="mail-line">“${escapeHtml(g.line || '')}”</span>
-        <span class="mail-items">${itemText(g.items)}</span></div>`;
-    const b = document.createElement('button');
-    b.className = 'btn small green';
-    b.textContent = '받기';
-    b.dataset.gift = g.id;
-    b.onclick = () => send({ t: 'npc_claim', id: g.id });
-    row.appendChild(b);
+    if (g.letter) {
+      row.className = 'mail-row letter-mail';
+      row.innerHTML = `<img class="mail-portrait" src="/assets/${escapeHtml(g.sprite)}.png" alt="">
+        <div class="mail-txt"><b>💌 ${escapeHtml(g.fromName)}의 추억의 편지</b>
+          <span class="mail-line">“${escapeHtml(g.line || '')}”</span>
+          <span class="mail-items">최고 호감도 +200 달성 보상 · 📖 도감 &gt; 💌 추억의 편지에 보관</span></div>`;
+      const lb = document.createElement('button');
+      lb.className = 'btn small green mail-letter-btn';
+      lb.textContent = '💌 열어 보기';
+      lb.dataset.letter = g.templateId || '';
+      lb.dataset.gift = g.id;
+      lb.onclick = () => send({ t: 'npc_claim', id: g.id });
+      row.appendChild(lb);
+    } else {
+      row.className = 'mail-row';
+      row.innerHTML = `<img class="mail-portrait" src="/assets/${escapeHtml(g.sprite)}.png" alt="">
+        <div class="mail-txt"><b>${escapeHtml(g.fromName)}의 선물</b>
+          <span class="mail-line">“${escapeHtml(g.line || '')}”</span>
+          <span class="mail-items">${itemText(g.items)}</span></div>`;
+      const b = document.createElement('button');
+      b.className = 'btn small green';
+      b.textContent = '받기';
+      b.dataset.gift = g.id;
+      b.onclick = () => send({ t: 'npc_claim', id: g.id });
+      row.appendChild(b);
+    }
     body.appendChild(row);
   }
 }
@@ -6098,9 +6424,15 @@ window.__porong = {
   fit() { fitAll(); },
   setCamera(x, y, z) { if (z) S.zoom = clampZoom(z); S.cam.x = x; S.cam.y = y; clampCamera(); updateZoomUi(); },
   openMission, openGreenhouse, clearBuildTool, renderMission, renderGreenhouse,
-  setGhTab, openFarmPick,
+  setGhTab, openFarmPick, openRequests, renderRequests, renderGhLetters,
   get ghTab() { return ghTab; },
   get ghSlots() { return ghSlots; },
+  get ghLetterOpen() { return ghLetterOpen; },
+  set ghLetterOpen(v) { ghLetterOpen = v; },
+  get ghLetterSel() { return ghLetterSel; },
+  get requests() { return S.me?.requests || null; },
+  get letters() { return S.me?.letters || null; },
+  sendMsg(obj) { send(obj); },
   get farm() { return T.farm || {}; },
   get farmPickIdx() { return farmPickIdx; },
   get ghBreedResult() { return ghBreedResult; },

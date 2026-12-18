@@ -14,6 +14,8 @@ import {
   STYLE_INFO, STYLE_ORDER, NICK_SUGGESTIONS, JOB_POOL,
   claimMission, checkIn, missionsView, gardenView, plantCrop, tendCrop, harvestCrop,
   breedCrops, craftGift, greenhouseMeta, farmPlant, farmHarvest,
+  setGreenhousePreset, upgradeGreenhouse, requestDeliver, requestClaim, requestsView, requestsMeta, lettersView,
+  GH_LEVELS, GH_PRESETS, GH_PRESET_ORDER,
   bumpMission, CROPS, ATTEND_DAYS, GARDEN_PLOTS, RARE_BREEDS, CRAFT_RECIPES,
   talkNpc, chooseNpc, talkNpcAt, chooseNpcAt, giftNpc, claimGift, party, advanceNpcDay, npcMeta, townhallView,
   visitByCode, findPlayerByFriendCode, normalizeFriendCode, resolvePlace
@@ -64,6 +66,9 @@ app.get('/api/meta', (req, res) => {
     crops: Object.values(CROPS),
     gardenPlots: GARDEN_PLOTS,
     greenhouse: greenhouseMeta(),
+    ghLevels: Object.values(GH_LEVELS),
+    ghPresets: GH_PRESET_ORDER.map(k => ({ key: k, ...GH_PRESETS[k] })),
+    requests: requestsMeta(),
     attendDays: ATTEND_DAYS,
     nickSuggestions: NICK_SUGGESTIONS,
     npcs: npcMeta(),
@@ -484,9 +489,41 @@ wss.on('connection', (ws, req) => {
         }
 
         case 'breed': {
-          const out = breedCrops(p, r, msg.a, msg.b, prs ? { x: prs.x, y: prs.y } : null);
+          const out = breedCrops(p, r, msg.a, msg.b, prs ? { x: prs.x, y: prs.y } : null, undefined, { weather: msg.weather, phase: msg.phase });
           if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
           return dispatchEvents(out.events, r.code);
+        }
+
+        case 'gh_preset': {
+          const out = setGreenhousePreset(p, r, msg.preset);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'gh_upgrade': {
+          const out = upgradeGreenhouse(p, r, prs ? { x: prs.x, y: prs.y } : null);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'requests': {
+          return send(ws, { t: 'requests', requests: requestsView(p) });
+        }
+
+        case 'request_deliver': {
+          const out = requestDeliver(p, r, String(msg.id || ''));
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'request_claim': {
+          const out = requestClaim(p, r, String(msg.id || ''));
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'letters': {
+          return send(ws, { t: 'letters', letters: lettersView(p) });
         }
 
         case 'craft': {
@@ -502,7 +539,7 @@ wss.on('connection', (ws, req) => {
         }
 
         case 'farm_harvest': {
-          const out = farmHarvest(p, r, Number(msg.idx), prs ? { x: prs.x, y: prs.y } : null);
+          const out = farmHarvest(p, r, Number(msg.idx), prs ? { x: prs.x, y: prs.y } : null, msg.weather);
           if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
           return dispatchEvents(out.events, r.code);
         }

@@ -2734,3 +2734,262 @@ body[data-ui-theme="dark"] .gh-craft-done { color: #b8e69a !important; }
   #onlineBar #wbIcon { font-size: 11px; }
   #envBadge.env-badge { font-size: 9.5px; padding-left: 5px; }
 }
+
+/* =====================================================================
+   💌 호감도 일일 상한 · 추억의 편지 · 🌿 온실 프리셋/증축 · 📋 의뢰판 (Phase 7)
+   ===================================================================== */
+.gh-env { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin: 0 2px 6px; }
+.gh-lv {
+  display: inline-flex; align-items: center; gap: 3px; white-space: nowrap;
+  font-size: 11px; font-weight: 900; color: var(--line2);
+  background: linear-gradient(#fffdf6, #f4e7cf); border: 2px solid var(--line-soft);
+  border-radius: 999px; padding: 2px 9px; line-height: 1.5;
+}
+.gh-lv b { color: #2e5e1f; }
+.gh-lv .gh-slot-n { color: #2e5e1f; }
+.gh-presets { display: inline-flex; gap: 4px; flex-wrap: nowrap; }
+.gh-preset {
+  border: 2px solid var(--line-soft); border-radius: 999px; cursor: pointer;
+  background: linear-gradient(#fffdf6, #f4e7cf); color: var(--ink);
+  font: inherit; font-size: 10.5px; font-weight: 900; white-space: nowrap;
+  padding: 2px 8px; min-height: 28px; line-height: 1.4;
+  box-shadow: 0 2px 0 rgba(120, 80, 40, .25), inset 0 1px 0 rgba(255, 255, 255, .6);
+}
+.gh-preset.on {
+  border-color: var(--gold2); background: linear-gradient(#fff6d8, #ffe2a4);
+  box-shadow: 0 0 0 2px rgba(240, 184, 74, .4) inset, 0 2px 0 rgba(120, 80, 40, .3);
+}
+.gh-up-btn { margin-left: auto; white-space: nowrap; font-size: 10.5px; min-height: 28px; padding: 2px 9px; }
+.gh-up-btn.lack { filter: saturate(.72); }
+.gh-plots.four { grid-template-columns: repeat(4, 1fr); }
+.gh-plot .gh-spr { width: 30px; height: 30px; object-fit: contain; display: block; margin: 0 auto; }
+.gh-plot.rare { background: linear-gradient(#fbf4ff, #efe0ff); border-color: #a684c9; }
+.gh-plot.rare.ready { background: linear-gradient(#fff6e0, #ffe6bd); }
+
+/* 씨앗 고르기: 기본 4종 + 온실 전용 희귀 작물 */
+.gsp-rare-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; margin: 6px 0 3px; font-size: 11px; color: var(--line2); font-weight: 900; }
+.gsp-rare-head small { font-size: 9px; color: var(--ink2); font-weight: 700; }
+.gsp-rare-row { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; -webkit-overflow-scrolling: touch; }
+.gsp-seed.rare { background: linear-gradient(#fbf4ff, #efe0ff); border-color: #a684c9; min-height: 82px; flex: 0 0 88px; }
+.gh-pane.choosing .gh-env { display: none; }
+.gsp-head .btn.small { min-height: 32px; padding: 3px 10px; font-size: 11.5px; }
+.gsp-seed.rare .gsp-spr { width: 30px; height: 30px; object-fit: contain; }
+.gsp-seed.rare.r-SR { border-color: #b98ad9; }
+.gsp-seed.rare.r-UR { border-color: #d9ad4a; background: linear-gradient(#fffbea, #fff0c8); }
+
+/* 교배 미리보기: 조건 보너스 */
+.gh-preview .gp-cond { display: flex; gap: 3px; flex-wrap: wrap; justify-content: center; }
+.gh-preview .gp-cond i { font-style: normal; font-size: 8px; font-weight: 800; color: var(--ink2); background: #fffaf0; border: 1px solid #dcc096; border-radius: 999px; padding: 0 5px; line-height: 1.5; white-space: nowrap; }
+.gh-preview .gp-cond i.hit { color: #2e5e1f; background: #e3f5d7; border-color: #8dbd6f; }
+.gh-bonus { font-weight: 800; color: #3f7c31; }
+.gh-cond-hint { color: #3f5f8a; font-weight: 800; }
+
+/* 💌 도감 · 추억의 편지 */
+.gh-letters-wrap { display: grid; grid-template-columns: 0.94fr 1.06fr; gap: 10px; align-items: start; }
+.gh-lcol, .gh-lview { min-width: 0; }
+.gh-letter-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.gh-letter-card {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0;
+  border: 2px solid var(--line-soft); border-radius: 10px; padding: 3px 2px 2px; min-height: 52px;
+  background: linear-gradient(#fffdf6, #f4e8d2); color: var(--ink); cursor: pointer; overflow: hidden;
+}
+.gh-letter-card img { width: 26px; height: 26px; object-fit: contain; }
+.gh-letter-card b { font-size: 8px; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; line-height: 1.2; }
+.gh-letter-card small { font-size: 7px; color: var(--ink2); font-weight: 800; line-height: 1.2; }
+.gh-letter-card.locked { border-style: dashed; opacity: .8; }
+.gh-letter-card .hl-lock { font-size: 16px; line-height: 1; opacity: .5; }
+.gh-letter-card.got { background: linear-gradient(#fffbea, #fff0c8); border-color: var(--gold2); }
+.gh-letter-card.sel { box-shadow: 0 0 0 2px rgba(240, 184, 74, .55) inset; border-color: var(--gold2); }
+.gh-letter-hint { margin-top: 4px; font-size: 9px; font-weight: 800; color: var(--ink2); line-height: 1.3; }
+.gh-letter-hint b { color: var(--line2); }
+.letter-card {
+  display: flex; gap: 8px; align-items: stretch;
+  border: 2px solid var(--line-soft); border-radius: 14px; padding: 7px;
+  background: linear-gradient(#fffaf0, #ffefd2); color: var(--ink);
+}
+.letter-photo {
+  flex: none; width: 82px; align-self: flex-start; position: relative;
+  background: #fffdf8; border: 3px solid #fff; border-radius: 4px; padding: 4px 4px 14px;
+  box-shadow: 0 3px 8px rgba(90, 56, 26, .28); transform: rotate(-1.6deg); text-align: center;
+}
+.letter-photo img { width: 68px; height: 68px; object-fit: contain; display: block; margin: 0 auto; }
+.letter-photo .lp-name { display: block; font-size: 8.5px; font-weight: 900; color: #6b4529; margin-top: 1px; }
+.letter-photo .lp-tape {
+  position: absolute; left: 50%; top: -7px; width: 34px; height: 11px; transform: translateX(-50%) rotate(3deg);
+  background: rgba(240, 200, 120, .75); border-left: 2px dashed rgba(255, 255, 255, .6); border-right: 2px dashed rgba(255, 255, 255, .6);
+}
+.letter-paper { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.letter-top { display: flex; align-items: baseline; gap: 5px; justify-content: space-between; }
+.letter-title { font-size: 11.5px; font-weight: 900; color: #6b4529; }
+.letter-date { font-size: 8px; font-weight: 800; color: var(--ink2); white-space: nowrap; }
+.letter-body { margin: 0; font-size: 9px; line-height: 1.42; font-weight: 600; color: var(--ink); word-break: keep-all; }
+.letter-sign { margin-top: auto; text-align: right; font-size: 9px; font-weight: 900; color: #7a5430; }
+.letter-sign small { font-size: 8px; font-weight: 700; color: var(--ink2); }
+.letter-locked {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; text-align: center;
+  border: 2px dashed var(--line-soft); border-radius: 14px; padding: 10px 12px; background: linear-gradient(#fffdf6, #f5ecdb); color: var(--ink2); min-height: 110px;
+}
+.letter-locked .ll-stamp { font-size: 26px; line-height: 1; opacity: .75; }
+.letter-locked b { font-size: 11.5px; color: var(--line2); font-weight: 900; }
+.letter-locked p { margin: 0; font-size: 9.5px; font-weight: 700; line-height: 1.4; }
+.letter-locked p b { color: #a34a63; }
+.letter-locked small { font-size: 8.5px; font-weight: 700; }
+
+/* 📋 오늘의 마을 의뢰판 */
+#mRequests .modal-card { width: min(720px, calc(var(--sw) * 0.92)); }
+.req-summary { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px; }
+.req-chip {
+  display: inline-flex; align-items: center; gap: 3px; font-size: 10.5px; font-weight: 900; color: var(--line2);
+  background: #fffaf0; border: 1.5px solid var(--line-soft); border-radius: 999px; padding: 1px 8px; line-height: 1.55;
+}
+.req-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; align-items: stretch; }
+.req-card-item {
+  display: flex; flex-direction: column; gap: 5px; min-height: 148px;
+  border: 2px solid var(--line-soft); border-radius: 14px; padding: 7px 8px;
+  background: linear-gradient(#fffdf6, #f6eddc); color: var(--ink);
+}
+.req-card-item.can { border-color: #7fb36a; background: linear-gradient(#f6fff0, #e2f4d2); }
+.req-card-item.ready { border-color: var(--gold2); background: linear-gradient(#fffbea, #fff0c8); }
+.req-card-item.done { opacity: .78; }
+.req-top { display: flex; align-items: center; gap: 6px; }
+.req-face { width: 32px; height: 32px; object-fit: contain; flex: none; }
+.req-who { min-width: 0; display: flex; flex-direction: column; }
+.req-who b { font-size: 11px; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.req-who small { font-size: 8.5px; color: var(--ink2); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.req-need { display: flex; align-items: center; gap: 6px; border: 1.5px dashed var(--line-soft); border-radius: 10px; padding: 4px 6px; background: rgba(255, 255, 255, .55); }
+.req-item-ic { width: 30px; height: 30px; object-fit: contain; flex: none; }
+.req-item-em { font-size: 24px; line-height: 1; flex: none; }
+.req-need b { display: block; font-size: 11px; font-weight: 900; }
+.req-cnt { color: #2e6b22; }
+.req-need small { font-size: 8.5px; color: var(--ink2); font-weight: 700; }
+.req-reward { font-size: 10px; font-weight: 900; color: #6b4529; }
+.req-rw-lab { font-size: 8.5px; font-weight: 900; color: #fff; background: var(--gold2); border-radius: 999px; padding: 0 5px; margin-right: 4px; }
+.req-card-item .btn { margin-top: auto; width: 100%; min-height: 30px; padding: 2px 6px; font-size: 10.5px; }
+.req-done { margin-top: auto; text-align: center; font-size: 11px; font-weight: 900; color: #2e6b22; }
+
+/* 우편함 · 편지 알림 / NPC 대화 상한 안내 */
+.mail-row.letter-mail { border-color: var(--gold2); background: linear-gradient(#fffbea, #fff0c8); }
+.mail-row.letter-mail .mail-letter-btn { flex: none; }
+.mail-letter-btn { min-height: 30px; padding: 2px 8px; font-size: 11px; }
+.npc-notice {
+  margin-top: 5px; padding: 4px 9px; border-radius: 10px; font-size: 11px; font-weight: 800; line-height: 1.35;
+  color: #7a4a12; background: #fff3cf; border: 1.5px solid var(--gold2);
+}
+.npc-notice.on { color: #5a3618; background: linear-gradient(#fff6d8, #ffe7b0); }
+.npc-cap { font-size: 10px; font-weight: 800; color: var(--ink2); }
+.npc-cap.full { color: #9a3a22; }
+
+/* 다크 색감: 새 카드 표면 */
+body[data-ui-theme="dark"] .gh-lv, body[data-ui-theme="dark"] .gh-preset,
+body[data-ui-theme="dark"] .gh-letter-card, body[data-ui-theme="dark"] .req-chip,
+body[data-ui-theme="dark"] .req-card-item, body[data-ui-theme="dark"] .letter-locked {
+  background: linear-gradient(#3a2f21, #30261a); border-color: var(--line-soft); color: var(--ink);
+}
+body[data-ui-theme="dark"] .gh-preset.on, body[data-ui-theme="dark"] .gh-letter-card.got,
+body[data-ui-theme="dark"] .req-card-item.ready { background: linear-gradient(#4a3b23, #3d3119); border-color: var(--gold2); color: var(--ink); }
+body[data-ui-theme="dark"] .letter-card { background: linear-gradient(#3d3222, #33291b); border-color: var(--line-soft); color: var(--ink); }
+body[data-ui-theme="dark"] .letter-title, body[data-ui-theme="dark"] .letter-sign { color: #ffe0a0; }
+body[data-ui-theme="dark"] .req-card-item.can { background: linear-gradient(#3c4d2c, #334224); border-color: #7fb36a; }
+body[data-ui-theme="dark"] .req-need { background: rgba(255, 255, 255, .06); }
+body[data-ui-theme="dark"] .req-reward { color: #f4dfb8; }
+body[data-ui-theme="dark"] .gh-preview .gp-cond i { background: #3d3122; color: var(--ink2); border-color: var(--line-soft); }
+body[data-ui-theme="dark"] .gh-preview .gp-cond i.hit { background: #364a2c; color: #d8f0c4; border-color: #6f9e4d; }
+body[data-ui-theme="dark"] .gh-letter-hint, body[data-ui-theme="dark"] .npc-cap { color: var(--ink2); }
+body[data-ui-theme="dark"] .npc-notice { background: #4a3b23; border-color: var(--gold2); color: #ffe0a0; }
+body[data-ui-theme="dark"] .mail-row.letter-mail { background: linear-gradient(#4a3b23, #3d3119); border-color: var(--gold2); }
+
+/* 컴팩트 (915×412 · 844×390 가로 폰) */
+@media (orientation: landscape) and (max-height: 600px), (orientation: portrait) and (max-width: 600px) {
+  .gh-env { gap: 3px; margin-bottom: 4px; }
+  .gh-lv { font-size: 9.5px; padding: 1px 7px; }
+  .gh-preset { font-size: 9px; padding: 1px 6px; min-height: 24px; }
+  .gh-up-btn { font-size: 9px; min-height: 24px; padding: 1px 7px; }
+  .gh-plot .gh-spr { width: 22px; height: 22px; }
+  .gh-plots.four { gap: 3px; }
+  #mGreenhouse .gh-plots.four .gh-plot { min-height: 40px; padding: 1px 3px; gap: 0; }
+  #mGreenhouse .gh-plots.four .gh-plot .gh-emoji { font-size: 12px; line-height: 1.05; }
+  #mGreenhouse .gh-plots.four .gh-plot b { font-size: 8.5px; line-height: 1.1; }
+  #mGreenhouse .gh-plots.four .gh-plot small { font-size: 6.5px; line-height: 1.1; }
+  #mGreenhouse .gh-plots.four .gh-plot .mini-bar { height: 4px; }
+  #mGreenhouse .gh-plots.four .gh-plot .btn.small { min-height: 18px; padding: 0 4px; font-size: 8px; }
+  .gsp-head b { font-size: 11.5px; }
+  .gsp-head .btn.small { min-height: 26px; padding: 1px 8px; font-size: 10px; }
+  .gsp-grid { gap: 5px; }
+  .gsp-seed { min-height: 58px; padding: 2px; gap: 1px; }
+  .gsp-seed .gsp-em { font-size: 19px; }
+  .gsp-seed b { font-size: 10px; }
+  .gsp-seed small { font-size: 8px; }
+  .gsp-rare-head { font-size: 9.5px; margin: 3px 0 2px; }
+  .gsp-rare-row { gap: 4px; }
+  .gsp-seed.rare { min-height: 50px; padding: 2px; flex-basis: 78px; }
+  .gsp-seed.rare .gsp-spr { width: 20px; height: 20px; }
+  .gh-letters-wrap { gap: 7px; }
+  .gh-letter-grid { gap: 3px; }
+  .gh-letter-card { min-height: 40px; padding: 1px 1px 0; }
+  .gh-letter-card img { width: 20px; height: 20px; }
+  .gh-letter-card b { font-size: 7px; }
+  .gh-letter-card small { font-size: 6.5px; }
+  .gh-letter-hint { font-size: 8px; margin-top: 2px; }
+  .letter-card { padding: 5px; gap: 6px; }
+  .letter-photo { width: 58px; padding: 3px 3px 10px; }
+  .letter-photo img { width: 48px; height: 48px; }
+  .letter-photo .lp-name { font-size: 7px; }
+  .letter-title { font-size: 10px; }
+  .letter-body { font-size: 8px; line-height: 1.36; }
+  .letter-sign { font-size: 8px; }
+  .letter-locked { min-height: 90px; padding: 6px 8px; }
+  .letter-locked p { font-size: 8.5px; }
+  #mRequests .mbody { padding: 6px 10px; }
+  .req-list { gap: 5px; }
+  .req-card-item { min-height: 122px; padding: 4px 5px; gap: 3px; border-radius: 11px; }
+  .req-face { width: 24px; height: 24px; }
+  .req-who b { font-size: 9.5px; }
+  .req-who small { font-size: 7.5px; }
+  .req-item-ic { width: 22px; height: 22px; }
+  .req-item-em { font-size: 19px; }
+  .req-need b { font-size: 9.5px; }
+  .req-need small { font-size: 7.5px; }
+  .req-reward { font-size: 8.5px; }
+  .req-card-item .btn { min-height: 25px; font-size: 9px; }
+  .req-chip { font-size: 9px; }
+  .npc-notice { font-size: 10px; padding: 2px 7px; margin-top: 3px; }
+  .npc-cap { font-size: 8.5px; }
+}
+@media (orientation: landscape) and (max-height: 420px), (orientation: portrait) and (max-width: 420px) {
+  #mGreenhouse .gh-plots.four .gh-plot { min-height: 36px; }
+  #mGreenhouse .gh-plots.four .gh-plot .gh-emoji { font-size: 11px; }
+  #mGreenhouse .gh-plots.four .gh-plot b { font-size: 8px; }
+  #mGreenhouse .gh-plots.four .gh-plot small { font-size: 6px; }
+  /* 아주 낮은 360px 높이 화면(폰 360×800 강제 가로 → 800×360)에서도 넘침 없음 */
+  #mGreenhouse .gh-env { margin-bottom: 2px; gap: 2px; }
+  #mGreenhouse .gh-lv, #mGreenhouse .gh-preset, #mGreenhouse .gh-up-btn { min-height: 20px; font-size: 8.5px; padding: 0 6px; }
+  #mGreenhouse .gh-plots:not(.four) .gh-plot { min-height: 48px; }
+  #mGreenhouse .gh-plots:not(.four) .gh-plot .gh-emoji { font-size: 13px; }
+  .gsp-head b { font-size: 10.5px; }
+  .gsp-head .btn.small { min-height: 24px; padding: 0 7px; font-size: 9.5px; }
+  .gsp-seed { min-height: 44px; padding: 1px 2px; }
+  .gsp-seed .gsp-em { font-size: 15px; }
+  .gsp-seed b { font-size: 9px; }
+  .gsp-seed small { font-size: 7px; }
+  .gsp-rare-head { font-size: 8.5px; margin: 2px 0 1px; }
+  .gsp-seed.rare { min-height: 38px; }
+  .gsp-seed.rare .gsp-spr { width: 17px; height: 17px; }
+  .gh-letters-wrap { gap: 5px; }
+  .gh-lcol .gh-col-title { font-size: 9px; margin-bottom: 1px; }
+  .letter-card { padding: 4px; gap: 5px; }
+  .letter-photo { width: 46px; padding: 2px 2px 8px; }
+  .letter-photo img { width: 40px; height: 40px; }
+  .letter-photo .lp-name { font-size: 6.5px; margin-top: 0; }
+  .letter-title { font-size: 9px; }
+  .letter-date { font-size: 7px; }
+  .letter-body { font-size: 6.8px; line-height: 1.26; }
+  .letter-sign { font-size: 7px; }
+  .letter-sign small { font-size: 6.5px; }
+  .gh-letter-card { min-height: 27px; }
+  .gh-letter-card img { width: 15px; height: 15px; }
+  .gh-letter-card b { font-size: 6.5px; }
+  .gh-letter-card small { font-size: 6px; }
+  .gh-letter-hint { display: none; }
+  .letter-locked { min-height: 70px; padding: 4px 6px; }
+  .req-card-item { min-height: 110px; }
+}

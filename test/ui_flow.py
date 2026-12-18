@@ -205,7 +205,16 @@ def main():
         pg.evaluate("(() => { const P = window.__porong; P.S.pos.x = 22.5; P.S.pos.y = 25.5; P.S.path = []; P.S.pending = null; P.sendMove(true); })()")
         pg.wait_for_timeout(250)
         pg.evaluate("window.__porong.openGreenhouse('beds')"); pg.wait_for_timeout(400)
-        ok("온실 모달 3탭 · 흐름 배너", pg.locator("#ghTabs .tab").count() == 3 and "① 화단 키우기" in pg.inner_text("#ghFlow"))
+        ok("온실 모달 4탭(화단·교배소·선물 제작·도감·💌 추억의 편지) · 흐름 배너",
+           pg.locator("#ghTabs .tab").count() == 4 and "① 화단 키우기" in pg.inner_text("#ghFlow") and "추억의 편지" in pg.inner_text("#ghTabs"))
+        ok("온실 환경 프리셋 3종 · 레벨 배지(Lv.1 · 6칸) · 증축 버튼",
+           pg.locator("#ghPresets .gh-preset").count() == 3 and "Lv.1" in pg.inner_text("#ghLevelBadge")
+           and "6칸" in pg.inner_text("#ghLevelBadge") and "증축" in pg.inner_text("#ghUpgradeBtn"))
+        pg.click('#ghPresets .gh-preset[data-preset="star"]'); pg.wait_for_timeout(550)
+        ok("온실 프리셋 원터치 변경(🌙 별빛 보온) → 계속 유지",
+           pg.evaluate("window.__porong.S.me.garden.preset") == "star"
+           and pg.locator('#ghPresets .gh-preset[data-preset="star"].on').count() == 1,
+           str(pg.evaluate("window.__porong.S.me.garden.preset")))
         pg.click("#ghPlots .gh-plot.empty"); pg.wait_for_timeout(250)
         ok("빈 화분 탭 → 씨앗 고르기 4종", pg.locator("#ghSeedPick .gsp-seed").count() == 4)
         pg.locator("#ghSeedPick .gsp-seed").first.click(); pg.wait_for_timeout(800)
@@ -226,7 +235,49 @@ def main():
         pg.click('#ghGiftList .gh-craft-btn[data-gift="dewberry_jam"]'); pg.wait_for_timeout(900)
         ok("이슬딸기 잼 제작 → 보유 선물 +1",
            pg.evaluate("(window.__porong.S.me.gifts && window.__porong.S.me.gifts.dewberry_jam) || 0") == 1)
+        # 💌 추억의 편지 탭 (아직 0/16 · 잠금 16칸) + 미발견 변이 조건 힌트
+        pg.click('#ghTabs .tab[data-ghtab="letters"]'); pg.wait_for_timeout(320)
+        ok("💌 추억의 편지 탭 — 16칸 · 0/16 수집 · 잠금 안내",
+           pg.locator("#ghLetterGrid .gh-letter-card").count() == 16
+           and pg.locator("#ghLetterGrid .gh-letter-card.locked").count() == 16
+           and "0 / 16" in pg.inner_text("#ghLetterProgress"))
+        pg.click('#ghTabs .tab[data-ghtab="craft"]'); pg.wait_for_timeout(320)
+        ok("도감 변이 힌트에 온실 프리셋·날씨 조건 표시", "조건" in pg.inner_text("#ghCollHint") and "교배하면" in pg.inner_text("#ghCollHint"),
+           pg.inner_text("#ghCollHint")[:100])
+        # 📋 오늘의 의뢰판 — 온실 푸터에서 열기
+        pg.click("#ghReqBtn"); pg.wait_for_timeout(500)
+        ok("온실에서 📋 오늘의 의뢰판 열림 · 3건 카드",
+           pg.locator("#mRequests.open").count() == 1 and pg.locator("#reqList .req-card-item").count() == 3)
+        pg.click("#mRequests .x"); pg.wait_for_timeout(200)
         pg.click("#mGreenhouse .x"); pg.wait_for_timeout(200)
+
+        # 3-2-1) 📋 의뢰판 — 마을회관·상점에서도 열리고, 가능하면 UI로 납품→보상 받기
+        pg.evaluate("window.__porong.openTownHall()"); pg.wait_for_timeout(350)
+        pg.click("#thReqBtn"); pg.wait_for_timeout(500)
+        ok("🏛 마을회관 버튼으로 📋 의뢰판 열림 · 주민·상점·마을회관 3건",
+           pg.locator("#mRequests.open").count() == 1 and pg.locator("#reqList .req-card-item").count() == 3
+           and all(t in pg.inner_text("#reqList") for t in ("주민 부탁", "상점 주문", "마을회관 의뢰")))
+        pg.screenshot(path=os.path.join(OUT, "flow-requests.png"))
+        req_items = pg.evaluate("window.__porong.S.me.requests.items")
+        d_idx = next((i for i, it in enumerate(req_items) if it.get("canDeliver")), -1)
+        if d_idx >= 0:
+            pg.click(f"#reqList .req-card-item:nth-child({d_idx + 1}) .req-deliver"); pg.wait_for_timeout(700)
+            ok("의뢰 납품 → 보상 받기 버튼 활성", pg.locator(f"#reqList .req-card-item:nth-child({d_idx + 1}) .req-claim").count() == 1)
+            coins_q = pg.evaluate("window.__porong.S.me.coins")
+            pg.click(f"#reqList .req-card-item:nth-child({d_idx + 1}) .req-claim"); pg.wait_for_timeout(700)
+            ok("의뢰 보상 수령 → 완료 표시 · 코인 지급",
+               pg.locator(f"#reqList .req-card-item:nth-child({d_idx + 1}) .req-done").count() == 1
+               and pg.evaluate("window.__porong.S.me.coins") > coins_q,
+               f"{coins_q} → {pg.evaluate('window.__porong.S.me.coins')}")
+        else:
+            ok("의뢰 카드 — 보유 부족 시 납품 버튼 비활성 · 부족 수량 안내",
+               pg.locator("#reqList .req-deliver[disabled]").count() >= 1 and "필요" in pg.inner_text("#reqList"))
+        pg.click("#mRequests .x"); pg.wait_for_timeout(150)
+        pg.click("#mTownhall .x"); pg.wait_for_timeout(150)
+        pg.evaluate("window.__porong.openShopModal('gift')"); pg.wait_for_timeout(300)
+        pg.click("#shopReqBtn"); pg.wait_for_timeout(500)
+        ok("🛒 상점에서도 📋 의뢰판 열림", pg.locator("#mRequests.open").count() == 1 and pg.locator("#reqList .req-card-item").count() == 3)
+        pg.click("#mRequests .x"); pg.wait_for_timeout(150); pg.click("#mShop .x"); pg.wait_for_timeout(150)
         # 만든 선물을 좋아하는 주민에게 선물 → 호감도 상승
         lover = pg.evaluate("(() => { const r = (window.__porong.S.me.garden.recipes || []).find(x => x.id === 'dewberry_jam'); return r && r.lovers && r.lovers[0] ? r.lovers[0].npcId : null; })()")
         target_npc = lover or pg.evaluate("window.__porong.npcs[0].id")

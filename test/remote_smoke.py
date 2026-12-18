@@ -120,6 +120,17 @@ async def main():
           and (npcs_meta.get("partyCost") or {}).get("coins") == 120 and npcs_meta.get("affinityMin") == -150 and npcs_meta.get("affinityMax") == 200,
           json.dumps({k: npcs_meta.get(k) for k in ("templateCount", "affinityMin", "affinityMax")}, ensure_ascii=False))
     check("NPC 메타에 제작 선물 4종", len(npcs_meta.get("craftGiftItems") or []) == 4, str([g.get("id") for g in (npcs_meta.get("craftGiftItems") or [])]))
+    check("🆕 온실 강화 메타: 레벨 3단계(6→9→12칸) · 프리셋 3종(☀️/💧/🌙) · 온실 전용 희귀 작물 8종 · 교배 조건 힌트",
+          [l.get("slots") for l in (gh_meta.get("levels") or [])] == [6, 9, 12]
+          and [p.get("name") for p in (gh_meta.get("presets") or [])] == ["따뜻한 햇살", "촉촉한 안개", "별빛 보온"]
+          and len(gh_meta.get("rarePlants") or []) == 8
+          and all(b.get("conditionHint") and b.get("preferred") for b in (gh_meta.get("breeds") or [])),
+          json.dumps({"levels": [l.get("slots") for l in (gh_meta.get("levels") or [])], "presets": [p.get("name") for p in (gh_meta.get("presets") or [])]}, ensure_ascii=False))
+    check("🆕 NPC 메타: 일일 대화 상한 +20 · 최고 호감도 편지 보상 +200 · 편지 16종 · 의뢰판 3건",
+          npcs_meta.get("dailyTalkCap") == 20 and npcs_meta.get("letterRewardAt") == 200
+          and npcs_meta.get("lettersTotal") == 16 and npcs_meta.get("requestsPerDay") == 3
+          and "선물" in (npcs_meta.get("dailyCapMsg") or ""),
+          json.dumps({k: npcs_meta.get(k) for k in ("dailyTalkCap", "letterRewardAt", "lettersTotal", "requestsPerDay")}, ensure_ascii=False))
 
     # 강제 가로모드·스플래시·PWA manifest 서빙
     html = requests.get(BASE + "/", timeout=60).text
@@ -128,6 +139,11 @@ async def main():
     check("index.html: 회전 안내 배너 없음", "rotateHint" not in html)
     check("index.html: 관계 태그 UI 없음", ("관계 태그" not in html) and ("relChips" not in html) and ("relCustom" not in html))
     check("index.html: manifest 링크 + mobile-web-app-capable", 'rel="manifest" href="/manifest.json"' in html and 'name="mobile-web-app-capable" content="yes"' in html)
+    _appjs = requests.get(BASE + "/app.js", timeout=60).text
+    check("🆕 클라이언트: 추억의 편지 탭·도감 · 의뢰판 모달 · 온실 프리셋/증축 UI",
+          all(k in html for k in ("ghPaneLetters", "mRequests", "ghReqBtn", "ghEnv", "추억의 편지"))
+          and all(k in _appjs for k in ("renderGhLetters", "openRequests", "gh_preset", "gh_upgrade", "request_deliver", "letter-open")),
+          json.dumps([k for k in ("ghPaneLetters", "mRequests", "ghEnv") if k not in html]))
     man_r = requests.get(BASE + "/manifest.json", timeout=60)
     try:
         man = man_r.json()
@@ -182,6 +198,8 @@ async def main():
     check("슬라임 입장", st_a == 200 and a.get("ok") and a.get("token"), json.dumps(a, ensure_ascii=False)[:160])
     st_b, b = join("스모크민수", "fox")
     check("여우 입장", st_b == 200 and b.get("ok") and b.get("token"))
+    st_c, c = join("스모크온실", "leaf")
+    check("🆕 새싹 입장(온실 증축·의뢰판 검증용)", st_c == 200 and c.get("ok") and c.get("token"))
     me_a = (a.get("snapshot") or {}).get("me", {})
     me_b = (b.get("snapshot") or {}).get("me", {})
     check("닉네임·외형 저장 · 관계 필드 없음", me_a.get("nick") == "스모크지우" and me_a.get("style") == "slime" and "relationship" not in me_a and "relationship" not in me_b)
@@ -196,6 +214,14 @@ async def main():
           and (ms.get("attend") or {}).get("total") == 20,
           json.dumps({k: (list(v) if isinstance(v, dict) else v) for k, v in ms.items()}, ensure_ascii=False)[:200])
     check("스냅샷에 온실 화단(6칸)", len((me_a.get("garden") or {}).get("plots") or []) == 6)
+    _g_a = me_a.get("garden") or {}
+    _req_a = (me_a.get("requests") or {})
+    check("🆕 스냅샷: 추억의 편지 16종(0/16) · 오늘의 의뢰판 3건(주민·상점·마을회관) · 온실 Lv.1 6칸·프리셋 3종",
+          (me_a.get("letters") or {}).get("total") == 16 and (me_a.get("letters") or {}).get("count") == 0
+          and len(_req_a.get("items") or []) == 3 and [i.get("kind") for i in (_req_a.get("items") or [])] == ["npc", "shop", "townhall"]
+          and _g_a.get("level") == 1 and _g_a.get("slots") == 6 and len(_g_a.get("presets") or []) == 3
+          and (me_a.get("letters") or {}).get("items", [{}])[0].get("sprite", "").startswith("npc_") and me_a.get("rareSeeds") == 1,
+          json.dumps({"letters": (me_a.get("letters") or {}).get("total"), "req": len(_req_a.get("items") or []), "lv": _g_a.get("level")}, ensure_ascii=False))
     village_a = (a.get("snapshot") or {}).get("village", {})
     map_a = village_a.get("map", {})
     tiles = map_a.get("tiles", [])
@@ -315,7 +341,43 @@ async def main():
             check("상점에서 NPC 선물 구매(당근 케이크)", buy["me"]["gifts"]["carrot_cake"] == 1)
             await w1.send(json.dumps({"t": "npc_gift", "npcId": npc0["id"], "item": "carrot_cake"}))
             gf = await wait_for(w1, "npc-gift")
-            check("NPC에게 선물 주기 → 호감도 상승", gf.get("delta", 0) >= 5, json.dumps({"delta": gf.get("delta"), "fav": gf.get("favorite")}))
+            check("NPC에게 선물 주기 → 호감도 상승", 3 <= gf.get("delta", 0) <= 14, json.dumps({"delta": gf.get("delta"), "fav": gf.get("favorite")}))
+            # 🆕 일일 대화 상한(+20) — 대화 반복 시 상한에서 멈추고 안내, 선물은 상한 무관하게 계속 상승
+            capped_msg = None
+            for _i in range(6):
+                await w1.send(json.dumps({"t": "npc_talk", "npcId": npc0["id"]}))
+                await wait_for(w1, "npc-dialogue", timeout=10)
+                await w1.send(json.dumps({"t": "npc_choice", "npcId": npc0["id"], "choice": "warm"}))
+                d1 = await wait_for(w1, "npc-dialogue", timeout=10)
+                if d1.get("capped"):
+                    capped_msg = d1; break
+                if d1.get("choices"):
+                    await w1.send(json.dumps({"t": "npc_choice", "npcId": npc0["id"], "choice": "warm"}))
+                    d2 = await wait_for(w1, "npc-dialogue", timeout=10)
+                    if d2.get("capped"):
+                        capped_msg = d2; break
+            check("🆕 대화 호감도 일일 상한(+20) — 상한 도달 시 안내 문구 · 호감도 증가 0(상한에서 멈춤)",
+                  bool(capped_msg) and capped_msg.get("capped") is True
+                  and "오늘은 충분히 친해졌어요! 선물로 마음을 더 전할 수 있어요" in (capped_msg.get("capNotice") or "")
+                  and capped_msg.get("npc", {}).get("dailyGain") == 20
+                  and capped_msg.get("npc", {}).get("dailyRemaining") == 0 and 0 <= capped_msg.get("delta", -1) <= 8,
+                  json.dumps({"delta": (capped_msg or {}).get("delta"), "notice": (capped_msg or {}).get("capNotice"), "gain": (capped_msg or {}).get("npc", {}).get("dailyGain"), "aff": (capped_msg or {}).get("npc", {}).get("affinity")}, ensure_ascii=False))
+            aff_cap = (capped_msg or {}).get("npc", {}).get("affinity", 0)
+            await w1.send(json.dumps({"t": "shop", "action": "gift", "arg": "carrot_cake"}))
+            await wait_for(w1, "you", lambda m: (m.get("me", {}).get("gifts", {}) or {}).get("carrot_cake", 0) >= 1, timeout=10)
+            await w1.send(json.dumps({"t": "npc_gift", "npcId": npc0["id"], "item": "carrot_cake"}))
+            gf2 = await wait_for(w1, "npc-gift", timeout=10)
+            check("🆕 상한 도달 뒤에도 선물은 계속 호감도 상승(일일 상한 예외)",
+                  gf2.get("delta", 0) >= 3 and gf2.get("npc", {}).get("affinity", 0) == aff_cap + gf2.get("delta", 0)
+                  and gf2.get("npc", {}).get("dailyGain") == 20,
+                  json.dumps({"delta": gf2.get("delta"), "aff": gf2.get("npc", {}).get("affinity"), "gain": gf2.get("npc", {}).get("dailyGain")}, ensure_ascii=False))
+            # 🆕 온실 프리셋 원터치 변경 → 계속 유지
+            await w1.send(json.dumps({"t": "gh_preset", "preset": "mist"}))
+            gpw = await wait_for(w1, "garden", lambda m: m.get("garden", {}).get("preset") == "mist", timeout=15)
+            check("🆕 온실 프리셋 원터치 변경(💧 촉촉한 안개) → garden.preset 유지 · 3종",
+                  gpw["garden"].get("preset") == "mist" and len(gpw["garden"].get("presets") or []) == 3
+                  and gpw["garden"].get("level") == 1 and gpw["garden"].get("slots") == 6,
+                  json.dumps({"preset": gpw["garden"].get("preset"), "lv": gpw["garden"].get("level")}, ensure_ascii=False))
             await w2.send(json.dumps({"t": "party"}))
             pty = await wait_for(w2, "townhall", lambda m: any(n.get("type") == "party" for n in (m.get("townhall", {}).get("news") or [])), timeout=10)
             check("마을회관 파티 열기 → 소식 기록", any(n.get("type") == "party" for n in pty["townhall"]["news"]))
@@ -414,6 +476,23 @@ async def main():
                 check("수확한 밭은 다시 자라는 중(regrow · readyAt 미래 · 원격)",
                       ffarm["farm"][str(fi)]["crop"] == f_crop and ffarm["farm"][str(fi)]["readyAt"] > 0,
                       json.dumps(ffarm["farm"][str(fi)], ensure_ascii=False))
+                # 🆕 야외 밭 날씨 효과: 비 오는 날 수확 → 물 보너스(작물 +2 · 코인 +20)
+                if len(ready_keys) > 1:
+                    fi2 = ready_keys[1]; fx2_, fy2_ = fi2 % N, fi2 // N
+                    f_crop2 = farm_map[str(fi2)]["crop"]
+                    base_crops2 = (cy["me"].get("garden", {}) or {}).get("crops", {})
+                    expect_before2 = base_crops2.get(f_crop2, 0) + (1 if f_crop2 == f_crop else 0)
+                    coins_before_r = coins_before_f + 15
+                    await w1.send(json.dumps({"t": "move", "x": fx2_ + 0.5, "y": fy2_ + 0.5, "dir": "down", "moving": False}))
+                    await asyncio.sleep(0.25)
+                    await w1.send(json.dumps({"t": "farm_harvest", "idx": fi2, "weather": "rain"}))
+                    rfx = await wait_for(w1, "fx", lambda m: m.get("kind") == "farm" and m.get("idx") == fi2, timeout=15)
+                    ryou = await wait_for(w1, "you", lambda m: m.get("me", {}).get("coins", 0) == coins_before_r + 20, timeout=15)
+                    after2 = ryou["me"]["garden"]["crops"].get(f_crop2, 0)
+                    check("🆕 야외 밭 비 오는 날 물 보너스: 작물 +2 · 코인 +20 (원격)",
+                          rfx.get("count") == 2 and rfx.get("rainBonus") is True and rfx.get("coins") == 20
+                          and after2 == expect_before2 + 2,
+                          json.dumps({"crop": f_crop2, "count": rfx.get("count"), "expect": expect_before2 + 2, "after": after2, "coins": ryou["me"]["coins"]}, ensure_ascii=False))
             if tiles_r is not None:
                 empties = [i for i, t in enumerate(tiles_r) if t == "d" and str(i) not in farm_map]
                 check("빈 밭 타일 존재(원격)", len(empties) >= 1, str(empties[:4]))
@@ -516,13 +595,72 @@ async def main():
             check("프로필에서 외형 변경", bool(mm) and mm["me"].get("style") == "mushroom" and "relationship" not in mm["me"],
                   json.dumps(mm, ensure_ascii=False)[:120] if mm else "timeout")
 
+        # 🆕 신선한 플레이어 C: 온실 증축 1→2단계 · 의뢰판 · 추억의 편지 (원격)
+        async with websockets.connect(f"{WS}?token={c['token']}&room={ROOM}", max_size=None) as w3:
+            ww3 = await wait_for(w3, "welcome", timeout=20)
+            me_c = ww3.get("welcome", {}).get("me", {})
+            gc = me_c.get("garden", {})
+            check("🆕 새 플레이어 온실: Lv.1 6칸 · 프리셋 3종(☀️/💧/🌙) · 증축 비용 안내",
+                  gc.get("level") == 1 and gc.get("slots") == 6 and len(gc.get("presets") or []) == 3
+                  and (gc.get("nextLevel") or {}).get("cost", {}).get("coins") == 400 and (gc.get("nextLevel") or {}).get("slots") == 9,
+                  json.dumps({"lv": gc.get("level"), "slots": gc.get("slots"), "next": gc.get("nextLevel")}, ensure_ascii=False))
+            await w3.send(json.dumps({"t": "gh_preset", "preset": "star"}))
+            gp3 = await wait_for(w3, "garden", lambda m: m.get("garden", {}).get("preset") == "star", timeout=15)
+            check("🆕 온실 프리셋 변경(🌙 별빛 보온) · 유지", gp3["garden"].get("preset") == "star")
+            c0 = me_c.get("coins", 0); wood0 = (me_c.get("mats") or {}).get("wood", 0); stone0 = (me_c.get("mats") or {}).get("stone", 0)
+            await w3.send(json.dumps({"t": "gh_upgrade"}))
+            # 이벤트 순서: you → garden → fx → toast (먼저 오는 you 를 먼저 받는다)
+            up2y = await wait_for(w3, "you", lambda m: m.get("me", {}).get("garden", {}).get("level") == 2, timeout=15)
+            up2g = await wait_for(w3, "garden", lambda m: m.get("garden", {}).get("level") == 2, timeout=15)
+            check("🆕 온실 증축 1→2단계: 화분 6→9칸 · 햇살 온실(🌿🌿) · 코인 400·목재 40·돌 25 소모 (원격)",
+                  up2g["garden"].get("slots") == 9 and len(up2g["garden"].get("plots") or []) == 9
+                  and up2g["garden"].get("levelName") == "햇살 온실" and up2g["garden"].get("levelBadge") == "🌿🌿"
+                  and up2y["me"].get("coins") == c0 - 400 and (up2y["me"].get("mats") or {}).get("wood") == wood0 - 40
+                  and (up2y["me"].get("mats") or {}).get("stone") == stone0 - 25,
+                  json.dumps({"lv": up2g["garden"].get("level"), "slots": up2g["garden"].get("slots"), "coins": up2y["me"].get("coins")}, ensure_ascii=False))
+            await w3.send(json.dumps({"t": "gh_upgrade"}))
+            # 거부도 이벤트가 아니라 toast 하나만 온다
+            up3bad = await wait_for(w3, "toast", lambda m: m.get("kind") == "bad", timeout=10)
+            check("🆕 자원 부족 시 3단계 증축 거부 안내(코인 부족)", "부족" in up3bad.get("text", ""), up3bad.get("text", ""))
+            # 오늘의 의뢰판
+            await w3.send(json.dumps({"t": "requests"}))
+            rq3 = (await wait_for(w3, "requests", timeout=15)).get("requests", {})
+            ritems = rq3.get("items") or []
+            check("🆕 오늘의 의뢰판 3건(주민 NPC · 🛒 상점 · 🏛 마을회관) · 보상 표시 (원격)",
+                  len(ritems) == 3 and [i.get("kind") for i in ritems] == ["npc", "shop", "townhall"]
+                  and all((i.get("requester") or {}).get("name") and i.get("itemName") and (i.get("rewardText") or "").startswith("🪙") for i in ritems),
+                  json.dumps([[i.get("kind"), i.get("itemKey"), i.get("need")] for i in ritems], ensure_ascii=False))
+            payable = next((i for i in ritems if i.get("canDeliver")), None)
+            if payable:
+                await w3.send(json.dumps({"t": "request_deliver", "id": payable["id"]}))
+                await wait_for(w3, "requests", lambda m: any(x.get("id") == payable["id"] and x.get("delivered") for x in (m.get("requests", {}).get("items") or [])), timeout=15)
+                await w3.send(json.dumps({"t": "request_claim", "id": payable["id"]}))
+                rcy = await wait_for(w3, "you", lambda m: m.get("me", {}).get("coins", 0) > up2y["me"].get("coins", 0), timeout=15)
+                rc = await wait_for(w3, "requests", lambda m: any(x.get("id") == payable["id"] and x.get("claimed") for x in (m.get("requests", {}).get("items") or [])), timeout=15)
+                check("🆕 의뢰 납품 → 보상 수령(코인 지급 · claimed) (원격)",
+                      rc["requests"].get("completed") == 1 and rc["requests"].get("claimed") == 1,
+                      json.dumps({"coins": rcy["me"].get("coins"), "completed": rc["requests"].get("completed")}))
+            else:
+                await w3.send(json.dumps({"t": "request_deliver", "id": ritems[0]["id"]}))
+                rbad = await wait_for(w3, "toast", lambda m: m.get("kind") == "bad", timeout=10)
+                check("🆕 의뢰판: 보유 부족 시 납품 거부 안내(희귀 씨앗·코인 보상 안내 포함) (원격)",
+                      rbad.get("code") == "lack" and len(ritems) == 3, json.dumps(rbad, ensure_ascii=False))
+            # 추억의 편지
+            await w3.send(json.dumps({"t": "letters"}))
+            lt3 = (await wait_for(w3, "letters", timeout=15)).get("letters", {})
+            check("🆕 도감 💌 추억의 편지 16종 수집 뷰(0/16 · 캐릭터 사진·고유 문구·잠금) (원격)",
+                  lt3.get("total") == 16 and lt3.get("count") == 0 and len(lt3.get("items") or []) == 16
+                  and all(i.get("body") and i.get("title") and i.get("sprite") for i in lt3.get("items") or [])
+                  and len({i.get("body") for i in lt3.get("items") or []}) == 16,
+                  json.dumps({"total": lt3.get("total"), "count": lt3.get("count")}))
+
         # 토큰 재접속(저장 프로필 반영)
         st_r, rr = join("스모크지우", "slime", token=a["token"])
         check("토큰 재접속(저장 프로필 반영)", st_r == 200 and rr.get("resumed") is True and rr.get("snapshot", {}).get("me", {}).get("nick") == "스모크지우",
               json.dumps(rr, ensure_ascii=False)[:160])
     finally:
         # 테스트 참가자 정리 — PORONG-HOME을 깨끗하게
-        for t in (a.get("token"), b.get("token")):
+        for t in (a.get("token"), b.get("token"), c.get("token")):
             if t:
                 try:
                     leave(t)
@@ -530,7 +668,7 @@ async def main():
                     pass
         room = requests.get(f"{BASE}/api/room/{ROOM}", timeout=30).json()
         names = [p.get("nick") for p in room.get("players", [])]
-        check("테스트 참가자 정리(PORONG-HOME 깨끗)", not any(n in ("스모크지우", "스모크민수") for n in names), str(names))
+        check("테스트 참가자 정리(PORONG-HOME 깨끗)", not any(n in ("스모크지우", "스모크민수", "스모크온실") for n in names), str(names))
 
     print(f"=== {BASE} 원격 스모크 테스트 ===")
     print("\n".join(results))

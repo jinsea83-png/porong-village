@@ -52,3 +52,14 @@ GitHub `jinsea83-png/porong-village` `main` 에 푸시하면 Render Auto-Deploy�
 - 걷기 애니메이션: 상체(위 72%)와 좌우 다리(아래 28%) 분할 — 다리가 `sin(phase)`/`-sin(phase)`로 번갈아 내딛고 발밑 그림자 2개, 통째로 뜨는 bob 제거 · 플레이어·주민(NPC) 공통 · 발 딛는 순간 발걸음 소리 + 먼지 동기화
 - 테스트: E2E 249 · UI 801(뷰포트 645 + 나머지 156) · 플로우 73
 - 증빙 스크린샷: `evidence/porong-weather-rain.png` · `porong-night-sky.png` · `porong-settings-audio-weather.png` · `porong-fences-house.png` · `porong-fences-farm.png` · `porong-fences-overview.png` · `porong-walking-legs.png`
+
+## Phase 7 (2026-12-18) — 💌 호감도 상한·추억의 편지 · 🌿 온실 프리셋/증축 · 📋 마을 의뢰판 · 도감 변이 힌트
+- `src/letters.js` 신설: 주민 16종 고유 감동 편지(제목·본문, 각 주민 성격·말투) + `src/dates.js`(KST 날짜·주차·분 공용)
+- 호감도: 대화 등 일반 상호작용은 **NPC당 하루 +20 상한**(KST 리셋, 상한 뒤엔 대화는 되고 `오늘은 충분히 친해졌어요! 선물로 마음을 더 전할 수 있어요` 안내) · 선물은 상한 무관하게 계속 상승(상점 최애 +10~14·보통 +3~5, 직접 만든 선물 최애 +18~25·보통 +5~8)
+- **최고 호감도 +200** → NPC당 1회 캐릭터 사진 편지 지급 + 📬 우편함 도착 알림(`letter-achieved`·`letter` 알림) → `npc_claim` 로 열면 `letter-open` · 도감 새 탭 **💌 추억의 편지**(`N / 16 수집`, 사진 프레임 · 획득일 · 고유 문구 · 잠금 칸)
+- `src/greenhouse.js` 확장: `GH_LEVELS` 1~3단계(6→9→12칸, 외형·배지 진화) · `GH_PRESETS` 3종(☀️ 따뜻한 햇살 / 💧 촉촉한 안개 / 🌙 별빛 보온, 한 번 고르면 유지·안 맞아도 페널티 없음) · 온실 전용 희귀 작물 `RARE_PLANTS` 8종(도감 발견 + 🌰 희귀 씨앗 1 + 코인, 야외 밭 불가, 수확 시 코인) · 프리셋/날씨·시간대 보너스(수확 +1 · 교배 +10%씩, 최대 100%) · `conditionHint` · 미발견 변이 힌트에 어울리는 조건 표시
+- 야외 밭: 🌧️ 비 오는 날 수확 → 작물 +2 · 코인 +20 물 보너스(온실은 날씨·계절 무관)
+- `src/requests.js` 신설: **📋 오늘의 마을 의뢰판** — 매일 3건(주민 NPC · 🛒 포롱 상점 · 🏛 마을회관), 시드+날짜 결정적 · 납품(`request_deliver`) → 보상 수령(`request_claim`: 코인·자재·별빛 보석·🌰 희귀 씨앗) · 온실/마을회관/상점 푸터에서 열기
+- UI: 온실 4탭(`💌 추억의 편지`) · 온실 상단 레벨 배지 + 프리셋 + 증축 버튼 · 씨앗 고르기 희귀 작물 행 · 교배 미리보기 조건 칩 · 도감 조건 힌트 · 의뢰판 모달 · 우편함 편지 알림 · NPC 대화 상한 안내 · 마을 위 온실 레벨 외형(광채·별빛·라벨)
+- 테스트: E2E 301 · UI 889(뷰포트 733 + 나머지 156, `UI_VPS` 로 뷰포트 분할 실행 가능) · 플로우 81 · 원격 스모크 109
+- 증빙 스크린샷: `evidence/porong-letters-collection.png` · `porong-letters-locked.png` · `porong-greenhouse-upgrade.png` · `porong-greenhouse-preset.png` · `porong-greenhouse-rare-seed.png` · `porong-requests-board.png`

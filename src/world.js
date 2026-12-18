@@ -9,18 +9,26 @@ import {
   PRESETS, PRESET_ORDER, OPS, MAT_INFO, generateVillage, genFarm, waterRatio, countWater, idxOf, inMap, GH, hash2
 } from './terrain.js';
 import { checkChat, translate, LANGS } from './filter.js';
+import { kstDate, kstWeekKey, kstMinutes } from './dates.js';
 import {
   GIFT_ITEMS, GIFT_ORDER, CRAFT_GIFT_ITEMS, CRAFT_GIFT_ORDER, ALL_GIFT_ITEMS, NPC_TEMPLATES, TIERS, PARTY_COST, PARTY_BOOST,
-  AFFINITY_MIN, AFFINITY_MAX, FRIEND_AT, MOVE_OUT_AT,
+  AFFINITY_MIN, AFFINITY_MAX, FRIEND_AT, MOVE_OUT_AT, DAILY_TALK_CAP, DAILY_CAP_MSG, LETTER_REWARD_AT,
   ensureNpcState, npcPublicList, townhallView, talkToNpc, chooseNpcReply, giveNpcGift,
-  claimNpcGift, hostParty, tickNpcs, advanceNpcDays, visitTalkToNpc, visitChooseNpcReply
+  claimNpcGift, hostParty, tickNpcs, advanceNpcDays, visitTalkToNpc, visitChooseNpcReply,
+  lettersView, maybeAwardLetter
 } from './npc.js';
 import {
   CROPS, CROP_ORDER, GARDEN_PLOTS, MAX_WATERS, CROP_GROW_SCALE, STARTER_CROPS,
   RARE_BREEDS, RARE_BY_KEY, RARITIES, CRAFT_RECIPES, ITEM_INFO, ITEM_ORDER,
+  GH_LEVELS, GH_PRESETS, GH_PRESET_ORDER, GREENHOUSE_MAX_LEVEL, slotsForLevel, RARE_PLANTS, RARE_PLANT_ORDER,
+  PRESET_BONUS_PCT, AURA_BONUS_PCT, plantInfoOf, auraMatches,
   greenhouseOf, addCrop, findBreed, breedChance, gardenView, greenhouseMeta, farmGrowMs, farmRegrowMs
 } from './greenhouse.js';
+import { requestsOf, requestsView, deliverRequest, claimRequest, requestsMeta, REQUESTS_PER_DAY } from './requests.js';
 export { CROPS, CROP_ORDER, GARDEN_PLOTS, RARE_BREEDS, RARE_BY_KEY, RARITIES, CRAFT_RECIPES, ITEM_INFO, ITEM_ORDER, greenhouseMeta, gardenView, findBreed, breedChance };
+export { kstDate, kstWeekKey, kstMinutes };
+export { GH_LEVELS, GH_PRESETS, GH_PRESET_ORDER, GREENHOUSE_MAX_LEVEL, RARE_PLANTS, slotsForLevel, plantInfoOf };
+export { requestsOf, requestsView, requestsMeta, REQUESTS_PER_DAY, lettersView, maybeAwardLetter, DAILY_TALK_CAP, DAILY_CAP_MSG, LETTER_REWARD_AT }; 
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data');
@@ -67,27 +75,7 @@ const DEFAULT_NICK = '포롱이';
 
 export { STYLE_INFO, STYLE_ORDER, NICK_SUGGESTIONS, JOB_POOL, PRESETS, PRESET_ORDER, OPS, MAT_INFO, LANGS };
 
-/* ---------- 날짜(한국 시간) ---------- */
-export function kstDate(d = new Date()) {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
-}
-export function kstWeekKey(d = new Date()) {
-  const [y, m, day] = kstDate(d).split('-').map(Number);
-  const date = new Date(Date.UTC(y, m - 1, day));
-  const dayNum = (date.getUTCDay() + 6) % 7;          // 월요일 = 0
-  date.setUTCDate(date.getUTCDate() - dayNum + 3);    // 그 주의 목요일
-  const first = new Date(Date.UTC(date.getUTCFullYear(), 0, 4));
-  const fday = (first.getUTCDay() + 6) % 7;
-  first.setUTCDate(first.getUTCDate() - fday + 3);
-  const week = 1 + Math.round((date - first) / (7 * 86400000));
-  return `${date.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
-}
-export function kstMinutes(d = new Date()) {
-  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(d);
-  const h = Number(parts.find(p => p.type === 'hour').value);
-  const m = Number(parts.find(p => p.type === 'minute').value);
-  return h * 60 + m;
-}
+/* ---------- 날짜(한국 시간) — dates.js 에서 공유 ---------- */
 
 /* ---------- 상태 저장 ---------- */
 let STATE = null;
@@ -198,6 +186,8 @@ function migrateState(state) {
       greenhouseOf(p);
       if (!p.scout || typeof p.scout !== 'object') p.scout = { run: null, daily: { date: kstDate(), mat: 0, coin: 0 }, news: [] };
       if (!p.mats) p.mats = { wood: 0, seed: 0, stone: 0 };
+      if (!Number.isFinite(p.rareSeeds)) p.rareSeeds = 1;
+      if (!Array.isArray(p.letters)) p.letters = [];
       if (!p.visited) p.visited = {};
       if (!p.treeCd) p.treeCd = {};
       if (!p.terra) p.terra = { undo: null };
@@ -318,7 +308,10 @@ function freshPlayer({ id, nick, style, avatar }) {
       weekly: { week: kstWeekKey(), prog: {}, claimed: {} }
     },
     attend: { month: kstDate().slice(0, 7), count: 0, last: null },
-    garden: { plots: new Array(GARDEN_PLOTS).fill(null), crops: { ...STARTER_CROPS }, discovered: [], breedCount: 0 },
+    garden: { level: 1, preset: 'sun', plots: new Array(GARDEN_PLOTS).fill(null), crops: { ...STARTER_CROPS }, discovered: [], breedCount: 0 },
+    rareSeeds: 1,
+    letters: [],
+    lettersHint: 0,
     visited: {},
     createdAt: new Date().toISOString(),
     lastSeen: Date.now()
@@ -422,11 +415,14 @@ export function meView(p) {
     canUndo: !!p.terra.undo,
     missions: missionsView(p),
     garden: gardenView(p),
+    rareSeeds: p.rareSeeds || 0,
+    letters: lettersView(p),
+    requests: requestsView(p),
     mailbox: p.mailbox || [],
     gifts: p.gifts || {},
     townhall: townhallView(p),
     harvestCooldownMs: CONFIG.harvestCooldownMs
-  };
+  }; 
 }
 
 export function publicPlayers(r) {
@@ -1038,28 +1034,40 @@ export function checkIn(p) {
 
 export function plantCrop(p, r, plotIdx, cropKey, pos) {
   const idx = Number(plotIdx);
-  const c = CROPS[cropKey];
+  const c = plantInfoOf(cropKey);
   if (!c) return { ok: false, error: '심을 작물을 골라 주세요.' };
-  if (!Number.isInteger(idx) || idx < 0 || idx >= GARDEN_PLOTS) return { ok: false, error: '화분 자리를 찾을 수 없어요.' };
+  const g = greenhouseOf(p);
+  if (!Number.isInteger(idx) || idx < 0 || idx >= g.plots.length) return { ok: false, error: '화분 자리를 찾을 수 없어요.' };
   const chk = checkWalkHarvest(p, pos, GH, greenhouseStands());
   if (!chk.ok) return chk;
-  const g = greenhouseOf(p);
   if (g.plots[idx]) return { ok: false, error: '이미 작물이 자라고 있어요.' };
-  if ((p.mats.seed || 0) < c.seed) return { ok: false, error: `꽃씨가 부족해요. (필요 🌸${c.seed})` };
-  if (p.coins < c.coins) return { ok: false, error: `온실 코인이 부족해요. (필요 🪙${c.coins})` };
-  p.mats.seed -= c.seed;
-  p.coins -= c.coins;
+  if (c.rare) {
+    /* 온실 전용 · 계절 초월 희귀 작물: 발견한 희귀 품종만 · 🌰 희귀 씨앗 1개 + 코인 */
+    if (!g.discovered.includes(c.key)) return { ok: false, code: 'undiscovered', error: `${c.name}은(는) 아직 도감에 없어요. 🧬 교배로 먼저 발견해 주세요!` };
+    if ((p.rareSeeds || 0) < (c.needRareSeed || 1)) return { ok: false, code: 'no-seed', error: `희귀 씨앗이 부족해요. (필요 🌰${c.needRareSeed || 1}) — 📋 의뢰판 보상으로 얻을 수 있어요.` };
+    if (p.coins < c.coins) return { ok: false, code: 'no-coin', error: `온실 코인이 부족해요. (필요 🪙${c.coins})` };
+    p.rareSeeds -= (c.needRareSeed || 1);
+    p.coins -= c.coins;
+  } else {
+    if ((p.mats.seed || 0) < c.seed) return { ok: false, error: `꽃씨가 부족해요. (필요 🌸${c.seed})` };
+    if (p.coins < c.coins) return { ok: false, error: `온실 코인이 부족해요. (필요 🪙${c.coins})` };
+    p.mats.seed -= c.seed;
+    p.coins -= c.coins;
+  }
   const now = Date.now();
   const growMs = Math.max(1200, Math.round(c.growMs * CROP_GROW_SCALE));
-  g.plots[idx] = { crop: c.key, at: now, growMs, endAt: now + growMs, waters: 0 };
+  g.plots[idx] = { crop: c.key, at: now, growMs, endAt: now + growMs, waters: 0, rare: !!c.rare };
   bumpMission(p, 'plant');
   saveSoon();
+  const costText = c.rare ? `-🌰${c.needRareSeed || 1} -🪙${c.coins}` : `-🌸${c.seed} -🪙${c.coins}`;
+  const pr = GH_PRESETS[c.preferred];
+  const bonusNote = pr && g.preset === c.preferred ? ` · ${pr.emoji} ${pr.name} 보너스!` : '';
   return {
     ok: true,
     events: [
       { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
       { toPlayer: p.id, msg: { t: 'garden', garden: gardenView(p) } },
-      { toPlayer: p.id, msg: { t: 'toast', text: `${c.emoji} ${c.name} 씨앗을 심었어요! (-🌸${c.seed} -🪙${c.coins})`, kind: 'good' } },
+      { toPlayer: p.id, msg: { t: 'toast', text: `${c.emoji} ${c.name} 씨앗을 심었어요! (${costText})${bonusNote}`, kind: 'good' } },
       { toPlace: p.id, msg: { t: 'fx', ownerId: p.id, kind: 'plant', plot: idx, crop: c.key, by: p.nick } }
     ]
   };
@@ -1078,7 +1086,7 @@ export function tendCrop(p, r, plotIdx, pos) {
   const cut = pl.growMs * 0.25;
   pl.endAt = Math.max(Date.now() + 1000, pl.endAt - cut);
   saveSoon();
-  const c = CROPS[pl.crop] || CROPS.basil;
+  const c = plantInfoOf(pl.crop) || CROPS.basil;
   return {
     ok: true,
     events: [
@@ -1100,24 +1108,36 @@ export function harvestCrop(p, r, plotIdx, pos) {
     const left = Math.ceil((pl.endAt - Date.now()) / 1000);
     return { ok: false, code: 'growing', error: `아직 자라는 중이에요 · ${left}초 뒤 수확할 수 있어요` };
   }
-  const c = CROPS[pl.crop] || CROPS.basil;
-  /* 물을 두 번 주면 수확 2배 — 수확한 작물은 보유 작물(garden.crops)로 쌓여 교배·선물 제작 재료가 된다 */
-  const bonus = (pl.waters || 0) >= MAX_WATERS;
-  const cropCount = bonus ? 2 : 1;
+  const c = plantInfoOf(pl.crop) || CROPS.basil;
+  /* 수확 보너스: 물 2회 → +1 · 어울리는 온실 프리셋 → +1 (작물이 죽지는 않는다 — 보너스만 달라진다) */
+  const waterBonus = (pl.waters || 0) >= MAX_WATERS ? 1 : 0;
+  const presetBonus = !!(c.preferred && g.preset === c.preferred);
+  const cropCount = 1 + waterBonus + (presetBonus ? 1 : 0);
   g.plots[idx] = null;
-  grantReward(p, c.reward);
+  let rewardTextStr = '';
+  if (c.rare) {
+    p.coins += c.rewardCoins || 0;
+    rewardTextStr = `🪙${c.rewardCoins || 0}`;
+  } else {
+    grantReward(p, c.reward);
+    rewardTextStr = rewardText(c.reward);
+  }
   addCrop(p, c.key, cropCount);
   bumpMission(p, 'harvest');
   bumpMission(p, 'gather');
   saveSoon();
+  const pr = GH_PRESETS[c.preferred];
+  const bonusTxt = `${waterBonus ? ' · 물 2회 보너스 💧' : ''}${presetBonus ? ` · ${pr ? pr.emoji + ' ' + pr.name : '온실 환경'} 보너스 ✨` : ''}`;
   return {
     ok: true,
     crop: c.key,
     count: cropCount,
+    waterBonus: !!waterBonus,
+    presetBonus,
     events: [
       { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
       { toPlayer: p.id, msg: { t: 'garden', garden: gardenView(p) } },
-      { toPlayer: p.id, msg: { t: 'toast', text: `${c.emoji} ${c.name} ×${cropCount} 수확!${bonus ? ' (물 2회 보너스 ✨)' : ''} ${rewardText(c.reward)}`, kind: 'good' } },
+      { toPlayer: p.id, msg: { t: 'toast', text: `${c.emoji} ${c.name} ×${cropCount} 수확!${bonusTxt ? ' (' + bonusTxt.slice(3) + ')' : ''} ${rewardTextStr}`, kind: 'good' } },
       { toPlace: p.id, msg: { t: 'fx', ownerId: p.id, kind: 'crop', plot: idx, crop: c.key, by: p.nick } }
     ]
   };
@@ -1128,7 +1148,7 @@ export function harvestCrop(p, r, plotIdx, pos) {
    - 생애 첫 교배는 반드시 성공(100%) — 초보자도 첫 경험을 맛볼 수 있게
    - 실패하면 재료 B 1개를 돌려준다 (너무 가혹하지 않게)
    - rollFn 은 테스트용 난수 주입(기본 crypto.randomInt) */
-export function breedCrops(p, r, aKey, bKey, pos, rollFn) {
+export function breedCrops(p, r, aKey, bKey, pos, rollFn, opt = {}) {
   const a = String(aKey || ''), b = String(bKey || '');
   if (!a || !b) return { ok: false, code: 'empty', error: '교배할 두 작물을 골라 주세요.' };
   const infoA = ITEM_INFO[a], infoB = ITEM_INFO[b];
@@ -1142,7 +1162,10 @@ export function breedCrops(p, r, aKey, bKey, pos, rollFn) {
   const breed = findBreed(a, b);
   if (!breed) return { ok: false, code: 'no-recipe', error: '이 두 작물은 교배해도 새로운 품종이 나오지 않아요. 다른 조합을 찾아 보세요!' };
 
-  const chance = breedChance(p, breed);
+  /* 어울리는 온실 프리셋(+10%) + 날씨·시간대 분위기(+10%) 보너스 — 프리셋이 안 맞아도 실패 페널티는 없다 */
+  const presetBonus = !!(breed.preferred && g.preset === breed.preferred) ? PRESET_BONUS_PCT : 0;
+  const auraBonus = auraMatches(breed, opt) ? AURA_BONUS_PCT : 0;
+  const chance = breedChance(p, breed, opt);
   g.crops[a] = (g.crops[a] || 0) - needA;
   if (a !== b) g.crops[b] = (g.crops[b] || 0) - 1;
   g.breedCount = (g.breedCount || 0) + 1;
@@ -1158,22 +1181,23 @@ export function breedCrops(p, r, aKey, bKey, pos, rollFn) {
   saveSoon();
   const breedV = gardenView(p).breeds.find(x => x.key === breed.key);
   const rarity = RARITIES[breed.rarity];
+  const bonusTxt = [presetBonus ? `온실 환경 +${presetBonus}%` : '', auraBonus ? `날씨·시간대 +${auraBonus}%` : ''].filter(Boolean).join(' · ');
   const events = [
     { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
     { toPlayer: p.id, msg: { t: 'garden', garden: gardenView(p) } },
     {
       toPlayer: p.id,
       msg: {
-        t: 'breed-result', success, isNew, chance, a, b,
+        t: 'breed-result', success, isNew, chance, a, b, presetBonus, auraBonus, bonusText: bonusTxt,
         breed: { ...breedV, rarityLabel: rarity.label, rarityEmoji: rarity.emoji },
         refunded: success ? null : b
       }
     },
     { toPlayer: p.id, msg: { t: 'toast', text: success
-      ? `✨ ${breed.name} 교배 성공!${isNew ? ' 🆕 도감에 등록됐어요!' : ` 보유 ×${g.crops[breed.key]}`}`
+      ? `✨ ${breed.name} 교배 성공!${isNew ? ' 🆕 도감에 등록됐어요!' : ` 보유 ×${g.crops[breed.key]}`}${bonusTxt ? ` (${bonusTxt})` : ''}`
       : `🍃 교배 실패… ${infoB.name} 1개는 돌려받았어요. 다시 도전해 보세요!`, kind: success ? 'good' : 'bad' } }
   ];
-  return { ok: true, success, isNew, chance, breed: breedV, events };
+  return { ok: true, success, isNew, chance, presetBonus, auraBonus, breed: breedV, events };
 }
 
 /* ---------- NPC 최애 선물 제작 ----------
@@ -1207,6 +1231,74 @@ export function craftGift(p, r, id, pos) {
     { toPlayer: p.id, msg: { t: 'toast', text: msg, kind: 'good' } }
   ];
   return { ok: true, gift: view, events };
+}
+
+/* ---------- 온실 환경 프리셋 (☀️ 따뜻한 햇살 / 💧 촉촉한 안개 / 🌙 별빛 보온) ----------
+   한 번 고르면 계속 유지된다. 작물이 죽지 않으며, 어울리는 조건이면 수확 +1 · 교배 확률 +10% */
+export function setGreenhousePreset(p, r, preset) {
+  const key = String(preset || '');
+  if (!GH_PRESETS[key]) return { ok: false, code: 'bad-preset', error: '알 수 없는 온실 환경이에요.' };
+  const g = greenhouseOf(p);
+  if (g.preset === key) return { ok: true, preset: key, unchanged: true, events: [] };
+  g.preset = key;
+  saveSoon();
+  const pr = GH_PRESETS[key];
+  return {
+    ok: true, preset: key,
+    events: [
+      { toPlayer: p.id, msg: { t: 'garden', garden: gardenView(p) } },
+      { toPlayer: p.id, msg: { t: 'toast', text: `${pr.emoji} 온실 환경을 '${pr.name}'(으)로 바꿨어요 · 어울리는 작물은 수확 +1, 교배 확률 +${PRESET_BONUS_PCT}%!`, kind: 'good' } }
+    ]
+  };
+}
+
+/* ---------- 온실 증축 (1 → 2 → 3단계: 화분 6 → 9 → 12칸 · 외형/배지 진화) ---------- */
+export function upgradeGreenhouse(p, r, pos) {
+  const g = greenhouseOf(p);
+  if (g.level >= GREENHOUSE_MAX_LEVEL) return { ok: false, code: 'max', error: '온실은 이미 최고 단계(3단계 · 🌿🌿🌿 별빛 온실)예요!' };
+  const chk = checkWalkHarvest(p, pos, GH, greenhouseStands());
+  if (!chk.ok) return chk;
+  const nx = GH_LEVELS[g.level].next;
+  if (p.coins < nx.coins) return { ok: false, code: 'no-coin', error: `온실 코인이 부족해요. (증축 필요 🪙${nx.coins})` };
+  const lacks = [];
+  if ((p.mats.wood || 0) < nx.wood) lacks.push(`🪵 목재 ${nx.wood}개`);
+  if ((p.mats.stone || 0) < nx.stone) lacks.push(`🪨 돌 ${nx.stone}개`);
+  if (lacks.length) return { ok: false, code: 'no-mat', error: `자재가 부족해요. (증축 필요 ${lacks.join(' · ')})` };
+  p.coins -= nx.coins;
+  p.mats.wood -= nx.wood;
+  p.mats.stone -= nx.stone;
+  g.level += 1;
+  const slots = slotsForLevel(g.level);
+  while (g.plots.length < slots) g.plots.push(null);
+  saveSoon();
+  const nl = GH_LEVELS[g.level];
+  return {
+    ok: true, level: g.level, slots, name: nl.name, badge: nl.badge,
+    events: [
+      { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
+      { toPlayer: p.id, msg: { t: 'garden', garden: gardenView(p) } },
+      { toPlace: p.id, msg: { t: 'fx', ownerId: p.id, kind: 'ghupgrade', level: g.level, by: p.nick } },
+      { toPlayer: p.id, msg: { t: 'toast', text: `🏡 온실 증축 완료! ${nl.badge} Lv.${g.level} ${nl.name} — 화분이 ${slots}칸으로 넓어졌어요! (-🪙${nx.coins} -🪵${nx.wood} -🪨${nx.stone})`, kind: 'good' } }
+    ]
+  };
+}
+
+/* ---------- 📋 오늘의 마을 의뢰판 ---------- */
+export function requestDeliver(p, r, id) {
+  const out = deliverRequest(p, r, id, Date.now(), meView);
+  if (out.ok) {
+    out.events = fixNpcEvents(out.events, r, p.id);
+    saveSoon();
+  }
+  return out;
+}
+export function requestClaim(p, r, id) {
+  const out = claimRequest(p, r, id, Date.now(), meView);
+  if (out.ok) {
+    out.events = fixNpcEvents(out.events, r, p.id);
+    saveSoon();
+  }
+  return out;
 }
 
 /* ---------- 야외 밭 (밭 흙 타일 'd' 위에서 자라는 작물) ----------
@@ -1251,7 +1343,7 @@ export function farmPlant(p, r, idx, cropKey, pos) {
   };
 }
 
-export function farmHarvest(p, r, idx, pos) {
+export function farmHarvest(p, r, idx, pos, weather) {
   idx = Number(idx);
   if (!Number.isInteger(idx) || idx < 0 || idx >= MAP_TILES) return { ok: false, error: '밭을 찾을 수 없어요.' };
   const farm = farmOf(p);
@@ -1266,7 +1358,9 @@ export function farmHarvest(p, r, idx, pos) {
     const left = Math.ceil((f.readyAt - now) / 1000);
     return { ok: false, code: 'growing', error: `아직 자라는 중이에요 · ${left}초 뒤 수확할 수 있어요` };
   }
-  const count = 1, coins = 15, seed = 1;
+  /* 야외 밭은 날씨 영향을 받는다 — 비 오는 날엔 물 보너스로 작물 +1 · 코인 +5 (가벼운 효과) */
+  const rainBonus = weather === 'rain';
+  const count = rainBonus ? 2 : 1, coins = rainBonus ? 20 : 15, seed = 1;
   addCrop(p, c.key, count);
   p.coins += coins;
   addMats(p, 'seed', seed);
@@ -1275,12 +1369,12 @@ export function farmHarvest(p, r, idx, pos) {
   farm[idx] = { crop: c.key, at: now, growMs: regrowMs, readyAt: now + regrowMs, planted: false, regrow: true };
   saveSoon();
   return {
-    ok: true, crop: c.key, count, coins, seed,
+    ok: true, crop: c.key, count, coins, seed, rainBonus,
     events: [
-      { toPlace: p.id, msg: { t: 'fx', ownerId: p.id, kind: 'farm', idx, x, y, crop: c.key, count, coins, seed, by: p.nick } },
+      { toPlace: p.id, msg: { t: 'fx', ownerId: p.id, kind: 'farm', idx, x, y, crop: c.key, count, coins, seed, rainBonus, by: p.nick } },
       { toPlace: p.id, msg: { t: 'farm', ownerId: p.id, farm } },
       { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
-      { toPlayer: p.id, msg: { t: 'toast', text: `${c.emoji} 밭 ${c.name} 수확! ${c.emoji}+${count} 🪙+${coins} 🌸+${seed} · 다시 자라요`, kind: 'good' } }
+      { toPlayer: p.id, msg: { t: 'toast', text: `${c.emoji} 밭 ${c.name} 수확! ${c.emoji}+${count} 🪙+${coins} 🌸+${seed}${rainBonus ? ' · 🌧️ 비 오는 날 물 보너스!' : ''} · 다시 자라요`, kind: 'good' } }
     ]
   };
 }
@@ -1543,7 +1637,9 @@ export function npcMeta() {
     craftGiftItems: CRAFT_GIFT_ORDER.map(id => CRAFT_GIFT_ITEMS[id]),
     partyCost: PARTY_COST, partyBoost: PARTY_BOOST, templateCount: NPC_TEMPLATES.length,
     tiers: TIERS, affinityMin: AFFINITY_MIN, affinityMax: AFFINITY_MAX,
-    friendAt: FRIEND_AT, moveOutAt: MOVE_OUT_AT
+    friendAt: FRIEND_AT, moveOutAt: MOVE_OUT_AT,
+    dailyTalkCap: DAILY_TALK_CAP, dailyCapMsg: DAILY_CAP_MSG, letterRewardAt: LETTER_REWARD_AT,
+    lettersTotal: NPC_TEMPLATES.length, requestsPerDay: REQUESTS_PER_DAY
   };
 }
 
