@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import { MAP_N, MAP_TILES, idxOf, inMap, GH } from './terrain.js';
 import { LANDMARK_SITE } from './landmark.js';
 import { MURAL_SITE } from './mural.js';
+import { repBuffMul } from './cooking.js';   // Phase 11: 🍳 요리 '명성 부스트' 버프 배율(활성 버프 없으면 1)
 
 export const REP_LEVELS = [
   { level: 1, min: 0, title: '새싹 살림꾼' },
@@ -128,7 +129,9 @@ export function unlockedItems(level) {
 /** 명성 점수 더하기 — { gain, score, prevLevel, level, leveled, levelsUp, unlocks } */
 export function addRep(p, n, reason = '') {
   const r = ensureRep(p);
-  const gain = Math.max(0, Math.round(Number(n) || 0));
+  let mul = 1;
+  try { mul = repBuffMul(p); } catch (e) { mul = 1; }
+  const gain = Math.max(0, Math.round((Number(n) || 0) * mul));
   if (!gain) return { gain: 0, score: r.score, level: r.level, prevLevel: r.level, leveled: false, levelsUp: [], unlocks: [] };
   const prevLevel = r.level;
   r.score += gain;
@@ -215,6 +218,7 @@ function tileFreeForDecor(map, decor, x, y, ignoreId = null) {
   if ((map.buildings || []).some(b => b.x === x && b.y === y)) return { ok: false, code: 'bad-tile', error: '건물 위에는 놓을 수 없어요.' };
   if (GH.some(([gx, gy]) => gx === x && gy === y)) return { ok: false, code: 'bad-tile', error: '온실 위에는 소품을 놓을 수 없어요.' };
   if ((x === LANDMARK_SITE.x && y === LANDMARK_SITE.y) || (x === MURAL_SITE.x && y === MURAL_SITE.y)) return { ok: false, code: 'bad-tile', error: '랜드마크·벽화가 서는 자리예요.' };
+  if ((x === 27 && y === 22) || (x === 16 && y === 22) || (x === 15 && y === 22)) return { ok: false, code: 'bad-tile', error: '찻집·우체국 자리예요.' };
   if ((decor || []).some(d => d.x === x && d.y === y && d.id !== ignoreId)) return { ok: false, code: 'occupied', error: '이미 다른 소품이 놓여 있어요.' };
   return { ok: true };
 }

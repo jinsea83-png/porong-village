@@ -25,8 +25,14 @@ import {
   fishingMeta, creatureMeta, reputationMeta, landmarkMeta, muralMeta, beatMeta, beatView, muralView,
   FISH_TOTAL, CREATURE_TOTAL, BEAT, REP_POINTS, repView,
   marketMeta, festivalMeta, petsMeta, stallView, festivalStatus, marketView, marketDailyView, petView, equippedPetOf,
-  marketSellMsg, stallListMsg, stallUnlistMsg, stallBuyMsg, festivalStartMsg, petBuyMsg, petEquipMsg
+  marketSellMsg, stallListMsg, stallUnlistMsg, stallBuyMsg, festivalStartMsg, petBuyMsg, petEquipMsg,
+  /* Phase 11 — 🍳 요리·찻집 · 🛍️ 주간 플리마켓 · ✉️ 우체국·타임캡슐 */
+  TEAHOUSE_SITE, POST_SITE, cookingMeta, fleaMeta, postMeta, fleaStatus, fleaView, fleaTick, fleaCheer, postView, postSummary, capsuleList, postDailyView,
+  cookDishMsg, eatDishMsg, serveNpcDishMsg, serveFriendDishMsg, treatReadMsg,
+  fleaListMsg, fleaUnlistMsg, fleaExchangeMsg, fleaBuyMsg, fleaManualStartMsg,
+  postSendMsg, postReadMsg, postClaimMsg, postDeleteMsg, capsuleBuryMsg, capsuleNoteMsg, capsuleOpenMsg
 } from './src/world.js';
+import { FLEA } from './src/flea.js';
 import { START_POS, MAP_N, MAP_TILES, blockCount } from './src/terrain.js';
 import {
   COOP, coopMeta, coopView, missionNote, missionStart, missionTick, missionView, treasureOpen, treasureStart, treasureTick,
@@ -96,6 +102,11 @@ app.get('/api/meta', (req, res) => {
     market: marketMeta(),
     festival: festivalMeta(),
     pets: petsMeta(),
+    /* Phase 11 — 신규 3종 메타 */
+    cooking: cookingMeta(),
+    flea: fleaMeta(),
+    post: postMeta(),
+    v3sites: { teahouse: TEAHOUSE_SITE, post: POST_SITE },
     config: {
       dispatchCost: CONFIG.dispatchCost,
       dispatchDurationMs: CONFIG.dispatchDurationMs,
@@ -393,6 +404,25 @@ function pushStallToVillage(vkey, owner) {
   const st = stallView(owner);
   for (const o of occupantsOfVkey(vkey)) sendToPlayer(o.homeRoomCode, o.id, { t: 'stall', ownerId: owner.id, stall: st });
 }
+/* 🛍️ Phase 11 — 주간 플리마켓 뷰(점유자별 mine 구분) 푸시 · 반응 시그니처 캐시 */
+function fleaOccupantsMapped(vkey) {
+  return occupantsOfVkey(vkey).map(o => ({ id: o.id, nick: o.nick, player: o.player }));
+}
+function fleaPayload(v, viewerId) {
+  return fleaView(v.owner, fleaOccupantsMapped(v.vkey), viewerId, Date.now());
+}
+function pushFleaToVillage(vkey, owner) {
+  const occ = occupantsOfVkey(vkey);
+  if (!occ.length) return;
+  const mapped = fleaOccupantsMapped(vkey);
+  for (const o of occ) sendToPlayer(o.homeRoomCode, o.id, { t: 'flea', ownerId: owner.id, flea: fleaView(owner, mapped, o.id, Date.now()) });
+}
+function fleaSigOf(vkey, owner) {
+  const fv = fleaView(owner, fleaOccupantsMapped(vkey), null, Date.now());
+  const g = fv.guests.map(x => `${x.ownerId}:${x.stall.listings.length}:${x.barters.length}`).join(',');
+  return `${fv.open ? 1 : 0}|${fv.reason}|${fv.reason === 'forced' ? '' : fv.until}|${fv.ownerStall.listings.length}|${fv.ownerBarters.length}|${g}|${fv.ownerDaily.listUsed}|${fv.ownerDaily.exchangeUsed}`;
+}
+const fleaCache = new Map();
 /* 🎆 축제 상태 서명 — 바뀌었을 때만 마을에 알린다 */
 const festivalCache = new Map();
 function festSig(f) { return `${f.active ? 1 : 0}|${f.auto ? 1 : 0}|${f.manual ? 1 : 0}`; }
@@ -489,6 +519,18 @@ function coopTick() {
         pushVillageToOccupants(vkey);
       }
       festivalCache.set(vkey, sig);
+    } catch (e) { /* ignore */ }
+    // 🛍️ Phase 11 — 주간 플리마켓: 열림 상태 변화·거래 변화 시 마을에 flea 뷰 푸시 + NPC 구경·흥정 반응
+    try {
+      const fsig = fleaSigOf(vkey, owner);
+      const prevFsig = fleaCache.get(vkey);
+      if (prevFsig !== undefined && prevFsig !== fsig) pushFleaToVillage(vkey, owner);
+      fleaCache.set(vkey, fsig);
+      const react = fleaTick(owner, occupants, now);
+      if (react) {
+        sendToVillage(vkey, { t: 'flea-npc', ownerId: owner.id, reaction: react });
+        saveSoon();
+      }
     } catch (e) { /* ignore */ }
     // 🎯 반짝 협동 미션
     const mres = missionTick(owner, occupants, now);
@@ -1347,6 +1389,205 @@ wss.on('connection', (ws, req) => {
           if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
           dispatchEvents(out.events, r.code);
           pushPresence();
+          return;
+        }
+
+        /* ---------- Phase 11: 🍳 요리·찻집 · 🛍️ 주간 플리마켓 · ✉️ 우체국·타임캡슐 ---------- */
+        case 'cook': {
+          const out = cookDishMsg(p, r, String(msg.id || ''));
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'eat_dish': {
+          const v = resolveSocketVillage(ws);
+          const out = eatDishMsg(p, r, String(msg.id || ''), prs ? { x: prs.x, y: prs.y } : null, v ? v.owner.decor : []);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'serve_npc': {
+          const out = serveNpcDishMsg(p, r, String(msg.npcId || ''), String(msg.id || ''), prs ? { x: prs.x, y: prs.y } : null);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'serve_friend': {
+          const v = resolveSocketVillage(ws);
+          if (!v) return send(ws, { t: 'toast', text: '지금 마을을 확인할 수 없어요.', kind: 'bad' });
+          const toId = String(msg.toId || '');
+          const tl = occupantsOfVkey(v.vkey).find(o => o.id === toId);
+          if (!tl) return send(ws, { t: 'toast', text: '같은 마을에 있는 친구에게만 대접할 수 있어요.', kind: 'bad', code: 'not-here' });
+          const out = serveFriendDishMsg(p, tl.player, String(msg.id || ''), v.owner, v.room.code, tl.homeRoomCode);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'treat_read': {
+          const out = treatReadMsg(p);
+          if (out.ok) dispatchEvents(out.events, r.code);
+          return;
+        }
+
+        case 'flea': {
+          const v = resolveSocketVillage(ws);
+          if (v) send(ws, { t: 'flea', ownerId: v.owner.id, flea: fleaPayload(v, p.id) });
+          return;
+        }
+
+        case 'flea_list': {
+          const v = resolveSocketVillage(ws);
+          const out = fleaListMsg(p, r, String(msg.kind || ''), String(msg.key || ''), msg.qty, String(msg.wantKind || ''), String(msg.wantKey || ''), msg.wantQty);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          dispatchEvents(out.events, r.code);
+          if (v) pushFleaToVillage(v.vkey, v.owner);
+          return;
+        }
+
+        case 'flea_unlist': {
+          const v = resolveSocketVillage(ws);
+          const out = fleaUnlistMsg(p, r, msg.id);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          dispatchEvents(out.events, r.code);
+          if (v) pushFleaToVillage(v.vkey, v.owner);
+          return;
+        }
+
+        case 'flea_exchange': {
+          const v = resolveSocketVillage(ws);
+          if (!v) return send(ws, { t: 'toast', text: '지금 마을을 확인할 수 없어요.', kind: 'bad' });
+          const sellerId = String(msg.sellerId || '');
+          const occ = occupantsOfVkey(v.vkey);
+          const isOwner = !sellerId || sellerId === v.owner.id;
+          const guest = isOwner ? null : occ.find(o => o.id === sellerId);
+          const seller = isOwner ? v.owner : (guest ? guest.player : null);
+          if (!seller) return send(ws, { t: 'toast', text: '그 가판대를 찾을 수 없어요.', kind: 'bad', code: 'no-seller' });
+          const sellerRoom = isOwner ? v.room.code : guest.homeRoomCode;
+          const out = fleaExchangeMsg(seller, p, String(msg.id || ''), v.owner, sellerRoom, r.code, v.room.code);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          dispatchEvents(out.events, r.code);
+          pushFleaToVillage(v.vkey, v.owner);
+          pushVillageToOccupants(v.vkey);
+          const cheer = fleaCheer(v.owner, p, 'barter', FLEA.ownerSlot);
+          if (cheer) sendToVillage(v.vkey, { t: 'flea-npc', ownerId: v.owner.id, reaction: cheer });
+          saveSoon();
+          return;
+        }
+
+        case 'flea_buy': {
+          const v = resolveSocketVillage(ws);
+          if (!v) return send(ws, { t: 'toast', text: '지금 마을을 확인할 수 없어요.', kind: 'bad' });
+          const sellerId = String(msg.sellerId || '');
+          const occ = occupantsOfVkey(v.vkey);
+          const isOwner = !sellerId || sellerId === v.owner.id;
+          const guest = isOwner ? null : occ.find(o => o.id === sellerId);
+          const seller = isOwner ? v.owner : (guest ? guest.player : null);
+          if (!seller) return send(ws, { t: 'toast', text: '그 가판대를 찾을 수 없어요.', kind: 'bad', code: 'no-seller' });
+          const sellerRoom = isOwner ? v.room.code : guest.homeRoomCode;
+          const out = fleaBuyMsg(seller, p, v.owner, msg.id, msg.qty, sellerRoom, r.code, v.room.code);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          dispatchEvents(out.events, r.code);
+          pushFleaToVillage(v.vkey, v.owner);
+          const st = stallView(v.owner);
+          for (const o of occ) sendToPlayer(o.homeRoomCode, o.id, { t: 'stall', ownerId: v.owner.id, stall: st });
+          const cheer = fleaCheer(v.owner, p, 'sale', FLEA.ownerSlot);
+          if (cheer) sendToVillage(v.vkey, { t: 'flea-npc', ownerId: v.owner.id, reaction: cheer });
+          saveSoon();
+          return;
+        }
+
+        case 'flea_manual_start': {
+          const v = resolveSocketVillage(ws);
+          if (!v) return send(ws, { t: 'toast', text: '지금 마을을 확인할 수 없어요.', kind: 'bad' });
+          if (v.owner.id !== p.id) return send(ws, { t: 'toast', text: '🎪 플리마켓 열기는 마을 주인만 할 수 있어요.', kind: 'bad', code: 'not-owner' });
+          const out = fleaManualStartMsg(v.owner, p);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          dispatchEvents(out.events, r.code);
+          fleaCache.set(v.vkey, fleaSigOf(v.vkey, v.owner));
+          pushFleaToVillage(v.vkey, v.owner);
+          pushVillageToOccupants(v.vkey);
+          sendToVillage(v.vkey, { t: 'toast', text: `🎪 오늘의 주간 플리마켓이 열렸어요! ${Math.round(FLEA.manualMs / 60000)}분 동안 광장 가판대에서 물물교환·이웃 장터를 즐겨요!`, kind: 'good' });
+          return;
+        }
+
+        case 'post': {
+          const v = resolveSocketVillage(ws);
+          const owner = v ? v.owner : p;
+          send(ws, { t: 'post', ownerId: owner.id, post: postView(p), capsules: capsuleList(owner), villageOwnerId: owner.id, villageOwnerNick: owner.nick, daily: postDailyView(p) });
+          return;
+        }
+
+        case 'post_lookup': {
+          const norm = normalizeFriendCode(msg.code);
+          const found = norm ? findPlayerByFriendCode(norm) : null;
+          if (!found) return send(ws, { t: 'post-lookup', ok: false, code: norm, error: '그 친구 코드를 찾을 수 없어요.' });
+          send(ws, { t: 'post-lookup', ok: true, code: norm, nick: found.player.nick, villageName: `${found.player.nick}의 온실 마을` });
+          return;
+        }
+
+        case 'post_send': {
+          const norm = normalizeFriendCode(msg.toCode);
+          const found = norm ? findPlayerByFriendCode(norm) : null;
+          const out = postSendMsg(p, r, found ? found.player : null, found ? found.room.code : r.code, { text: msg.text, gift: msg.gift, replyTo: msg.replyTo });
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          dispatchEvents(out.events, r.code);
+          const v = resolveSocketVillage(ws);
+          if (v) sendToVillage(v.vkey, { t: 'v3-fx', kind: 'letter', byId: p.id, x: prs ? prs.x : null, y: prs ? prs.y : null });
+          return;
+        }
+
+        case 'post_read': {
+          const out = postReadMsg(p, String(msg.id || ''));
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'post_claim': {
+          const out = postClaimMsg(p, String(msg.id || ''));
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'post_delete': {
+          const out = postDeleteMsg(p, String(msg.id || ''));
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'capsule_bury': {
+          const v = resolveSocketVillage(ws);
+          if (!v) return send(ws, { t: 'toast', text: '지금 마을을 확인할 수 없어요.', kind: 'bad' });
+          const out = capsuleBuryMsg(v.owner, p, { title: msg.title, text: msg.text }, v.room.code);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          dispatchEvents(out.events, r.code);
+          pushVillageToOccupants(v.vkey);
+          sendToVillage(v.vkey, { t: 'townhall', townhall: townhallView(v.owner) });
+          saveSoon();
+          return;
+        }
+
+        case 'capsule_note': {
+          const v = resolveSocketVillage(ws);
+          if (!v) return send(ws, { t: 'toast', text: '지금 마을을 확인할 수 없어요.', kind: 'bad' });
+          const out = capsuleNoteMsg(v.owner, p, String(msg.id || ''), msg.text, v.room.code);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          dispatchEvents(out.events, r.code);
+          pushVillageToOccupants(v.vkey);
+          saveSoon();
+          return;
+        }
+
+        case 'capsule_open': {
+          const v = resolveSocketVillage(ws);
+          if (!v) return send(ws, { t: 'toast', text: '지금 마을을 확인할 수 없어요.', kind: 'bad' });
+          const out = capsuleOpenMsg(v.owner, p, String(msg.id || ''), v.room.code);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          if (out.already) return send(ws, { t: 'toast', text: '이미 열린 타임캡슐이에요.', kind: '' });
+          dispatchEvents(out.events, r.code);
+          pushVillageToOccupants(v.vkey);
+          sendToVillage(v.vkey, { t: 'capsule-opened', ownerId: v.owner.id, capsule: out.capsule, memory: out.memory, participants: out.participants, byNick: p.nick });
+          sendToVillage(v.vkey, { t: 'townhall', townhall: townhallView(v.owner) });
+          saveSoon();
           return;
         }
 

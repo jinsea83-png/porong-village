@@ -1,0 +1,231 @@
+/* =====================================================================
+   포롱 온실 마을 — Phase 11 신규 3종 UI (porong_v3.css)
+   🍳 요리·찻집 · 🛍️ 주간 플리마켓 · ✉️ 마을 우체국·타임캡슐
+   ===================================================================== */
+
+/* ---------- 좌측 중앙 도크 (🍳 요리 · ✉️ 우체국 · 🛍️ 장터) ---------- */
+#v3Actions {
+  position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
+  z-index: 22; display: flex; flex-direction: column; gap: 6px;
+}
+#v3Actions .v3-act {
+  position: relative; width: 60px; min-height: 54px; padding: 4px 4px 3px;
+  border-radius: 15px; border: 2px solid var(--line);
+  background: linear-gradient(#fff3d6, #f4d9a6);
+  box-shadow: 0 4px 0 var(--line2), 0 8px 16px rgba(60, 40, 20, .18);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0;
+  font-weight: 900; color: var(--ink);
+}
+#v3Actions .v3-act:active { transform: translateY(2px); box-shadow: 0 2px 0 var(--line2); }
+#v3Actions .v3-act .ic { font-size: 23px; line-height: 1.05; }
+#v3Actions .v3-act .lb { font-size: 14.5px; font-weight: 900; letter-spacing: -.2px; white-space: nowrap; }
+.v3-dot {
+  position: absolute; top: -5px; right: -5px; min-width: 18px; height: 18px; padding: 0 4px;
+  border-radius: 999px; background: #e8553f; color: #fff; font-size: 11.5px; font-weight: 900;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 2px solid #fff8ea; box-shadow: 0 2px 4px rgba(40, 20, 10, .3); font-style: normal;
+}
+.v3-dot.open { background: #4fb36a; }
+.v3-dot.hidden { display: none; }
+
+/* ---------- 🍳 버프 바 (#topLeft 스택 안) ---------- */
+.buff-bar { display: flex; flex-wrap: wrap; gap: 4px; max-width: min(560px, 60vw); margin-top: 4px; }
+.buff-bar.hidden { display: none; }
+.buff-chip {
+  display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px 2px 6px;
+  border-radius: 999px; border: 1.5px solid #b9812d;
+  background: linear-gradient(#fff7df, #ffe7ae); color: #5a3618;
+  font-size: 14.5px; font-weight: 800; white-space: nowrap;
+  box-shadow: 0 2px 0 rgba(120, 80, 30, .35);
+}
+.buff-chip .bc-ic { font-size: 15px; }
+.buff-chip b { font-weight: 900; }
+.buff-chip .bc-pct { color: #7a4a14; }
+.buff-chip i { font-style: normal; font-variant-numeric: tabular-nums; background: rgba(90, 54, 24, .12); padding: 0 5px; border-radius: 6px; font-size: 13px; }
+.buff-chip em { font-style: normal; font-size: 12px; }
+.buff-chip.boost { border-color: #3f8a4c; background: linear-gradient(#f0fce6, #cdf0c9); color: #23531f; }
+.buff-chip.soon { animation: buffSoon .9s ease-in-out infinite alternate; }
+@keyframes buffSoon { from { filter: brightness(1); } to { filter: brightness(1.18); } }
+
+/* ---------- 공통 (모달 카드 크기 · 폼 요소) ---------- */
+.v3-modal .modal-card.v3-card { width: min(900px, 100%); }
+.v3-modal .modal-card.cook-card, .v3-modal .modal-card.flea-card, .v3-modal .modal-card.post-card { width: min(900px, 100%); }
+.v3-modal .mbody { display: flex; flex-direction: column; gap: 6px; }
+.v3-sub { font-size: 17.5px; font-weight: 900; color: var(--line2); margin: 6px 2px 2px; display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.v3-sub small { font-weight: 700; }
+.v3-empty { padding: 14px 12px; border: 1.5px dashed var(--line-soft, #a58156); border-radius: 12px; background: rgba(255, 253, 246, .75); color: var(--ink2); font-size: 17px; font-weight: 700; text-align: center; line-height: 1.5; }
+.v3-in, .v3-sel, .v3-num, .v3-ta {
+  font: inherit; font-size: 17.5px; font-weight: 700; color: var(--ink);
+  background: #fffdf6; border: 2px solid var(--line-soft, #a58156); border-radius: 10px; padding: 5px 8px; min-height: 38px;
+}
+.v3-num { width: 58px; text-align: center; }
+.v3-ta { width: 100%; min-height: 70px; resize: vertical; line-height: 1.45; }
+.v3-sel { max-width: 210px; }
+
+/* ---------- 🍳 요리 모달 ---------- */
+#cookTabs .tab .cnt, .cook-grid { width: 100%; }
+.cook-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(272px, 1fr)); gap: 6px; }
+.cook-rc {
+  display: flex; gap: 6px; align-items: flex-start; padding: 6px 7px;
+  border-radius: 12px; border: 2px solid #c7a678; background: #fffdf6; color: #4a2f17;
+}
+.cook-rc .dish-ic { flex: none; border-radius: 10px; background: radial-gradient(circle at 50% 42%, #fff8e6, #f4e4c4); border: 1.5px solid #d8bd92; }
+.rc-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rc-name { display: flex; align-items: baseline; gap: 5px; }
+.rc-name b { font-size: 18px; font-weight: 900; }
+.rc-tier { font-size: 11px; letter-spacing: -1px; }
+.rc-n { margin-left: auto; font-size: 17px; font-weight: 900; color: #2f6b2f; }
+.rc-buff { font-size: 14.5px; font-weight: 800; color: #6b4529; line-height: 1.25; }
+.rc-needs { display: flex; flex-wrap: wrap; gap: 3px; }
+.need { font-size: 13.5px; font-weight: 800; padding: 1px 6px; border-radius: 999px; border: 1.5px solid #b9a17e; background: #f6ecd8; white-space: nowrap; }
+.need.ok { border-color: #6da343; background: #e8f7df; color: #245a22; }
+.need.lack { border-color: #cf6a55; background: #fdece7; color: #8a2e1c; }
+.rc-acts { display: flex; gap: 4px; margin-top: 2px; }
+.rc-cook { align-self: flex-start; margin-top: 2px; }
+.cook-rc.pantry { align-items: center; }
+.serve-panel { border: 2px solid var(--green3); border-radius: 12px; background: linear-gradient(#f6fce9, #e6f4d8); padding: 8px 9px; margin: 4px 0; }
+.sp-head { display: flex; align-items: center; gap: 6px; font-size: 17.5px; }
+.sp-head b { flex: 1; }
+.sp-sec { font-size: 15.5px; font-weight: 900; margin: 6px 0 3px; color: var(--line2); }
+.sp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px; }
+.sp-grid .sp-empty { grid-column: 1 / -1; padding: 2px 0; }
+.serve-opt { text-align: left; padding: 5px 8px; border-radius: 10px; border: 2px solid #b9986c; background: #fffdf6; cursor: pointer; display: flex; flex-direction: column; }
+.serve-opt:hover { background: #fff3d6; }
+.serve-opt b { font-size: 16.5px; font-weight: 900; }
+.serve-opt small { font-size: 13.5px; color: var(--ink2); font-weight: 700; }
+.treat-list { display: flex; flex-direction: column; gap: 3px; }
+.treat-row { display: flex; align-items: center; gap: 5px; font-size: 16px; padding: 3px 7px; border-radius: 9px; background: #fff5e2; border: 1.5px solid #e0c79b; }
+.treat-row .tr-emo { font-size: 20px; }
+.book-head { font-size: 17.5px; font-weight: 800; margin-bottom: 4px; }
+.book-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 5px; }
+.book-cell { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 4px; border-radius: 12px; border: 2px solid #c7a678; background: #fffdf6; text-align: center; }
+.book-cell.locked { background: #efe4cf; border-style: dashed; opacity: .85; }
+.book-cell b { font-size: 15.5px; font-weight: 900; }
+.book-cell small { font-size: 12.5px; font-weight: 700; color: #6b4529; line-height: 1.2; }
+.book-q { width: 52px; height: 52px; display: grid; place-items: center; border-radius: 10px; background: #e2d3b6; color: #9a7c52; font-size: 28px; font-weight: 900; }
+
+/* ---------- 🛍️ 플리마켓 모달 ---------- */
+.flea-banner {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 7px 10px; border-radius: 12px;
+  border: 2px solid #c7a678; background: #fff8ea;
+}
+.flea-banner.open { border-color: #4f9a4a; background: linear-gradient(#f1fce7, #d6f1c8); }
+.flea-banner.closed { border-color: #b9986c; background: #f5ead6; }
+.flea-banner > div:first-child { display: flex; flex-direction: column; }
+.flea-banner b { font-size: 18.5px; font-weight: 900; }
+.flea-banner span { font-size: 14.5px; font-weight: 700; color: var(--ink2); }
+.fb-status { font-size: 15.5px; font-weight: 900; color: #2f5f2a; margin-left: auto; }
+.flea-banner.closed .fb-status { color: #7a5430; }
+.flea-form { border: 2px solid #c7a678; border-radius: 12px; background: #fffdf6; padding: 7px 9px; display: flex; flex-direction: column; gap: 5px; }
+.ff-title { font-size: 17.5px; font-weight: 900; }
+.ff-line { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 16px; font-weight: 800; }
+.ff-hint { font-size: 14.5px; font-weight: 700; color: #6b4529; }
+.flea-list { display: flex; flex-direction: column; gap: 4px; }
+.flea-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; padding: 5px 8px; border-radius: 10px; border: 1.5px solid #d8bd92; background: #fffdf6; font-size: 16.5px; }
+.fr-item, .fr-want { font-weight: 800; }
+.fr-arrow { font-weight: 900; color: #b9812d; }
+.fr-price { font-weight: 900; color: #8a5a10; }
+.fr-price i { font-style: normal; color: #c0442c; font-size: 14px; }
+.flea-row .btn { margin-left: auto; }
+.booth-card { border: 2px solid #c7a678; border-radius: 12px; background: #fff8ea; padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; margin-bottom: 5px; }
+.bc-head { display: flex; align-items: baseline; gap: 6px; }
+.bc-head b { font-size: 17px; font-weight: 900; }
+.flea-guide { display: flex; flex-direction: column; gap: 5px; }
+.fg-row { display: flex; gap: 8px; padding: 6px 9px; border-radius: 10px; background: #fff8ea; border: 1.5px solid #d8bd92; font-size: 16px; line-height: 1.4; }
+.fg-row b { flex: none; width: 130px; font-weight: 900; color: var(--line2); }
+
+/* ---------- ✉️ 우체국 모달 ---------- */
+.post-list { display: flex; flex-direction: column; gap: 5px; }
+.post-item { border: 2px solid #c7a678; border-radius: 12px; background: #fffdf6; padding: 6px 9px; display: flex; flex-direction: column; gap: 3px; }
+.post-item.unread { border-color: #d98a3a; background: #fff7e6; box-shadow: inset 4px 0 0 #e8a33c; }
+.post-item.capsule { border-color: #b07cd8; background: #faf4ff; }
+.post-item.sent { background: #f5ead6; }
+.pi-head { display: flex; align-items: baseline; gap: 6px; }
+.pi-head b { font-size: 17.5px; font-weight: 900; }
+.pi-new { font-size: 12.5px; font-weight: 900; background: #e8553f; color: #fff; border-radius: 999px; padding: 0 6px; }
+.pi-read { margin-left: auto; font-size: 13.5px; font-weight: 800; color: #6b4529; }
+.pi-text { font-size: 17px; line-height: 1.4; white-space: pre-wrap; word-break: break-word; }
+.pi-acts { display: flex; gap: 4px; flex-wrap: wrap; }
+.post-gift { display: flex; align-items: center; gap: 6px; font-size: 16px; font-weight: 800; background: #fff1cf; border: 1.5px solid #e0b456; border-radius: 9px; padding: 2px 7px; align-self: flex-start; }
+.post-gift .btn { margin-left: 4px; }
+.post-quote { font-size: 14.5px; color: #6b4529; font-weight: 700; }
+.post-reply-chip { font-size: 15.5px; font-weight: 800; background: #fff1cf; border: 1.5px solid #e0b456; border-radius: 9px; padding: 3px 8px; display: flex; align-items: center; gap: 6px; }
+.post-write { display: flex; flex-direction: column; gap: 6px; }
+.pw-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pw-row label { font-size: 15.5px; font-weight: 900; color: var(--line2); min-width: 92px; }
+.pw-row .v3-in { flex: 1; min-width: 130px; }
+.post-lookup { font-size: 16px; font-weight: 800; }
+.post-lookup.ok { color: #2f6b2f; }
+.post-lookup.bad { color: #a5341f; }
+.pw-stamps { display: flex; align-items: center; gap: 4px; }
+.stamp-btn { width: 40px; height: 40px; border-radius: 9px; border: 2px solid #b9986c; background: #fffaf0; font-size: 20px; cursor: pointer; }
+.stamp-btn.on { border-color: #2f6b2f; background: #e6f6da; box-shadow: 0 0 0 2px rgba(79, 154, 74, .3); }
+.pw-gift { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 16px; font-weight: 800; }
+.pw-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cap-form { border: 2px solid #b07cd8; border-radius: 12px; background: #faf4ff; padding: 7px 9px; display: flex; flex-direction: column; gap: 5px; margin-bottom: 4px; }
+.cap-item { border: 2px solid #c7a678; border-radius: 12px; background: #fffdf6; padding: 6px 9px; display: flex; flex-direction: column; gap: 4px; margin-bottom: 4px; }
+.cap-item.sealed { border-color: #b9986c; background: #fff8ea; }
+.cap-item.ready { border-color: #4f9a4a; background: linear-gradient(#f1fce7, #d6f1c8); box-shadow: 0 0 0 2px rgba(79, 154, 74, .2); }
+.cap-item.opened { border-color: #b07cd8; background: #faf4ff; }
+.cap-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.cap-head b { font-size: 17.5px; font-weight: 900; }
+.cap-count { font-size: 15.5px; font-weight: 800; color: #7a5430; }
+.cap-count.ready { color: #2f6b2f; }
+.cap-note { display: flex; align-items: center; gap: 5px; }
+.cap-note .v3-in { flex: 1; min-width: 120px; }
+.cap-text { font-size: 17px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+.cap-notes { font-size: 15.5px; line-height: 1.4; color: #4a2f5e; display: flex; flex-direction: column; gap: 2px; }
+.cap-opened { font-size: 14px; font-weight: 700; color: #6b4529; }
+.cap-open-btn { align-self: flex-start; }
+.cap-mems { display: flex; flex-direction: column; gap: 2px; font-size: 15px; }
+
+/* ---------- 타임캡슐 열림 팝업 ---------- */
+.v3-pop { position: absolute; inset: 0; z-index: 75; display: flex; align-items: center; justify-content: center; background: rgba(30, 20, 40, .45); padding: 14px; }
+.v3-pop.hidden { display: none; }
+.v3-pop-card { width: min(480px, 100%); max-height: 88%; overflow-y: auto; background: linear-gradient(#fbf3ff, #efe1fb); border: 3px solid #8a5bb8; border-radius: 18px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; box-shadow: 0 20px 44px rgba(40, 20, 60, .45); animation: pop .18s ease-out; }
+.vpc-head { display: flex; align-items: center; justify-content: space-between; font-size: 19px; }
+.vpc-title { font-size: 21px; font-weight: 900; color: #5a2f8a; }
+.vpc-text { font-size: 18px; line-height: 1.5; white-space: pre-wrap; }
+.vpc-foot { font-size: 14px; font-weight: 700; color: #6b4a80; }
+
+/* ---------- 모던 카툰 벡터 화풍 — 잉크 윤곽선 + 하드 섀도 ---------- */
+body[data-art-style="cartoon"] #v3Actions .v3-act { border-width: 3px; border-color: #1d160f; box-shadow: 0 3px 0 #1d160f; }
+body[data-art-style="cartoon"] .buff-chip { border-width: 2px; border-color: #1d160f; box-shadow: 0 2px 0 #1d160f; }
+body[data-art-style="cartoon"] .cook-rc,
+body[data-art-style="cartoon"] .flea-form,
+body[data-art-style="cartoon"] .flea-banner,
+body[data-art-style="cartoon"] .booth-card,
+body[data-art-style="cartoon"] .flea-row,
+body[data-art-style="cartoon"] .fg-row,
+body[data-art-style="cartoon"] .post-item,
+body[data-art-style="cartoon"] .cap-item,
+body[data-art-style="cartoon"] .cap-form,
+body[data-art-style="cartoon"] .book-cell,
+body[data-art-style="cartoon"] .serve-panel,
+body[data-art-style="cartoon"] .v3-empty {
+  border-color: #1d160f; border-width: 2px; box-shadow: 0 2px 0 rgba(29, 22, 15, .55);
+}
+body[data-art-style="cartoon"] .v3-pop-card { border-color: #1d160f; box-shadow: 0 6px 0 #1d160f, 0 20px 40px rgba(29, 22, 15, .35); }
+body[data-art-style="cartoon"] .serve-opt, body[data-art-style="cartoon"] .stamp-btn, body[data-art-style="cartoon"] .v3-in,
+body[data-art-style="cartoon"] .v3-sel, body[data-art-style="cartoon"] .v3-ta, body[data-art-style="cartoon"] .v3-num,
+body[data-art-style="cartoon"] .need { border-color: #1d160f; border-width: 1.6px; }
+body[data-art-style="cartoon"] .v3-sub { color: #1d160f; }
+
+/* ---------- 작은 가로 화면(≤560 높이) 압축 ---------- */
+@media (orientation: landscape) and (max-height: 560px), (orientation: portrait) and (max-width: 600px) {
+  /* 작은 화면에서는 좌하단 코너 버튼 바로 위에 가로 줄로 — 좌상단 HUD 스택(#topLeft)과 겹치지 않게 */
+  #v3Actions { left: 8px; top: auto; bottom: 92px; transform: none; flex-direction: row; gap: 4px; }
+  #v3Actions .v3-act { width: 50px; min-height: 44px; border-radius: 12px; padding: 2px 2px 1px; }
+  #v3Actions .v3-act .ic { font-size: 17px; }
+  #v3Actions .v3-act .lb { font-size: 11.5px; }
+  .v3-modal .mbody { padding: 8px; }
+  .v3-modal .mhead b { font-size: 20px; }
+  .v3-modal .mhead .sub { font-size: 14.5px; }
+  .cook-grid { grid-template-columns: repeat(auto-fill, minmax(228px, 1fr)); }
+  .cook-rc .dish-ic { width: 42px !important; height: 42px !important; }
+  .rc-name b { font-size: 15.5px; }
+  .buff-bar { max-width: 52vw; }
+  .buff-chip { font-size: 12.5px; padding: 1px 6px; }
+  .v3-ta { min-height: 48px; }
+  .fg-row b { width: 96px; font-size: 14px; }
+}

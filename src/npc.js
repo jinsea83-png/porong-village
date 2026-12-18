@@ -1358,6 +1358,45 @@ export function giveNpcFishGift(p, r, npcId, fish, pos, meView, cfg = {}, now = 
   return { ok: true, delta: actualDelta, favorite, events };
 }
 
+/* ---------- 🍳 요리 대접 (Phase 11) — 조리한 요리를 주민에게 대접 · dish = { id, name, emoji, delta, favorite, line } (world.js 가 cooking.js 로 계산해 넘긴다) ---------- */
+export function giveNpcDishGift(p, r, npcId, dish, pos, meView, cfg = {}, now = Date.now()) {
+  ensureNpcState(p, now);
+  const npc = findNpc(p, npcId);
+  if (!npc) return { ok: false, code: 'no-npc', error: '그 주민은 지금 마을에 없어요.' };
+  if (!nearNpc(npc, pos)) return { ok: false, code: 'too-far', error: '주민에게 가까이 걸어가야 대접할 수 있어요.' };
+  if (!dish || !dish.id) return { ok: false, code: 'bad-item', error: '알 수 없는 요리예요.' };
+  const have = p.cooking && p.cooking.dishes ? (p.cooking.dishes[dish.id] || 0) : 0;
+  if (have < 1) return { ok: false, code: 'no-item', error: `${dish.name}이(가) 보관함에 없어요. 요리를 먼저 만들어 주세요!` };
+  const t = templateOf(npc);
+  p.cooking.dishes[dish.id] -= 1;
+  if (p.cooking.dishes[dish.id] <= 0) delete p.cooking.dishes[dish.id];
+  p.cooking.npcServed = (p.cooking.npcServed || 0) + 1;
+  const before = npc.affinity;
+  npc.affinity = clampAffinity(npc.affinity + (Number(dish.delta) || 0));
+  const actualDelta = npc.affinity - before;
+  npc.giftCount = (npc.giftCount || 0) + 1;
+  if (npc.affinity >= FRIEND_AT && !npc.nextProactiveAt) npc.nextProactiveAt = now + (cfg.npcProactiveMs || 120000);
+  const tier = tierOf(npc.affinity);
+  const line = dish.line || t.giftThanks.normal;
+  const events = [
+    {
+      toPlayer: p.id,
+      msg: {
+        t: 'npc-gift', npc: npcView(npc, p), item: { id: dish.id, name: dish.name, emoji: dish.emoji, dish: true },
+        favorite: !!dish.favorite, line, delta: actualDelta, affinity: npc.affinity,
+        tier: { key: tier.key, label: tier.label, emoji: tier.emoji, desc: tier.desc }, movedOut: false
+      }
+    },
+    {
+      toPlayer: p.id,
+      msg: { t: 'toast', text: `🍲 ${t.name}에게 ${dish.emoji} ${dish.name} 대접! 호감도 ${actualDelta >= 0 ? '+' : ''}${actualDelta}${dish.favorite ? ' (최애 요리!)' : ''}`, kind: 'good' }
+    }
+  ];
+  events.push(...maybeAwardLetter(p, npc, now));
+  if (meView) events.push({ toPlayer: p.id, msg: { t: 'you', me: meView(p) } });
+  return { ok: true, delta: actualDelta, favorite: !!dish.favorite, line, events };
+}
+
 /* ---------- 우편함 선물 받기 ---------- */
 export function claimNpcGift(p, r, giftId, meView, now = Date.now()) {
   ensureNpcState(p, now);

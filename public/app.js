@@ -2986,12 +2986,15 @@ function drawScene(ts) {
       }
     }
   }
+  if (window.PorongV3UI && PorongV3UI.addWorldObjects) PorongV3UI.addWorldObjects(objs, ts, inView);   // Phase 11 v3 월드 소품
   objs.sort((a, b) => (a.d - b.d) || (a.z - b.z));
 
   drawDust();   // 발밑 먼지는 캐릭터보다 먼저(아래에) 그린다
 
   for (const o of objs) {
-    if (o.kind === 'dec') {
+    if (window.PorongV3UI && PorongV3UI.drawWorldObject && PorongV3UI.drawWorldObject(o, ts)) {
+      /* Phase 11 v3 월드 오브젝트(찻집·우체국·캡슐·플리마켓) */
+    } else if (o.kind === 'dec') {
       const gy = o.sy + 13;
       const tidx = idxOf(o.x, o.y);
       const fruit = hash2(o.x, o.y, 91) > 0.5;
@@ -3311,6 +3314,7 @@ function drawScene(ts) {
         ctx.fillText(em.emoji, sx, sy + 14 - h - aboveName - 3 - rise);
       }
     }
+    if (window.PorongV3UI && PorongV3UI.afterObject) PorongV3UI.afterObject(o, ts);
   }
 
   // 🦋 계절 생물 · 🎣 낚시 찌 · 관찰 연출 · 색종이
@@ -3322,6 +3326,7 @@ function drawScene(ts) {
   if (S.blockSel) drawBlockGlow(S.blockSel.bx, S.blockSel.by, ts);
   if (S.decorMode) drawDecorGhost(ts);
   drawFloats(ts);
+  if (window.PorongV3UI && PorongV3UI.drawFx) PorongV3UI.drawFx(ts);   // Phase 11 v3 이펙트(먹기·흥정·거래·편지)
 
   // 목적지 표시
   if (S.path.length) {
@@ -3346,7 +3351,7 @@ function updateWalk(dt) {
   a.idle += dts;
   if (!S.path.length) { S.moving = false; return; }
   const px = S.pos.x, py = S.pos.y;
-  let left = 3.4 * dts;                                  // 타일 한 칸을 끊김 없이 이어서 이동
+  let left = 3.4 * dts * ((window.PorongV3UI && PorongV3UI.moveMul) ? PorongV3UI.moveMul() : 1);   // 타일 한 칸을 끊김 없이 이어서 이동 (+🍳 신바람 버프)
   let moved = 0, guard = 0;
   while (left > 1e-6 && S.path.length && guard++ < 8) {
     const t = S.path[0];
@@ -9571,6 +9576,7 @@ function regenerateCreatures(force) {
     const mrs = S.meta?.mural?.site || { x: 27, y: 20 };
     blocked.add(idxOf(lms.x, lms.y)); blocked.add(idxOf(mrs.x, mrs.y));
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { blocked.add(idxOf(lms.x + dx, lms.y + dy)); blocked.add(idxOf(mrs.x + dx, mrs.y + dy)); }
+    for (const [vx, vy] of [[27, 22], [16, 22], [15, 22]]) { blocked.add(idxOf(vx, vy)); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) blocked.add(idxOf(vx + dx, vy + dy)); }
   }
   for (let y = 0; y < MAP_N; y++) for (let x = 0; x < MAP_N; x++) {
     const i = idxOf(x, y);
