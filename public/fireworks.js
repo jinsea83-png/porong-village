@@ -516,20 +516,20 @@
      Engine — 시뮬레이션 + 잔상(trail) 레이어 + 최종 합성
      ===================================================================== */
   function createEngine(opts) {
-    opts = Object.assign({ seed: 20261219, backdrop: true, water: true, fit: 'cover', trailAlpha: 1, trailTau: 0.50 }, opts || {});
+    opts = Object.assign({ seed: 20261219, backdrop: false, water: false, fit: 'contain', trailAlpha: 1, trailTau: 0.50, onBurst: null }, opts || {});
     const trail = makeCanvas(DESIGN_W, DESIGN_H);
     const tctx = trail.getContext('2d');
     let bg = null;
     let viewW = DESIGN_W, viewH = DESIGN_H;
 
     const E = {
-      time: 0,
+      time: 0, burstCount: 0, lastBurst: null,
       parts: [], rockets: [], flashes: [], smokes: [], bursts: [],
       trailCanvas: trail,
       opts,
       /* ---- 상태 초기화 ---- */
       reset(clearTrail) {
-        E.time = 0;
+        E.time = 0; E.burstCount = 0; E.lastBurst = null;
         E.parts.length = 0; E.rockets.length = 0; E.flashes.length = 0; E.smokes.length = 0; E.bursts.length = 0;
         if (clearTrail !== false) {
           tctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -687,6 +687,9 @@
         }
         // 환경광·수면 반영용 활성 폭발 기록
         E.bursts.push({ x, y, size: R, rgb: mixRgb(basePal.main, basePal.core, 0.2), age: 0, life: 2.6, type });
+        const burstInfo = { index: s.index, x, y, designX: s.x1, designY: s.y, size: R, type, pal: palKey, n, time: E.time };
+        E.burstCount += 1; E.lastBurst = burstInfo;
+        if (typeof E.opts.onBurst === 'function') { try { E.opts.onBurst(burstInfo); } catch (err) { /* 연출 콜백 오류는 무시 */ } }
       },
 
       _clearTrail() {
@@ -963,14 +966,73 @@
       drawFireworksOnly(ctx, w, h) {
         const W = w || ctx.canvas.width, H = h || ctx.canvas.height;
         const t = E.time;
-        const s = Math.max(W / DESIGN_W, H / DESIGN_H);
-        const ox = (W - DESIGN_W * s) / 2, oy = (H - DESIGN_H * s) / 2;
         const endFade = clamp((LOOP_SECONDS - t) / 0.30, 0, 1);
+        // 어떤 화면 비율에서도 잘리지 않는 contain 맞춤 — 마을 위 투명 오버레이로 상공에 띄운다
+        const s = Math.min(W / DESIGN_W, H / DESIGN_H);
+        const ox = (W - DESIGN_W * s) / 2;
+        const oy = Math.max(0, (H - DESIGN_H * s) * 0.08);
         ctx.save();
-        ctx.translate(ox, oy); ctx.scale(s, s);
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 1;
+        ctx.clearRect(0, 0, W, H);
+        ctx.translate(ox, oy);
+        ctx.scale(s, s);
+
+        // 1) 개화 주변의 옅은 상공 환경광 (마을 색조를 해치지 않게 매우 은은하게)
         ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < E.bursts.length; i++) {
+          const b = E.bursts[i];
+          const e = Math.exp(-b.age * 1.75) * endFade;
+          const a = 0.075 * e * (b.size / 190);
+          if (a <= 0.004) continue;
+          const sp = haloSprite(b.rgb);
+          const r = b.size * 3.1;
+          ctx.globalAlpha = clamp(a, 0, 1);
+          ctx.drawImage(sp, b.x - r, b.y - r, r * 2, r * 2);
+        }
+        ctx.globalAlpha = 1;
+
+        // 2) 잔상 트레일(상승 로켓·꼬리·섬광·연기) — 투명 레이어 그대로 합성
         ctx.globalAlpha = endFade * E.opts.trailAlpha;
         ctx.drawImage(E.trailCanvas, 0, 0, DESIGN_W, DESIGN_H);
+        ctx.globalAlpha = 1;
+
+        // 3) 현재 프레임 입자를 한 번 더 선명하게 (작은 화면에서도 또렷한 폭발)
+        const parts = E.parts;
+        const expMul = clamp(1300 / Math.max(1300, parts.length), 0.34, 1);
+        for (let i = 0; i < parts.length; i++) {
+          const p = parts[i];
+          const lt = p.age / p.life;
+          let a = Math.pow(1 - lt, 1.25) * (0.05 + 0.95 * smoothstep(0.04, 0.45, lt)) * 0.82 * p.dim * expMul * endFade;
+          if (p.flicker) {
+            const fl = Math.sin(p.age * 46 + p.phase) * Math.sin(p.age * 17.3 + p.phase * 1.7);
+            a *= fl > -0.15 ? 1 : 0.22;
+          }
+          if (a <= 0.015) continue;
+          const col = lt < 0.4 ? mixRgb(p.rgb, [255, 255, 255], (0.4 - lt) * 0.26) : mixRgb(p.rgb, p.tailRgb, (lt - 0.4) * 0.7);
+          const sp = glowSprite(col);
+          const sz = p.size * (3.8 - 1.15 * lt);
+          ctx.globalAlpha = clamp(a, 0, 1);
+          ctx.drawImage(sp, p.x - sz / 2, p.y - sz / 2, sz, sz);
+        }
+        ctx.globalAlpha = 1;
+
+        // 4) 광장·연못 위에 번지는 폭발 빛 반사 (살아 있는 마을 바닥에만 가볍게 얹음)
+        for (let i = 0; i < E.bursts.length; i++) {
+          const b = E.bursts[i];
+          const e = Math.exp(-b.age * 2.0) * endFade;
+          const a = 0.075 * e * (b.size / 190);
+          if (a <= 0.004) continue;
+          const sp = haloSprite(b.rgb);
+          const rx = b.size * 2.2, ry = b.size * 0.48;
+          ctx.save();
+          ctx.translate(clamp(b.x, 90, DESIGN_W - 90), GROUND_Y + 18);
+          ctx.scale(1, ry / rx);
+          ctx.globalAlpha = clamp(a, 0, 1);
+          ctx.drawImage(sp, -rx, -rx, rx * 2, rx * 2);
+          ctx.restore();
+        }
         ctx.globalAlpha = 1;
         ctx.globalCompositeOperation = 'source-over';
         ctx.restore();

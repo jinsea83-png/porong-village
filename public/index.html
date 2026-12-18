@@ -87,9 +87,10 @@
           <button type="button" class="style-card" data-style="fox"><img src="/assets/char_fox.png" alt="아기 여우"><b>아기 여우</b></button>
         </div>
         <div class="avatar-row">
-          <div class="avatar-preview"><canvas id="joinPreview" width="72" height="82"></canvas></div>
+          <div class="avatar-preview" id="lobbyAvatarPreview"><canvas id="joinPreview" width="72" height="82"></canvas><span class="rare-sparkles" aria-hidden="true"><i>✦</i><i>✧</i><i>✦</i><i>✧</i></span></div>
           <div class="avatar-opts">
             <button type="button" class="btn dice-roll" id="lobbyDice">🎲 랜덤 뽑기 <small>외형·색·직업</small></button>
+            <div class="rare-badge hidden" id="lobbyRareBadge" role="status"><span>✨ 5% 히든 레어!</span> <b id="lobbyRareName"></b></div>
             <div class="job-chip" id="lobbyJobChip">직업 · <b id="lobbyJob">정원사</b></div>
             <div class="opt-line" id="skinOpts"><span class="opt-label">피부</span></div>
             <div class="opt-line" id="outfitOpts"><span class="opt-label">옷</span></div>
@@ -119,6 +120,8 @@
     </div>
   </div>
   <div id="toast"><div class="t"></div></div>
+  <div id="fishResultCard" class="fish-result-card hidden" role="status" aria-live="polite"></div>
+  <div id="levelUpBanner" class="level-up-banner hidden" role="status" aria-live="polite"></div>
 
   <!-- 상단 왼쪽: 마을 이름·재화 + 참여자·날씨 줄 — 하나의 세로 스택(#topLeft)으로 묶어 절대 겹치지 않게 한다 -->
   <div id="topLeft">
@@ -133,7 +136,7 @@
       </div>
       <button class="round-btn shop" id="btnShop" aria-label="상점" title="상점"><img src="/assets/ui_shop.png" alt=""></button>
     </div>
-    <div id="onlineBar"><span id="connDot" class="dot"></span><span id="onlineText">연결 중…</span><span id="repBadge" class="rep-badge" title="마을 명성">🏅 <b>Lv.1</b><span class="rb-title">새싹 살림꾼</span></span><button type="button" id="envBadge" class="env-badge" aria-label="날씨와 시간대" title="날씨 · 시간대"><span id="wbIcon">☀️</span><span id="wbText">낮 · 맑음</span></button></div>
+    <div id="onlineBar"><span id="connDot" class="dot"></span><span id="onlineText">연결 중…</span><button type="button" id="repBadge" class="rep-badge" title="마을 명성 현황" aria-label="마을 명성 현황 열기">🏅 <b>Lv.1</b><span class="rb-title">새싹 살림꾼</span></button><button type="button" id="envBadge" class="env-badge" aria-label="날씨와 시간대" title="날씨 · 시간대"><span id="wbIcon">☀️</span><span id="wbText">낮 · 맑음</span></button></div>
     <div id="coopMissionBar" class="coop-bar hidden" role="status" aria-label="반짝 협동 미션">
       <span class="cb-ic">🎯</span>
       <span class="cb-title" id="coopMissionTitle">반짝 협동 미션</span>
@@ -211,11 +214,12 @@
   <!-- 🎀 꾸미기 배치/이동 안내 pill -->
   <div id="decorPill" class="build-pill decor-pill hidden">
     <span id="decorPillText">🎀 풀밭 타일을 탭하세요</span>
+    <button type="button" id="decorPillRotate">🔄 회전</button>
     <button type="button" id="decorPillCancel">취소</button>
   </div>
 
   <!-- 하단 오른쪽: 수확 -->
-  <button class="corner-btn big right" id="btnHarvest"><span class="ico"><img src="/assets/ui_greenhouse.png" alt=""></span><span class="lab" id="harvestTxt">수확</span></button>
+  <button class="corner-btn big right" id="btnHarvest"><span class="ico"><img src="/assets/ui_greenhouse.png" alt=""></span><span class="lab" id="harvestTxt">수확</span><i id="ghReadyBadge" class="gh-ready-badge hidden" aria-label="온실 수확 가능 알림">!</i></button>
 
   <!-- 감정 팝오버 -->
   <div id="emoteBar" class="popover">
@@ -258,7 +262,7 @@
   <div id="decorDrawer" class="drawer bottom-left decor-drawer">
     <div class="drawer-head">
       <b>🎀 꾸미기</b>
-      <span class="muted" id="decorHeadSub">마을 명성 Lv.1 · 해금 1/12</span>
+      <span class="muted" id="decorHeadSub">마을 명성 Lv.1 · 해금 3/30</span>
     </div>
     <div class="decor-list" id="decorList"></div>
     <div class="drawer-foot">
@@ -343,6 +347,7 @@
         <button class="tab on" data-tab="gem">✦ 별빛 충전</button>
         <button class="tab" data-tab="coin">🪙 코인 교환</button>
         <button class="tab" data-tab="mat">🌿 자재 구매</button>
+        <button class="tab" data-tab="buyback">🛒 오늘의 매입</button>
         <button class="tab" data-tab="gift">🎁 선물</button>
         <button class="tab" data-tab="fish">🎣 낚시</button>
         <button class="tab" data-tab="pet">🐾 펫</button>
@@ -450,6 +455,22 @@
     <div class="mfoot">
       <span class="muted left">수확한 밭 작물은 🧬 온실 교배소에서 희귀 품종으로!</span>
       <button class="btn ghost" data-close>닫기</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 모달: 밭 작물 시간 단축 ================= -->
+<div class="modal" id="mSpeedUp">
+  <div class="modal-card speedup-card">
+    <div class="mhead"><b>⚡ 작물 시간 단축</b><span class="sub">남은 시간에 비례한 코인으로 즉시 수확 준비 완료!</span></div>
+    <button class="x" data-close>✕</button>
+    <div class="mbody">
+      <p id="speedUpText" class="speedup-text"></p>
+      <p class="muted" id="speedUpSub"></p>
+    </div>
+    <div class="mfoot">
+      <button class="btn ghost" data-close>나중에</button>
+      <button class="btn green" id="speedUpConfirm" type="button">⚡ 지금 단축하기</button>
     </div>
   </div>
 </div>
@@ -984,6 +1005,16 @@
       <button class="btn ghost" data-close>닫기</button>
       <button class="btn green" id="setSave">저장</button>
     </div>
+  </div>
+</div>
+
+<!-- 🏅 마을 명성 현황 — 레벨 로드맵 · 해금 소품 · 레벨업 보상 -->
+<div class="modal" id="mReputation">
+  <div class="modal-card wide rep-card">
+    <div class="mhead"><b>🏅 마을 명성 현황</b><span class="sub">활동으로 명성을 쌓고 Lv.10 포롱 살림 장인이 되어 보세요!</span></div>
+    <button class="x" data-close>✕</button>
+    <div class="mbody" id="repBody"></div>
+    <div class="mfoot"><span class="muted left" id="repFoot"></span><button class="btn ghost" data-close>닫기</button></div>
   </div>
 </div>
 </div><!-- /#app -->

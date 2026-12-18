@@ -132,8 +132,8 @@ const run = async () => {
       rarities.size === 4 && meta.fishing.species.every(s => s.conditionText && s.emoji && s.price > 0));
     check('meta: 🦋 생물 도감 — 24종 · 등급 · 조건', meta.nature?.species?.length === 24 && meta.nature.total === 24
       && meta.nature.species.every(s => s.conditionText && s.rewardText && s.emoji));
-    check('meta: 🏡 마을 명성 — Lv.1~10 · 야외 소품 12종', meta.reputation?.levels?.length === 10 && meta.reputation?.items?.length === 12
-      && meta.reputation.items[0].unlock === 1 && meta.reputation.items[11].unlock === 10);
+    check('meta: 🏡 마을 명성 — Lv.1~10 · 야외 소품 30종(레벨당 3종)', meta.reputation?.levels?.length === 10 && meta.reputation?.items?.length === 30 && meta.reputation.levels.every(l => (l.unlocks || []).length === 3)
+      && meta.reputation.items[0].unlock === 1 && meta.reputation.items[29].unlock === 10 && meta.reputation.items[11].unlock === 4);
     check('meta: 🏗️ 랜드마크 3종(포롱 종탑·꽃분수·해바라기 아치) · 목표 100 · 묶음 3종',
       meta.landmark?.landmarks?.length === 3 && meta.landmark.goal === 100 && meta.landmark.bundles?.length === 3
       && meta.landmark.landmarks.every(l => l.title && l.souvenir?.name));

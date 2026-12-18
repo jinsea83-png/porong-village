@@ -7,6 +7,7 @@ raw/ 폴더의 생성 이미지(흰 배경)를 투명 PNG 스프라이트로 잘
 """
 import os
 import sys
+import colorsys
 from collections import deque
 from PIL import Image, ImageFilter
 
@@ -37,6 +38,11 @@ SPEC = {
     "char_slime": (300, 300, 24),
     "char_mushroom": (300, 300, 24),
     "char_fox": (300, 300, 24),
+    # 5% 히든 레어 3종 — 고해상도 원본을 300px 투명 스프라이트로 정규화
+    # (연한 날개·드레스가 배경으로 지워지지 않게 낮은 허용치, 아래쪽 회색 바닥 그림자는 별도 제거)
+    "rare_starlight_knight": (300, 300, 14),
+    "rare_moon_fairy": (300, 300, 10),
+    "rare_golden_dragon": (300, 300, 14),
     "npc_rabbit": (300, 300, 26),
     "npc_cat": (300, 300, 26),
     "npc_corgi": (300, 300, 26),
@@ -123,6 +129,21 @@ def cutout(path, tol):
     return out
 
 
+def strip_neutral_ground_shadow(im):
+    """아래쪽 32%의 무채색 회색 바닥 그림자만 지운다 — 금빛 갑옷·피부처럼 색이 있는 픽셀은 건드리지 않는다."""
+    w, h = im.size
+    px = im.load()
+    for y in range(int(h * 0.68), h):
+        for x in range(w):
+            r, g, b, a = px[x, y]
+            if not a:
+                continue
+            _, s, v = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)
+            if v > 0.48 and s < 0.13:
+                px[x, y] = (0, 0, 0, 0)
+    return im
+
+
 def fit(im, box, pad=2):
     bb = im.getbbox()
     if bb:
@@ -143,7 +164,10 @@ def main(names):
             print("missing", src)
             continue
         w, h, tol = SPEC.get(name, (300, 300, 26))
-        im = fit(cutout(src, tol), (w, h))
+        cut = cutout(src, tol)
+        if name.startswith("rare_") and name != "rare_moon_fairy":
+            cut = strip_neutral_ground_shadow(cut)
+        im = fit(cut, (w, h))
         dst = os.path.join(OUT, name + ".png")
         im.save(dst, optimize=True)
         items.append((name, im))

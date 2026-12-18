@@ -21,7 +21,7 @@ import {
   CROPS, CROP_ORDER, GARDEN_PLOTS, MAX_WATERS, CROP_GROW_SCALE, STARTER_CROPS,
   RARE_BREEDS, RARE_BY_KEY, RARITIES, CRAFT_RECIPES, ITEM_INFO, ITEM_ORDER,
   GH_LEVELS, GH_PRESETS, GH_PRESET_ORDER, GREENHOUSE_MAX_LEVEL, slotsForLevel, RARE_PLANTS, RARE_PLANT_ORDER,
-  PRESET_BONUS_PCT, AURA_BONUS_PCT, plantInfoOf, auraMatches,
+  PRESET_BONUS_PCT, AURA_BONUS_PCT, plantInfoOf, auraMatches, speedUpCostMs,
   greenhouseOf, addCrop, findBreed, breedChance, gardenView, greenhouseMeta, farmGrowMs, farmRegrowMs
 } from './greenhouse.js';
 import { requestsOf, requestsView, deliverRequest, claimRequest, requestsMeta, REQUESTS_PER_DAY } from './requests.js';
@@ -41,7 +41,7 @@ import {
 import {
   REP_LEVELS, REP_MAX_LEVEL, REP_POINTS, DECOR_ITEMS, DECOR_BY_ID, DECOR_ORDER, DECOR_LIMIT,
   ensureRep, freshRepState, addRep, levelUpText, repView, decorView, reputationMeta,
-  decorPlace, decorMove, decorRemove, dropDecorOnTiles, unlockedItems, unlocksForLevel, levelInfo
+  decorPlace, decorMove, decorRemove, decorRotate, decorToggleActive, dropDecorOnTiles, unlockedItems, unlocksForLevel, levelInfo
 } from './reputation.js';
 import {
   LANDMARKS, LANDMARK_ORDER, LANDMARK_SITE, LANDMARKS as LM_DEFS, LANDMARK_GOAL, LANDMARK_BUNDLES, LANDMARK_BUNDLE_ORDER,
@@ -67,7 +67,7 @@ import {
 } from './pets.js';
 export { CROPS, CROP_ORDER, GARDEN_PLOTS, RARE_BREEDS, RARE_BY_KEY, RARITIES, CRAFT_RECIPES, ITEM_INFO, ITEM_ORDER, greenhouseMeta, gardenView, findBreed, breedChance };
 export { kstDate, kstWeekKey, kstMinutes };
-export { GH_LEVELS, GH_PRESETS, GH_PRESET_ORDER, GREENHOUSE_MAX_LEVEL, RARE_PLANTS, slotsForLevel, plantInfoOf };
+export { GH_LEVELS, GH_PRESETS, GH_PRESET_ORDER, GREENHOUSE_MAX_LEVEL, RARE_PLANTS, slotsForLevel, plantInfoOf, speedUpCostMs };
 export { requestsOf, requestsView, requestsMeta, REQUESTS_PER_DAY, lettersView, maybeAwardLetter, DAILY_TALK_CAP, DAILY_CAP_MSG, LETTER_REWARD_AT };
 export { COOP, TUTORIAL_STEPS, TUTORIAL_REWARD, TUTORIAL_REWARD_TEXT };
 export { tutorialView, guestbookView, coopView };
@@ -113,6 +113,13 @@ export const CONFIG = {
 
 /* 캐릭터 외형(스타일) — 누구나 자유롭게 고르는 스프라이트. 가족 역할과 무관하다. */
 const STYLE_ORDER = ['gardener', 'florist', 'traveler', 'leaf', 'slime', 'mushroom', 'fox'];
+/* 5% 히든 레어 외형 — #styleGrid 에서 직접 고를 수 없고, 로비 🎲 랜덤 뽑기에서만 5% 확률로 등장한다. */
+const RARE_STYLE_ORDER = ['starlight_knight', 'moon_fairy', 'golden_dragon'];
+const RARE_STYLE_INFO = {
+  starlight_knight: { key: 'starlight_knight', label: '별빛 기사', emoji: '✨', sprite: 'rare_starlight_knight', rare: true },
+  moon_fairy: { key: 'moon_fairy', label: '달빛 요정', emoji: '🌙', sprite: 'rare_moon_fairy', rare: true },
+  golden_dragon: { key: 'golden_dragon', label: '황금 드래곤', emoji: '👑', sprite: 'rare_golden_dragon', rare: true }
+};
 const STYLE_INFO = {
   gardener: { key: 'gardener', label: '정원사', emoji: '🌿', sprite: 'char_gardener' },
   florist: { key: 'florist', label: '꽃지기', emoji: '🌸', sprite: 'char_florist' },
@@ -120,7 +127,8 @@ const STYLE_INFO = {
   leaf: { key: 'leaf', label: '잎새', emoji: '🍃', sprite: 'char_leaf' },
   slime: { key: 'slime', label: '새싹 슬라임', emoji: '💚', sprite: 'char_slime' },
   mushroom: { key: 'mushroom', label: '버섯 요정', emoji: '🍄', sprite: 'char_mushroom' },
-  fox: { key: 'fox', label: '아기 여우', emoji: '🦊', sprite: 'char_fox' }
+  fox: { key: 'fox', label: '아기 여우', emoji: '🦊', sprite: 'char_fox' },
+  ...RARE_STYLE_INFO
 };
 
 /* 관계 태그 설정은 없앴다 — 방 코드·닉네임·캐릭터 외형만 고른다. */
@@ -129,7 +137,7 @@ const NICK_SUGGESTIONS = ['포롱이', '민들레', '해바라기', '구름', '�
 const JOB_POOL = ['정원사', '꽃지기', '나무꾼', '연금술사', '탐험가', '온실 관리인', '새싹 돌보미', '별빛 채집가', '씨앗 상인', '허브 요리사', '물길지기', '바람 손님'];
 const DEFAULT_NICK = '포롱이';
 
-export { STYLE_INFO, STYLE_ORDER, NICK_SUGGESTIONS, JOB_POOL, PRESETS, PRESET_ORDER, OPS, MAT_INFO, LANGS };
+export { STYLE_INFO, STYLE_ORDER, RARE_STYLE_INFO, RARE_STYLE_ORDER, NICK_SUGGESTIONS, JOB_POOL, PRESETS, PRESET_ORDER, OPS, MAT_INFO, LANGS };
 
 /* ---------- 날짜(한국 시간) — dates.js 에서 공유 ---------- */
 
@@ -538,6 +546,7 @@ export function meView(p) {
     job: p.job || JOB_POOL[0],
     autoTranslate: p.autoTranslate,
     gems: p.gems, coins: p.coins, mats: p.mats, rare: p.rare,
+    shopBuyback: shopBuybackView(p),
     preset: p.preset, presetName: PRESETS[p.preset]?.name || p.preset, seed: p.seed,
     water: Number(waterRatio(p.map.tiles).toFixed(3)),
     harvestAt: p.harvestAt,
@@ -1277,6 +1286,32 @@ export function tendCrop(p, r, plotIdx, pos) {
   };
 }
 
+/** ⚡ 화단 작물 시간 단축 — 남은 시간에 비례한 코인을 내고 즉시 수확 준비 완료 */
+export function speedUpCrop(p, r, plotIdx, pos) {
+  const idx = Number(plotIdx);
+  const g = greenhouseOf(p);
+  const pl = g.plots[idx];
+  if (!pl) return { ok: false, error: '그 화분에는 작물이 없어요.' };
+  const chk = checkWalkHarvest(p, pos, GH, greenhouseStands());
+  if (!chk.ok) return chk;
+  const now = Date.now();
+  const remain = Math.max(0, pl.endAt - now);
+  if (remain <= 0) return { ok: false, error: '이미 다 자랐어요! 수확해 보세요.' };
+  const cost = speedUpCostMs(remain);
+  if ((p.coins || 0) < cost) return { ok: false, code: 'no-coin', error: `코인이 부족해요. (필요 🪙${cost})` };
+  p.coins -= cost;
+  pl.endAt = now;
+  saveSoon();
+  const c = plantInfoOf(pl.crop) || CROPS.basil;
+  return {
+    ok: true, cost, events: [
+      { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
+      { toPlayer: p.id, msg: { t: 'garden', garden: gardenView(p) } },
+      { toPlayer: p.id, msg: { t: 'toast', text: `⚡ ${c.name} 시간 단축 완료! (-🪙${cost}) 즉시 수확 준비 완료!`, kind: 'good' } }
+    ]
+  };
+}
+
 export function harvestCrop(p, r, plotIdx, pos) {
   const idx = Number(plotIdx);
   const g = greenhouseOf(p);
@@ -1359,6 +1394,8 @@ export function breedCrops(p, r, aKey, bKey, pos, rollFn, opt = {}) {
   if (success) {
     g.crops[breed.key] = (g.crops[breed.key] || 0) + 1;
     if (!g.discovered.includes(breed.key)) { g.discovered.push(breed.key); isNew = true; }
+    // 교배 성공 = 새로운 품종의 씨앗도 함께 얻는다 — 바로 희귀 씨앗으로 심을 수 있게 🌰 +1
+    p.rareSeeds = (p.rareSeeds || 0) + 1;
   } else {
     g.crops[b] = (g.crops[b] || 0) + 1; // 실패 보정: 재료 B 1개 반환
   }
@@ -1373,16 +1410,17 @@ export function breedCrops(p, r, aKey, bKey, pos, rollFn, opt = {}) {
       toPlayer: p.id,
       msg: {
         t: 'breed-result', success, isNew, chance, a, b, presetBonus, auraBonus, bonusText: bonusTxt,
+        rareSeedsAwarded: success ? 1 : 0, rareSeeds: p.rareSeeds || 0,
         breed: { ...breedV, rarityLabel: rarity.label, rarityEmoji: rarity.emoji },
         refunded: success ? null : b
       }
     },
     { toPlayer: p.id, msg: { t: 'toast', text: success
-      ? `✨ ${breed.name} 교배 성공!${isNew ? ' 🆕 도감에 등록됐어요!' : ` 보유 ×${g.crops[breed.key]}`}${bonusTxt ? ` (${bonusTxt})` : ''}`
+      ? `✨ ${breed.name} 교배 성공! 🌰 희귀 씨앗 +1${isNew ? ' · 🆕 도감에 등록됐어요!' : ` · 보유 ×${g.crops[breed.key]}`}${bonusTxt ? ` (${bonusTxt})` : ''}`
       : `🍃 교배 실패… ${infoB.name} 1개는 돌려받았어요. 다시 도전해 보세요!`, kind: success ? 'good' : 'bad' } },
     ...repEvents(p, addRep(p, REP_POINTS.breed, 'breed'))
   ];
-  return { ok: true, success, isNew, chance, presetBonus, auraBonus, breed: breedV, events };
+  return { ok: true, success, isNew, chance, presetBonus, auraBonus, rareSeedsAwarded: success ? 1 : 0, rareSeeds: p.rareSeeds || 0, breed: breedV, events };
 }
 
 /* ---------- NPC 최애 선물 제작 ----------
@@ -1570,12 +1608,74 @@ export function farmHarvest(p, r, idx, pos, weather, owner) {
   };
 }
 
+/* ---------- ⚡ 야외 밭 시간 단축 (남은 시간 비례 코인) ---------- */
+export function speedUpFarm(p, r, idx, pos) {
+  idx = Number(idx);
+  if (!Number.isInteger(idx) || idx < 0 || idx >= MAP_TILES) return { ok: false, error: '밭을 찾을 수 없어요.' };
+  const farm = farmOf(p);
+  const f = farm[idx];
+  if (!f || !f.crop) return { ok: false, error: '빈 밭이에요.' };
+  const x = idx % MAP_N, y = Math.floor(idx / MAP_N);
+  const chk = checkWalkHarvestOn(p.map, pos, [[x, y]], standNeighbors(x, y));
+  if (!chk.ok) return chk;
+  const now = Date.now();
+  const remain = Math.max(0, (f.readyAt || 0) - now);
+  if (remain <= 0) return { ok: false, error: '이미 다 자랐어요! 수확해 보세요.' };
+  const cost = speedUpCostMs(remain);
+  if ((p.coins || 0) < cost) return { ok: false, code: 'no-coin', error: `코인이 부족해요. (필요 🪙${cost})` };
+  p.coins -= cost;
+  f.readyAt = now;
+  saveSoon();
+  const c = CROPS[f.crop] || CROPS.basil;
+  return {
+    ok: true, cost, events: [
+      { toPlace: p.id, msg: { t: 'farm', ownerId: p.id, farm } },
+      { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
+      { toPlayer: p.id, msg: { t: 'toast', text: `⚡ 밭 ${c.name} 시간 단축 완료! (-🪙${cost}) 즉시 수확 준비 완료!`, kind: 'good' } }
+    ]
+  };
+}
+
 /* ---------- 상점(모의 결제) ---------- */
 const GEM_PACKS = [
   { id: 'g100', gems: 100, price: 1200 },
   { id: 'g300', gems: 330, price: 3300 },
   { id: 'g1000', gems: 1150, price: 9900 }
 ];
+
+/* ---------- 🛒 맵 내 상점 — 매일 1종류 랜덤 매입 (난이도별 기본가 + 명성 Lv 보너스) ---------- */
+const SHOP_BUYBACK_BASE = {
+  basil: 35, strawberry: 60, lavender: 100, goldapple: 180,
+  dewberry: 260, moonlav: 320, sunsetbloom: 380, starmint: 340,
+  goldberry: 480, glasslav: 520, rubyberry: 600, rainbowcrown: 820
+};
+function buybackHash(str) {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return h >>> 0;
+}
+export function shopBuybackItem(seed = 0, now = Date.now()) {
+  const pool = [...CROP_ORDER, ...RARE_PLANT_ORDER];
+  const idx = buybackHash(`${kstDate(new Date(now))}|${seed || 0}|porong-shop-buyback-v1`) % pool.length;
+  const key = pool[idx];
+  const info = CROPS[key] || RARE_PLANTS[key] || CROPS.basil;
+  return { kind: 'crop', key, name: info.name, emoji: info.emoji, rare: !!RARE_PLANTS[key], basePrice: SHOP_BUYBACK_BASE[key] || 50 };
+}
+export function shopBuybackView(p, now = Date.now()) {
+  const item = shopBuybackItem(p.seed || 0, now);
+  const level = Math.max(1, Number(p.rep?.level) || 1);
+  const bonusPct = Math.max(0, (level - 1) * 10);
+  const bonusCoins = Math.round(item.basePrice * bonusPct / 100);
+  const sb = p.shopBuyback || {};
+  const soldToday = sb.date === kstDate(new Date(now)) ? (sb.sold || 0) : 0;
+  return {
+    date: kstDate(new Date(now)), ...item,
+    level, bonusPct, bonusCoins, price: item.basePrice + bonusCoins,
+    owned: (p.garden?.crops?.[item.key]) || 0,
+    soldToday,
+    resetsAt: (() => { const ds = kstDate(new Date(now)); const [y, m, d] = ds.split('-').map(Number); return Date.UTC(y, m - 1, d + 1, 0, 0, 0) - 9 * 3600 * 1000; })()
+  };
+}
 
 export function shop(p, r, action, arg) {
   resetDaily(p);
@@ -1592,11 +1692,9 @@ export function shop(p, r, action, arg) {
     };
   }
   if (action === 'coin') {
-    const want = Math.min(200, Math.max(0, Number(arg) || 0));
+    const want = Math.min(5000, Math.max(0, Number(arg) || 0));
     if (want <= 0) return { ok: false, error: '교환할 코인 수를 골라 주세요.' };
-    const left = CONFIG.dailyCoinExchange - p.exchange.spent;
-    if (left <= 0) return { ok: false, error: '오늘 코인 교환 한도(200🪙)를 다 썼어요. 내일 다시 오세요.' };
-    const coins = Math.min(want, left);
+    const coins = want; // 일일 교환 한도 없음 — 별빛 보석이 충분하면 자유롭게 교환
     const gemCost = Math.ceil(coins / CONFIG.gemPerCoin);
     if (p.gems < gemCost) return { ok: false, error: `별빛 보석이 부족해요. (필요 ✦${gemCost})` };
     p.gems -= gemCost; p.coins += coins; p.exchange.spent += coins;
@@ -1604,7 +1702,39 @@ export function shop(p, r, action, arg) {
     return {
       ok: true, events: [
         { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
-        { toPlayer: p.id, msg: { t: 'toast', text: `✦${gemCost} → 🪙${coins} 교환 완료 (오늘 ${p.exchange.spent}/200)`, kind: 'good' } }
+        { toPlayer: p.id, msg: { t: 'toast', text: `✦${gemCost} → 🪙${coins} 교환 완료`, kind: 'good' } }
+      ]
+    };
+  }
+  if (action === 'rare_seed') {
+    const discovered = p.garden?.discovered || [];
+    if (!discovered.length) return { ok: false, code: 'locked', error: '🔒 교배소에서 희귀 작물을 먼저 오픈해 주세요.' };
+    const cost = 120;
+    if ((p.coins || 0) < cost) return { ok: false, error: `코인이 부족해요. (필요 🪙${cost})` };
+    p.coins -= cost;
+    p.rareSeeds = (p.rareSeeds || 0) + 1;
+    saveSoon();
+    return {
+      ok: true, events: [
+        { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
+        { toPlayer: p.id, msg: { t: 'toast', text: `🌰 희귀 씨앗 +1 (-🪙${cost}) — 오픈한 희귀 품종에 심어 보세요!`, kind: 'good' } }
+      ]
+    };
+  }
+  if (action === 'buyback_sell') {
+    const view = shopBuybackView(p);
+    if ((p.garden?.crops?.[view.key] || 0) < 1) return { ok: false, code: 'no-item', error: `오늘의 매입 상품(${view.emoji} ${view.name})이 없어요.` };
+    p.garden.crops[view.key] -= 1;
+    p.coins = (p.coins || 0) + view.price;
+    const today = kstDate();
+    const sb = p.shopBuyback && p.shopBuyback.date === today ? p.shopBuyback : (p.shopBuyback = { date: today, sold: 0 });
+    sb.sold = (sb.sold || 0) + 1;
+    saveSoon();
+    return {
+      ok: true, sold: { key: view.key, name: view.name, basePrice: view.basePrice, bonusPct: view.bonusPct, price: view.price }, events: [
+        { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
+        { toPlayer: p.id, msg: { t: 'garden', garden: gardenView(p) } },
+        { toPlayer: p.id, msg: { t: 'toast', text: `🛒 ${view.emoji} ${view.name} 1개 매입! 🪙+${view.price} (기본 ${view.basePrice} + 🏅Lv.${view.level} 보너스 +${view.bonusPct}%)`, kind: 'good' } }
       ]
     };
   }
@@ -1937,7 +2067,7 @@ export { pushSysChat };
 function repEvents(p, res) {
   const out = [];
   if (res && res.leveled) {
-    out.push({ toPlayer: p.id, msg: { t: 'rep-up', rep: repView(p), levelsUp: res.levelsUp, unlocks: res.unlocks, title: res.title } });
+    out.push({ toPlayer: p.id, msg: { t: 'rep-up', rep: repView(p), levelsUp: res.levelsUp, unlocks: res.unlocks, title: res.title, rewards: res.rewards || null, rewardList: res.rewardList || [] } });
     out.push({ toPlayer: p.id, msg: { t: 'toast', text: levelUpText(res), kind: 'good' } });
   }
   return out;
@@ -1986,7 +2116,7 @@ export function fishReel(p, r, castId, posMsg) {
   const events = [];
   if (!out.success) {
     events.push({ toPlayer: p.id, msg: { t: 'fish-result', success: false, castId: out.castId, dist: out.dist, zoneHalf: out.zoneHalf } });
-    events.push({ toPlayer: p.id, msg: { t: 'toast', text: '🎣 아쉽다! 타이밍이 살짝 어긋나 물고기가 도망갔어요.', kind: 'bad' } });
+    events.push({ toPlayer: p.id, msg: { t: 'toast', text: '💦 앗! 물고기가 미끼만 물고 도망갔어요!', kind: 'bad' } });
     return { ok: true, success: false, events };
   }
   const f = out.fish;
@@ -2052,8 +2182,8 @@ export function creatureObserveMsg(p, r, payload, pos) {
 }
 
 /* ---------- 🏡 S2. 명성 · 꾸미기 소품 ---------- */
-export function decorPlaceMsg(p, r, item, x, y) {
-  const out = decorPlace(p, item, x, y);
+export function decorPlaceMsg(p, r, item, x, y, rot = 0) {
+  const out = decorPlace(p, item, x, y, Date.now(), rot);
   if (!out.ok) return out;
   saveSoon();
   const it = out.item;
@@ -2066,8 +2196,8 @@ export function decorPlaceMsg(p, r, item, x, y) {
     ]
   };
 }
-export function decorMoveMsg(p, r, id, x, y) {
-  const out = decorMove(p, id, x, y);
+export function decorMoveMsg(p, r, id, x, y, rot = null) {
+  const out = decorMove(p, id, x, y, rot);
   if (!out.ok) return out;
   if (out.unchanged) return { ok: true, unchanged: true, decor: out.decor, events: [] };
   saveSoon();
@@ -2076,6 +2206,31 @@ export function decorMoveMsg(p, r, id, x, y) {
     events: [
       { toPlace: p.id, msg: { t: 'decor', ownerId: p.id, decor: decorView(p), placedBy: p.nick } },
       { toPlayer: p.id, msg: { t: 'toast', text: `🎀 ${out.item ? out.item.emoji + ' ' + out.item.name : '소품'} 옮겼어요!`, kind: 'good' } }
+    ]
+  };
+}
+export function decorRotateMsg(p, r, id, rot = null) {
+  const out = decorRotate(p, id, rot);
+  if (!out.ok) return out;
+  saveSoon();
+  return {
+    ok: true, decor: out.decor,
+    events: [
+      { toPlace: p.id, msg: { t: 'decor', ownerId: p.id, decor: decorView(p) } },
+      { toPlayer: p.id, msg: { t: 'toast', text: `🔄 ${out.item ? out.item.emoji + ' ' + out.item.name : '소품'} 방향 회전!`, kind: '' } }
+    ]
+  };
+}
+export function decorToggleMsg(p, r, id) {
+  const out = decorToggleActive(p, id);
+  if (!out.ok) return out;
+  saveSoon();
+  const def = out.item, on = out.decor.active;
+  return {
+    ok: true, decor: out.decor,
+    events: [
+      { toPlace: p.id, msg: { t: 'decor', ownerId: p.id, decor: decorView(p) } },
+      { toPlayer: p.id, msg: { t: 'toast', text: `${def ? def.emoji + ' ' + def.name : '소품'} ${on ? '켜짐 ✨' : '꺼짐 🌙'}`, kind: on ? 'good' : '' } }
     ]
   };
 }

@@ -289,10 +289,10 @@ def main():
         ok("A: 활동(낚시·생물 관찰)으로 마을 명성 점수 누적 · Lv.1~10", rep_now["score"] > 0 and 1 <= rep_now["level"] <= 10 and rep_now["maxLevel"] == 10, json.dumps({k: rep_now[k] for k in ("score", "level", "title")}, ensure_ascii=False))
         pageA.click("#btnDecor")
         pageA.wait_for_timeout(500)
-        ok("A: 🎀 꾸미기 드로어 — 소품 12종 · Lv.1 해금 1종(나무 벤치) 배치 버튼 · 잠긴 11종",
-           pageA.is_visible("#decorDrawer") and pageA.locator("#decorList .decor-card").count() == 12
-           and pageA.locator("#decorList .decor-card:not(.locked) .dc-place-btn").count() == 1
-           and pageA.locator("#decorList .decor-card.locked").count() == 11)
+        ok("A: 🎀 꾸미기 드로어 — 소품 30종 · Lv.1 해금 3종(나무 벤치 등) 배치 버튼 · 잠긴 27종",
+           pageA.is_visible("#decorDrawer") and pageA.locator("#decorList .decor-card").count() == 30
+           and pageA.locator("#decorList .decor-card:not(.locked) .dc-place-btn").count() == 3
+           and pageA.locator("#decorList .decor-card.locked").count() == 27)
         shot(pageA, "09_decor_drawer.png")
         pageA.locator("#decorList .decor-card:not(.locked) .dc-place-btn").first.click()
         pageA.wait_for_timeout(300)

@@ -117,10 +117,16 @@ export const CRAFT_RECIPES = [
 /* ---------- 온실 전용 · 계절 초월 희귀 작물 재배 (발견한 희귀 품종을 화단에 심는다) ----------
    희귀 씨앗 1개 + 코인으로 심고, 다 자라면 그 희귀 작물을 수확한다. 야외 밭에서는 자라지 않는다. */
 export const RARE_PLANT_SPEC = {
-  R: { growMs: 90000, coins: 60, rewardCoins: 80 },
-  SR: { growMs: 150000, coins: 120, rewardCoins: 160 },
-  UR: { growMs: 240000, coins: 240, rewardCoins: 320 }
+  R: { growMs: 300000, coins: 60, rewardCoins: 80 },     // 5분
+  SR: { growMs: 600000, coins: 120, rewardCoins: 160 },  // 10분
+  UR: { growMs: 900000, coins: 240, rewardCoins: 320 }   // 15분
 };
+/** 남은 성장 시간에 비례한 코인 시간 단축 비용 — 1분당 약 18코인, 최소 5코인 */
+export function speedUpCostMs(remainMs) {
+  const sec = Math.max(0, Math.ceil(Number(remainMs || 0) / 1000));
+  if (sec <= 0) return 0;
+  return Math.max(5, Math.ceil(sec / 10) * 3);
+}
 export const RARE_PLANTS = {};
 for (const b of RARE_BREEDS) {
   const spec = RARE_PLANT_SPEC[b.rarity];
@@ -328,7 +334,8 @@ export function gardenView(p, now = Date.now()) {
       key: rp.key, name: rp.name, emoji: rp.emoji, sprite: rp.sprite, rarity: rp.rarity,
       coins: rp.coins, needRareSeed: rp.needRareSeed, haveRareSeed: p.rareSeeds || 0,
       growMs: rp.growMs, preferred: rp.preferred, preferredName: GH_PRESETS[rp.preferred]?.name || '',
-      discovered: g.discovered.includes(b.key), owned: g.crops[b.key] || 0
+      discovered: g.discovered.includes(b.key), owned: g.crops[b.key] || 0,
+      growLabel: `${Math.round(rp.growMs / 60000)}분`
     };
   });
   return {

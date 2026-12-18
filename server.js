@@ -13,14 +13,14 @@ import {
   profile, publicPlayers, CONFIG, PRESETS, PRESET_ORDER, OPS, MAT_INFO,
   STYLE_INFO, STYLE_ORDER, NICK_SUGGESTIONS, JOB_POOL,
   claimMission, checkIn, missionsView, gardenView, plantCrop, tendCrop, harvestCrop,
-  breedCrops, craftGift, greenhouseMeta, farmPlant, farmHarvest,
+  breedCrops, craftGift, greenhouseMeta, farmPlant, farmHarvest, speedUpCrop, speedUpFarm,
   setGreenhousePreset, upgradeGreenhouse, requestDeliver, requestClaim, requestsView, requestsMeta, lettersView,
   GH_LEVELS, GH_PRESETS, GH_PRESET_ORDER,
   bumpMission, CROPS, ATTEND_DAYS, GARDEN_PLOTS, RARE_BREEDS, CRAFT_RECIPES,
   talkNpc, chooseNpc, talkNpcAt, chooseNpcAt, giftNpc, claimGift, party, advanceNpcDay, npcMeta, townhallView,
   visitByCode, findPlayerByFriendCode, normalizeFriendCode, resolvePlace,
   rodAction, fishCast, fishReel, fishSellMsg, fishGiftNpc, creatureObserveMsg,
-  decorPlaceMsg, decorMoveMsg, decorRemoveMsg, landmarkStartMsg, landmarkContributeMsg, grantLandmarkReward,
+  decorPlaceMsg, decorMoveMsg, decorRemoveMsg, decorRotateMsg, decorToggleMsg, landmarkStartMsg, landmarkContributeMsg, grantLandmarkReward,
   muralPaintMsg, muralSaveMsg, beatStartMsg, beatHitMsg, beatFinishTick, noteRep,
   fishingMeta, creatureMeta, reputationMeta, landmarkMeta, muralMeta, beatMeta, beatView, muralView,
   FISH_TOTAL, CREATURE_TOTAL, BEAT, REP_POINTS, repView,
@@ -809,6 +809,18 @@ wss.on('connection', (ws, req) => {
           return;
         }
 
+        case 'speedup_crop': {
+          const out = speedUpCrop(p, r, msg.plot, prs ? { x: prs.x, y: prs.y } : null);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'speedup_farm': {
+          const out = speedUpFarm(p, r, Number(msg.idx), prs ? { x: prs.x, y: prs.y } : null);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
         case 'garden': {
           return send(ws, { t: 'garden', garden: gardenView(p) });
         }
@@ -1130,7 +1142,7 @@ wss.on('connection', (ws, req) => {
         case 'decor_place': {
           const v = resolveSocketVillage(ws);
           if (!v || v.owner.id !== p.id) return send(ws, { t: 'toast', text: '🎀 꾸미기 배치는 내 마을에서만 할 수 있어요.', kind: 'bad', code: 'not-home' });
-          const out = decorPlaceMsg(p, r, msg.item, msg.x, msg.y);
+          const out = decorPlaceMsg(p, r, msg.item, msg.x, msg.y, msg.rot || 0);
           if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
           return dispatchEvents(out.events, r.code);
         }
@@ -1138,7 +1150,23 @@ wss.on('connection', (ws, req) => {
         case 'decor_move': {
           const v = resolveSocketVillage(ws);
           if (!v || v.owner.id !== p.id) return send(ws, { t: 'toast', text: '🎀 꾸미기는 내 마을에서만 할 수 있어요.', kind: 'bad', code: 'not-home' });
-          const out = decorMoveMsg(p, r, msg.id, msg.x, msg.y);
+          const out = decorMoveMsg(p, r, msg.id, msg.x, msg.y, msg.rot === undefined ? null : msg.rot);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'decor_rotate': {
+          const v = resolveSocketVillage(ws);
+          if (!v || v.owner.id !== p.id) return send(ws, { t: 'toast', text: '🎀 꾸미기는 내 마을에서만 할 수 있어요.', kind: 'bad', code: 'not-home' });
+          const out = decorRotateMsg(p, r, msg.id, msg.rot === undefined ? null : msg.rot);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'decor_toggle': {
+          const v = resolveSocketVillage(ws);
+          if (!v || v.owner.id !== p.id) return send(ws, { t: 'toast', text: '🎀 꾸미기는 내 마을에서만 할 수 있어요.', kind: 'bad', code: 'not-home' });
+          const out = decorToggleMsg(p, r, msg.id);
           if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
           return dispatchEvents(out.events, r.code);
         }

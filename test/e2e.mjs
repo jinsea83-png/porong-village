@@ -19,6 +19,7 @@ import {
 import { generateVillage, blockProtected, blockTiles, BLOCK, MAP_N, blockCount, MAP_TILES, PLAZA, GH, isVillageRoad, isYardTile, isFarmTile, FARM_PLOTS, PRESET_ORDER, countWater } from '../src/terrain.js';
 import { ensureNpcState, DAILY_TALK_CAP, DAILY_CAP_MSG, GIFT_ITEMS, GIFT_ORDER } from '../src/npc.js';
 import { COOP, TUTORIAL_STEPS, TUTORIAL_REWARD, TUTORIAL_REWARD_TEXT, MISSION_DEFS, NPC_ASK_REWARD, GUESTBOOK_STAMPS, TUTORIAL_REWARD_TEXT as TUT_TEXT, giftApply } from '../src/coop.js';
+import { levelReward } from '../src/reputation.js';
 
 const PORT = 4311;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -1142,10 +1143,14 @@ const run = async () => {
         const farmFx = await a.waitFor('fx', 4000, m => m.kind === 'farm' && m.idx === idx, mFarm).catch(() => null);
         const farmMsg = await a.waitFor('farm', 4000, null, mFarm).catch(() => null);
         const farmYou = await a.waitFor('you', 4000, null, mFarm).catch(() => null);
+        const repLvBeforeFarm = wF0.welcome.me.rep?.level || 1;
+        const repLvAfterFarm = farmYou?.me?.rep?.level || repLvBeforeFarm;
+        let lvRewardCoins = 0, lvRewardFlowerSeeds = 0;
+        if (repLvAfterFarm > repLvBeforeFarm) for (let lv = repLvBeforeFarm + 1; lv <= repLvAfterFarm; lv++) { const rw = levelReward(lv); lvRewardCoins += rw.coins; lvRewardFlowerSeeds += rw.flowerSeeds; }
         check('밭 작물 탭 → 걸어가서 수확(보유 작물 +1 · 코인 +15 · 꽃씨 +1) + 팝 fx',
           !!farmFx && farmFx.crop === cropKey && !!farmYou && (farmYou.me.garden.crops[cropKey] || 0) === before + 1
-          && farmYou.me.coins === coinsBeforeFarm + 15 && farmYou.me.mats.seed === seedBeforeFarm + 1,
-          JSON.stringify(farmFx && { crop: farmFx.crop, coins: farmFx.coins, seed: farmFx.seed }));
+          && farmYou.me.coins === coinsBeforeFarm + 15 + lvRewardCoins && farmYou.me.mats.seed === seedBeforeFarm + 1 + lvRewardFlowerSeeds,
+          JSON.stringify(farmFx && { crop: farmFx.crop, coins: farmFx.coins, seed: farmFx.seed, lvBefore: repLvBeforeFarm, lvAfter: repLvAfterFarm, lvRewardCoins }));
         check('수확한 밭은 다시 자라는 중(regrow · readyAt 미래)',
           !!farmMsg && farmMsg.farm[idx].regrow === true && farmMsg.farm[idx].readyAt > Date.now() && farmMsg.farm[idx].crop === cropKey,
           JSON.stringify(farmMsg && farmMsg.farm[idx]));
