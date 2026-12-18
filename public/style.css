@@ -2657,3 +2657,80 @@ body[data-ui-theme="dark"] .gh-craft-done { color: #b8e69a !important; }
   #ghPaneBreed .gh-slot, #ghPaneBreed .gh-preview { min-height: 64px; }
   #ghPaneBreed .gh-pick { margin-top: 4px; }
 }
+
+/* =====================================================================
+   🌦️ 날씨·시간대 HUD · 위치 동의 안내 · 🎵 음악·효과음 설정
+   ===================================================================== */
+#envBadge.env-badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  border: none; background: transparent; padding: 0 2px 0 6px; margin-left: 1px;
+  border-left: 1.5px solid var(--line-soft);
+  font: inherit; font-weight: 800; font-size: 10.5px; line-height: 1.3;
+  color: inherit; white-space: nowrap; cursor: pointer;
+}
+#envBadge.env-badge:hover { filter: brightness(.86); }
+#envBadge.env-badge:active { transform: translateY(1px); }
+#envBadge #wbIcon { font-size: 12px; line-height: 1; }
+#envBadge #wbText { font-variant-numeric: tabular-nums; }
+
+.round-btn .mute-ic { font-size: 21px; line-height: 1; pointer-events: none; filter: drop-shadow(0 1px 0 rgba(255, 255, 255, .6)); }
+.round-btn.mute-btn.off { background: linear-gradient(#efe4d2, #d9c7a8); }
+.round-btn.mute-btn.off .mute-ic { filter: grayscale(.5) drop-shadow(0 1px 0 rgba(255, 255, 255, .5)); opacity: .82; }
+
+/* 위치 기반 실제 날씨 — 동의를 누르기 전에는 안내만 보여 준다 */
+.weather-prompt {
+  position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%);
+  z-index: 55; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  pointer-events: none;
+  max-width: min(620px, calc(100% - 350px));
+  padding: 9px 12px; border-radius: 18px;
+  background: linear-gradient(var(--ui-head1), var(--ui-head2));
+  border: 2.5px solid var(--ui-head-edge);
+  box-shadow: 0 5px 0 rgba(90, 56, 26, .45), 0 14px 30px rgba(40, 26, 12, .35), inset 0 2px 0 rgba(255, 255, 255, .55);
+  color: var(--ui-head-ink);
+  animation: pop .18s ease-out;
+}
+.weather-prompt .wp-ico { font-size: 24px; line-height: 1; flex: none; }
+.weather-prompt .wp-txt { flex: 1; min-width: 170px; display: flex; flex-direction: column; gap: 1px; }
+.weather-prompt .wp-txt b { font-size: 12.5px; font-weight: 900; color: var(--ui-head-ink); line-height: 1.3; }
+.weather-prompt .wp-txt small { font-size: 10.8px; font-weight: 700; color: var(--ui-head-sub); line-height: 1.35; }
+.weather-prompt .wp-btns { display: flex; gap: 6px; flex: none; pointer-events: auto; }
+.weather-prompt .btn { min-height: 36px; padding: 5px 12px; font-size: 12px; }
+
+/* 설정 ⚙️ — 날씨·시간대 / 음악·효과음 */
+.weather-opt {
+  display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+  padding: 10px 12px; border: 2px solid var(--ui-stitch); border-radius: 14px;
+  background: linear-gradient(var(--ui-card1), var(--ui-card2));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5);
+  margin-bottom: 2px;
+}
+.weather-opt .wo-txt { flex: 1; min-width: 190px; display: flex; flex-direction: column; gap: 2px; }
+.weather-opt .wo-txt b { font-size: 12.5px; font-weight: 900; color: var(--ink); line-height: 1.3; }
+.weather-opt .wo-txt small { font-size: 11px; font-weight: 700; color: var(--ink2); line-height: 1.4; }
+.weather-opt .wo-status { font-weight: 800; }
+.weather-opt .wo-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.weather-opt .btn { min-height: 34px; padding: 5px 12px; font-size: 12px; }
+.sfx-preview { display: flex; flex-wrap: wrap; gap: 6px; }
+.sfx-preview .btn { min-height: 32px; padding: 3px 10px; font-size: 11.5px; }
+.field input[type="range"] { width: 100%; accent-color: var(--green2); height: 26px; cursor: pointer; }
+
+@media (orientation: landscape) and (max-height: 600px), (orientation: portrait) and (max-width: 600px) {
+  .weather-prompt { bottom: 8px; padding: 7px 10px; gap: 8px; max-width: calc(100% - 320px); border-radius: 15px; }
+  .weather-prompt .wp-ico { font-size: 20px; }
+  .weather-prompt .wp-txt b { font-size: 11px; }
+  .weather-prompt .wp-txt small { font-size: 9.5px; }
+  .weather-prompt .btn { min-height: 32px; padding: 4px 10px; font-size: 11px; }
+  .round-btn.mute-btn { width: 44px; height: 46px; border-radius: 14px; }
+  .round-btn .mute-ic { font-size: 19px; }
+  .weather-opt { padding: 8px 10px; border-radius: 12px; }
+  .weather-opt .btn { min-height: 32px; padding: 4px 10px; font-size: 11px; }
+  .sfx-preview .btn { min-height: 30px; padding: 3px 9px; font-size: 11px; }
+}
+
+/* 아주 낮은 가로 화면(844×390 등)에서도 날씨·시간대 배지가 있는 상태 줄은 표시 */
+@media (orientation: landscape) and (max-height: 400px), (orientation: portrait) and (max-width: 400px) {
+  #onlineBar { display: flex; top: 52px; font-size: 9.5px; padding: 1px 6px; }
+  #onlineBar #wbIcon { font-size: 11px; }
+  #envBadge.env-badge { font-size: 9.5px; padding-left: 5px; }
+}

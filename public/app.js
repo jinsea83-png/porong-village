@@ -643,21 +643,21 @@ function artHeight(key, scale = 1) {
   return size.w * scale * (a.img.height / a.img.width);
 }
 
-/** 바닥 접지 그림자 — 부드러운 타원 (다이오라마 느낌) */
-function groundShadow(sx, sy, rx, ry, alpha = 0.26) {
-  const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, Math.max(rx, ry));
+/** 바닥 접지 그림자 — 부드러운 타원 (다이오라마 느낌). g 를 주면 그 캔버스에 그린다(기본: 현재 장면 ctx) */
+function groundShadow(sx, sy, rx, ry, alpha = 0.26, g2 = ctx) {
+  const g = g2.createRadialGradient(sx, sy, 0, sx, sy, Math.max(rx, ry));
   g.addColorStop(0, `rgba(46,32,18,${alpha})`);
   g.addColorStop(0.6, `rgba(46,32,18,${alpha * 0.45})`);
   g.addColorStop(1, 'rgba(46,32,18,0)');
-  ctx.save();
-  ctx.translate(sx, sy);
-  ctx.scale(1, Math.max(0.25, ry / Math.max(1, rx)));
-  ctx.translate(-sx, -sy);
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.arc(sx, sy, Math.max(rx, ry), 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
+  g2.save();
+  g2.translate(sx, sy);
+  g2.scale(1, Math.max(0.25, ry / Math.max(1, rx)));
+  g2.translate(-sx, -sy);
+  g2.fillStyle = g;
+  g2.beginPath();
+  g2.arc(sx, sy, Math.max(rx, ry), 0, Math.PI * 2);
+  g2.fill();
+  g2.restore();
 }
 
 /* 온실 히트박스 (이미지 알파 판정) */
@@ -825,34 +825,94 @@ function charSprite(style, cfg) {
   return out;
 }
 
-/** 캐릭터를 바닥 기준점에 그린다 (걷기 리듬·숨쉬기·접지 그림자 포함)
+/** 걷기 스프라이트 — 상체(위 72%)와 좌우 다리(아래 28%)를 나눠 그린다.
+ *  · 다리: 스프라이트 왼쪽 절반·오른쪽 절반을 각각 그려 sin(phase) / -sin(phase) 로 번갈아 앞뒤로 내딛는다.
+ *          내딛는 발은 살짝 들리고 딛는 발은 지면에 붙는다. 허리 쪽이 회전축이라 이음새 없이 움직인다.
+ *  · 상체: 통째로 위아래로 뜨지 않고(no floaty hop) 걸음 리듬에 맞춰 아주 살짝 기울고 흔들리며,
+ *          발이 딛는 순간에만 미세하게 눌린다. 서 있을 때는 숨을 쉰다.
+ *  · 그림자: 몸 전체 옅은 그림자 + 좌우 발밑 접지 그림자(딛는 발 쪽이 더 짙고 넓다).
+ *  좌표는 발바닥 중심(sx, sy). opt: moving · phase · flip · idle · scale · bob */
+function drawWalkSprite(g, img, w, h, sx, sy, opt = {}) {
+  const moving = !!opt.moving;
+  const phase = opt.phase || 0;
+  const idle = opt.idle || 0;
+  const flip = opt.flip ? -1 : 1;
+  const legFrac = 0.28;                                    // 아래 28% = 다리, 위 72% = 상체
+  const legH = Math.max(5, h * legFrac);
+  const upH = h - legH;
+  const iw = img ? (img.naturalWidth || img.width || 0) : 0;
+  const ih = img ? (img.naturalHeight || img.height || 0) : 0;
+  const legSrcH = ih * legFrac, upSrcH = ih - legSrcH;
+  const halfW = w / 2;
+  const stride = moving ? Math.sin(phase) : 0;             // 왼발 앞(+)/뒤(-), 오른발은 반대
+  const strideL = stride, strideR = -stride;
+  const angle = stride * 0.215;                            // 허리 축 다리 흔들림(보폭)
+  const stepLift = Math.max(1.0, h * 0.048);
+  const liftL = moving ? Math.max(0, strideL) * stepLift : 0;   // 내딛는 발만 살짝 든다
+  const liftR = moving ? Math.max(0, strideR) * stepLift : 0;
+  const contact = moving ? Math.max(0, 1 - Math.abs(stride) * 1.7) : 0;   // 두 발이 모두 지면에 닿는 순간
+  const breath = moving ? 0 : Math.sin(idle * 1.6) * 0.012;               // 서 있을 때 숨쉬기
+  const lean = moving ? stride * 0.05 : 0;                 // 상체가 걸음에 맞춰 아주 살짝 기운다
+  const sway = moving ? stride * w * 0.012 : 0;
+  const baseY = sy + (opt.bob || 0);
+
+  // 1) 접지 그림자 — 몸 전체 옅은 그림자 + 좌우 발밑 그림자 (딛는 발이 더 짙고 넓다)
+  groundShadow(sx, baseY + 0.6, Math.max(8, w * 0.46), Math.max(3.1, w * 0.18), moving ? 0.2 : 0.27, g);
+  const footW = Math.max(3.8, w * 0.2), footH = Math.max(1.5, w * 0.066);
+  const footLx = -halfW * 0.44, footRx = halfW * 0.44;
+  if (moving) {
+    const aL = 0.2 + Math.max(0, -strideL) * 0.16 - Math.max(0, strideL) * 0.07;
+    const aR = 0.2 + Math.max(0, -strideR) * 0.16 - Math.max(0, strideR) * 0.07;
+    g.save();
+    g.fillStyle = `rgba(46,32,18,${aL.toFixed(3)})`;
+    g.beginPath(); g.ellipse(sx + flip * (footLx + strideL * legH * 0.21), baseY + 1.4, footW, footH, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = `rgba(46,32,18,${aR.toFixed(3)})`;
+    g.beginPath(); g.ellipse(sx + flip * (footRx + strideR * legH * 0.21), baseY + 1.4, footW, footH, 0, 0, Math.PI * 2); g.fill();
+    g.restore();
+  }
+  if (!img || !iw || !ih) return;
+
+  // 2) 좌우 반전 기준 좌표계 — 원점은 발바닥 중심
+  g.save();
+  g.translate(Math.round(sx * 2) / 2, baseY);
+  g.scale(flip, 1);
+  const srcHalfW = iw / 2;
+  const hipY = -legH + 0.5;
+  // 왼쪽 다리 (스프라이트 왼쪽 절반) — 허리 왼쪽을 축으로 번갈아 흔들
+  g.save();
+  g.translate(-halfW * 0.16, hipY);
+  if (moving) g.rotate(angle);
+  g.drawImage(img, 0, upSrcH, srcHalfW, legSrcH, -halfW + halfW * 0.16, -liftL, halfW, legH + 0.6);
+  g.restore();
+  // 오른쪽 다리 (스프라이트 오른쪽 절반)
+  g.save();
+  g.translate(halfW * 0.16, hipY);
+  if (moving) g.rotate(-angle);
+  g.drawImage(img, srcHalfW, upSrcH, iw - srcHalfW, legSrcH, -halfW * 0.16, -liftR, halfW, legH + 0.6);
+  g.restore();
+
+  // 3) 상체(위 72%) — 통째로 뜨지 않는다. 허리 위에서 아주 살짝 기울고 흔들리며, 발이 딛는 순간에만 살짝 눌린다
+  g.save();
+  g.translate(sway, -legH + 0.9);
+  if (moving) g.rotate(lean);
+  g.scale(1 + breath * 0.35, (1 + breath) * (1 - contact * 0.018));
+  g.drawImage(img, 0, 0, iw, upSrcH, -halfW, -upH, w, upH + 1.0);
+  g.restore();
+  g.restore();
+}
+
+/** 캐릭터를 바닥 기준점에 그린다 — 상체 + 좌우 다리 번갈아 걷기·숨쉬기·접지 그림자 포함
    opt: bob(수동 높이) · phase(걷기 위상) · moving · idle(숨쉬기 시간) · flip(좌우 반전) */
 function drawCharAt(style, cfg, sx, sy, opt = {}) {
   const spr = charSprite(style, cfg);
   const H = (CHAR_SIZE[style] || 40) * (opt.scale || 1);
   const w = spr ? H * (spr.width / spr.height) : 24;
   const h = spr ? H : 34;
-  const moving = !!opt.moving;
-  const phase = opt.phase || 0;
-  const idle = opt.idle || 0;
-  // 두 걸음이 한 주기 — 발이 땅에 닿을 때 낮고 떠오를 때 높다
-  const step = moving ? Math.abs(Math.sin(phase)) : 0;
-  const sway = moving ? Math.sin(phase * 0.5) : 0;               // 좌우로 살짝 흔들
-  const contact = moving ? Math.max(0, 1 - step * 1.6) : 0;      // 접지 순간
-  const squash = 1 - contact * 0.05 + step * 0.02;               // 접지 때 눌리고 떠오를 때 늘어난다
-  const breath = moving ? 0 : Math.sin(idle * 1.6) * 0.016;      // 서 있을 때 숨쉬기
-  const breathe = moving ? 0 : Math.sin(idle * 1.6 + 0.9) * 0.7; // 서 있을 때 아주 살짝 오르내림
-  const bob = (opt.bob || 0) - step * 1.8 + breathe;
-  const shW = Math.max(8, w * 0.5) * (1 + step * 0.1);
-  const shH = Math.max(3.2, w * 0.2) * (1 - step * 0.14);
-  groundShadow(sx, sy + 1, shW, shH, 0.3 - step * 0.06);
-  if (!spr) return h;
-  ctx.save();
-  ctx.translate(Math.round(sx * 2) / 2, sy + 2 + bob);
-  if (moving) ctx.rotate(sway * 0.03);
-  ctx.scale((opt.flip ? -1 : 1) * (1 - contact * 0.02), squash * (1 + breath));
-  ctx.drawImage(spr, -w / 2, -h, w, h);
-  ctx.restore();
+  if (!spr) {
+    groundShadow(sx, sy + 1, Math.max(8, w * 0.46), Math.max(3.2, w * 0.19), 0.26);
+    return h;
+  }
+  drawWalkSprite(ctx, spr, w, h, sx, sy + 2, opt);
   return h;
 }
 
@@ -1263,6 +1323,191 @@ function drawGreenhouseCrops(sx, sy) {
   ctx.restore();
 }
 
+/* ---------- 낮은 울타리 · 담장 (집 앞마당 8곳 + 야외 밭) ----------
+   지형 레이어에 정적으로 그려서(테두리·울타리는 길·문·밭 타일을 막지 않는다 — 100% 걸어 다닐 수 있음).
+   · 집 8채: 앞마당(7×5) 둘레에 아늑한 낮은 크림 피켓 울타리. 문·동네 길·대로가 지나는 변은 활짝 열어 둔다.
+   · 야외 밭: 밭 흙('d') 무리 둘레에 시골 통나무 레일 울타리. 길(대로·순환로)에 닿은 변은 입구로 열어 둔다. */
+const FENCE_INFO = { houses: [], farms: [], segments: 0, gaps: 0, drawn: [] };
+
+/** 등각 타일 가장자리 한 칸(약 18px)의 낮은 울타리 조각.
+ *  style 'garden' = 크림 화이트 피켓 + 나무 기둥 · 'farm' = 통나무 말뚝 + 가로 레일 2줄 */
+function drawFenceSeg(g, ax, ay, bx, by, style, seed) {
+  const len = Math.hypot(bx - ax, by - ay);
+  if (len < 1) return;
+  const P = (t, up) => [ax + (bx - ax) * t, ay + (by - ay) * t - (up || 0)];
+  g.save();
+  g.lineCap = 'round';
+  // 바닥 그림자
+  g.strokeStyle = 'rgba(46,32,18,.22)';
+  g.lineWidth = 4.4;
+  g.beginPath(); g.moveTo(ax + 0.6, ay + 0.9); g.lineTo(bx + 0.6, by + 0.9); g.stroke();
+  if (style === 'garden') {
+    // 가로대 2줄 (피켓 뒤)
+    for (const up of [3.1, 6.0]) {
+      g.strokeStyle = '#8a6238'; g.lineWidth = 2.3;
+      g.beginPath(); g.moveTo(...P(0, up)); g.lineTo(...P(1, up)); g.stroke();
+      g.strokeStyle = '#f6e2ba'; g.lineWidth = 1.1;
+      g.beginPath(); g.moveTo(...P(0, up - 0.35)); g.lineTo(...P(1, up - 0.35)); g.stroke();
+    }
+    // 세로 피켓 3장 (가운데 피켓이 살짝 높다)
+    for (let k = 0; k < 3; k++) {
+      const [px, py] = P(0.2 + k * 0.3, 0);
+      const h = 8.4 + (k === 1 ? 0.8 : 0);
+      g.fillStyle = '#fff6e2';
+      g.strokeStyle = '#7a5630';
+      g.lineWidth = 1.05;
+      g.beginPath();
+      if (g.roundRect) g.roundRect(px - 1.5, py - h, 3.0, h, 1.1); else g.rect(px - 1.5, py - h, 3.0, h);
+      g.fill(); g.stroke();
+      g.fillStyle = 'rgba(255,255,255,.8)';
+      g.fillRect(px - 1.05, py - h + 1.2, 0.85, h - 2.2);
+    }
+    // 양 끝 나무 기둥 + 둥근 기둥머리
+    for (const t of [0, 1]) {
+      const [px, py] = P(t, 0);
+      g.fillStyle = '#b07a45';
+      g.strokeStyle = '#5c3a1e';
+      g.lineWidth = 1.1;
+      g.beginPath();
+      if (g.roundRect) g.roundRect(px - 2.1, py - 10.4, 4.2, 10.4, 1.4); else g.rect(px - 2.1, py - 10.4, 4.2, 10.4);
+      g.fill(); g.stroke();
+      g.fillStyle = '#e8c08d';
+      g.beginPath();
+      if (g.roundRect) g.roundRect(px - 2.3, py - 11.7, 4.6, 2.7, 1.35); else g.rect(px - 2.3, py - 11.7, 4.6, 2.7);
+      g.fill(); g.stroke();
+    }
+  } else {
+    // 통나무 가로 레일 2줄
+    for (const [up, th] of [[4.3, 2.5], [8.0, 2.3]]) {
+      g.strokeStyle = '#4f3219'; g.lineWidth = th + 1.4;
+      g.beginPath(); g.moveTo(...P(0, up)); g.lineTo(...P(1, up)); g.stroke();
+      g.strokeStyle = '#bd8550'; g.lineWidth = th;
+      g.beginPath(); g.moveTo(...P(0, up)); g.lineTo(...P(1, up)); g.stroke();
+      g.strokeStyle = 'rgba(255,232,190,.62)'; g.lineWidth = 0.9;
+      g.beginPath(); g.moveTo(...P(0, up - th * 0.32)); g.lineTo(...P(1, up - th * 0.32)); g.stroke();
+    }
+    // 말뚝 (양 끝) — 씨드로 살짝 높낮이
+    for (const t of [0, 1]) {
+      const [px, py] = P(t, 0);
+      const hh = (Math.floor(hash2(Math.round(px), Math.round(py), seed + 5) * 3) === 0) ? 1.1 : 0;
+      g.fillStyle = '#a56f3f';
+      g.strokeStyle = '#4a2f18';
+      g.lineWidth = 1.1;
+      g.beginPath();
+      if (g.roundRect) g.roundRect(px - 2.4, py - 11.2 - hh, 4.8, 11.2 + hh, 1.5); else g.rect(px - 2.4, py - 11.2 - hh, 4.8, 11.2 + hh);
+      g.fill(); g.stroke();
+      g.fillStyle = 'rgba(255,226,178,.5)';
+      g.fillRect(px - 1.7, py - 10.4 - hh, 1.3, 9.2 + hh);
+      g.fillStyle = '#e8c08b';
+      g.beginPath();
+      if (g.roundRect) g.roundRect(px - 2.5, py - 12.6 - hh, 5.0, 2.8, 1.4); else g.rect(px - 2.5, py - 12.6 - hh, 5.0, 2.8);
+      g.fill(); g.stroke();
+    }
+  }
+  g.restore();
+}
+
+function drawVillageFences(g) {
+  FENCE_INFO.houses = []; FENCE_INFO.farms = []; FENCE_INFO.segments = 0; FENCE_INFO.gaps = 0; FENCE_INFO.drawn = []; FENCE_INFO.lanterns = [];
+  if (!T.buildings || !T.buildings.length) return;
+  const inMap = (x, y) => x >= 0 && y >= 0 && x < MAP_N && y < MAP_N;
+  const isRoad = (x, y) => inMap(x, y) && (T.tiles[idxOf(x, y)] === 's' || T.tiles[idxOf(x, y)] === 'p');
+  const addSeg = (kind, ax, ay, bx, by, style, seed, owner) => {
+    drawFenceSeg(g, ax, ay, bx, by, style, seed);
+    FENCE_INFO.segments++;
+    FENCE_INFO.drawn.push({ kind, x: (ax + bx) / 2, y: (ay + by) / 2, ax, ay, bx, by });
+    owner.segments++;
+  };
+  // 1) 집 8채 — 앞마당(7×5: x±3 · y-3..y+1) 둘레
+  let hi = 0;
+  for (const b of T.buildings) {
+    if (b.kind !== 'house') continue;
+    const info = { id: b.id, x: b.x, y: b.y, segments: 0, gaps: 0 };
+    const x0 = b.x - 3, x1 = b.x + 3, y0 = b.y - 3, y1 = b.y + 1;
+    const houseStyle = ((Number.isFinite(b.houseIndex) ? b.houseIndex : hi) % 2 === 1) ? 'farm' : 'garden';   // 한 채 걸러 시골 레일 울타리로 변화
+    hi++;
+    // 위쪽 변 — 타일 (x, y0)의 위-오른쪽 변(T→R). 바깥 이웃 (x, y0-1)
+    for (let x = x0; x <= x1; x++) {
+      if (isRoad(x, y0)) { info.gaps++; continue; }
+      const { sx, sy } = tileScreen(x, y0, T.heights[idxOf(x, y0)] || 0);
+      addSeg('house', sx, sy, sx + 16, sy + 8, houseStyle, x * 7 + y0, info);
+    }
+    // 오른쪽 변 — 타일 (x1, y)의 아래-오른쪽 변(R→B). 바깥 이웃 (x1+1, y)
+    for (let y = y0; y <= y1; y++) {
+      if (isRoad(x1, y)) { info.gaps++; continue; }
+      const { sx, sy } = tileScreen(x1, y, T.heights[idxOf(x1, y)] || 0);
+      addSeg('house', sx + 16, sy + 8, sx, sy + 16, houseStyle, x1 * 7 + y, info);
+    }
+    // 아래쪽 변 — 타일 (x, y1)의 아래-왼쪽 변(L→B). 바깥 이웃 (x, y1+1)
+    for (let x = x0; x <= x1; x++) {
+      if (isRoad(x, y1)) { info.gaps++; continue; }
+      const { sx, sy } = tileScreen(x, y1, T.heights[idxOf(x, y1)] || 0);
+      addSeg('house', sx - 16, sy + 8, sx, sy + 16, houseStyle, x * 7 + y1, info);
+    }
+    // 왼쪽 변 — 타일 (x0, y)의 위-왼쪽 변(T→L). 바깥 이웃 (x0-1, y)
+    for (let y = y0; y <= y1; y++) {
+      if (isRoad(x0, y)) { info.gaps++; continue; }
+      const { sx, sy } = tileScreen(x0, y, T.heights[idxOf(x0, y)] || 0);
+      addSeg('house', sx, sy, sx - 16, sy + 8, houseStyle, x0 * 7 + y, info);
+    }
+    FENCE_INFO.houses.push(info);
+  }
+  // 2) 야외 밭 — 밭 흙('d') 타일 무리 둘레에 시골 레일 울타리 (길에 닿은 변은 입구로 열어 둔다)
+  const seen = new Uint8Array(MAP_TILES);
+  for (let i = 0; i < MAP_TILES; i++) {
+    if (T.tiles[i] !== 'd' || seen[i]) continue;
+    const stack = [i]; seen[i] = 1; const cells = [];
+    while (stack.length) {
+      const k = stack.pop(); cells.push(k);
+      const x = k % MAP_N, y = (k / MAP_N) | 0;
+      for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+        if (!inMap(nx, ny)) continue;
+        const ni = idxOf(nx, ny);
+        if (!seen[ni] && T.tiles[ni] === 'd') { seen[ni] = 1; stack.push(ni); }
+      }
+    }
+    const set = new Set(cells);
+    const info = { tiles: cells.length, segments: 0, gaps: 0 };
+    for (const k of cells) {
+      const x = k % MAP_N, y = (k / MAP_N) | 0;
+      const { sx, sy } = tileScreen(x, y, T.heights[k] || 0);
+      const seed = x * 5 + y * 11;
+      // 위 이웃 (x, y-1) → T→R
+      if (!inMap(x, y - 1) || !set.has(idxOf(x, y - 1))) {
+        if (isRoad(x, y - 1)) info.gaps++;
+        else if (inMap(x, y - 1)) addSeg('farm', sx, sy, sx + 16, sy + 8, 'farm', seed, info);
+      }
+      // 오른쪽 이웃 (x+1, y) → R→B
+      if (!inMap(x + 1, y) || !set.has(idxOf(x + 1, y))) {
+        if (isRoad(x + 1, y)) info.gaps++;
+        else if (inMap(x + 1, y)) addSeg('farm', sx + 16, sy + 8, sx, sy + 16, 'farm', seed + 1, info);
+      }
+      // 아래 이웃 (x, y+1) → L→B
+      if (!inMap(x, y + 1) || !set.has(idxOf(x, y + 1))) {
+        if (isRoad(x, y + 1)) info.gaps++;
+        else if (inMap(x, y + 1)) addSeg('farm', sx - 16, sy + 8, sx, sy + 16, 'farm', seed + 2, info);
+      }
+      // 왼쪽 이웃 (x-1, y) → T→L
+      if (!inMap(x - 1, y) || !set.has(idxOf(x - 1, y))) {
+        if (isRoad(x - 1, y)) info.gaps++;
+        else if (inMap(x - 1, y)) addSeg('farm', sx, sy, sx - 16, sy + 8, 'farm', seed + 3, info);
+      }
+    }
+    FENCE_INFO.farms.push(info);
+  }
+  FENCE_INFO.gaps = FENCE_INFO.houses.reduce((a, h) => a + h.gaps, 0) + FENCE_INFO.farms.reduce((a, f) => a + f.gaps, 0);
+  // 밤에 불을 켤 길가 호롱 위치도 여기서 한 번만 추려 둔다
+  const lanterns = [];
+  for (let i = 0; i < MAP_TILES; i++) {
+    if (T.tiles[i] !== 'p') continue;
+    const x = i % MAP_N, y = (i / MAP_N) | 0;
+    if (hash2(x, y, 17) < 0.88) continue;
+    const { sx, sy } = tileScreen(x, y, T.heights[i] || 0);
+    lanterns.push({ sx, sy: sy - 5, seed: x * 1.3 + y * 0.7 });
+  }
+  FENCE_INFO.lanterns = lanterns;
+}
+
 /** 정적 지형 레이어 — 타일·절벽·이음새·작은 장식(돌·덤불·꽃)을 terrainCanvas 에 한 번만 그린다 */
 function buildTerrainLayer() {
   const g = terrainCtx;
@@ -1304,6 +1549,8 @@ function buildTerrainLayer() {
     }
   }
   drawTileSeams();
+  // 낮은 울타리·담장 (집 앞마당 8곳 + 야외 밭) — 타일 위에 정적으로 한 번만
+  drawVillageFences(g);
   // 작은 장식 (나무·건물·자재 노드는 깊이 정렬을 위해 매 프레임 그림)
   for (const d of T.decs) {
     if (d.type === 'tree') continue;
@@ -1349,13 +1596,14 @@ function updateNpcs(dt, ts) {
       rp.x += (dx / dist) * step;
       rp.y += (dy / dist) * step;
       rp.moving = true;
-      rp.phase = (rp.phase || 0) + step * 5.2;            // 걸은 거리에 맞춘 발걸음
+      const npcPhaseBefore = rp.phase || 0;
+      rp.phase = npcPhaseBefore + step * 5.2;             // 걸은 거리에 맞춘 발걸음
       const scrDx = dx - dy;                                // 화면(아이소메트릭) 가로 방향
       if (Math.abs(scrDx) > 1e-4) rp.facing = scrDx < 0 ? -1 : 1;
-      rp.dustAt = (rp.dustAt || 0) + step;
-      if (rp.dustAt > 0.9) {
-        rp.dustAt = 0;
-        spawnDust(rp.x - (dx / dist) * 0.12, rp.y - (dy / dist) * 0.12, dx / dist, dy / dist, 0.6);
+      if (Math.floor(rp.phase / Math.PI) !== Math.floor(npcPhaseBefore / Math.PI)) {
+        // 발을 딛는 순간마다 발밑에 작은 먼지 (걷는 게 보이도록 왼발·오른발 번갈아)
+        const fside = (Math.floor(rp.phase / Math.PI) % 2 === 0) ? 1 : -1;
+        spawnDust(rp.x + fside * 0.07, rp.y - fside * 0.07, (dx / dist) * 0.7, (dy / dist) * 0.7, 0.55);
       }
     } else {
       rp.moving = false;
@@ -1599,18 +1847,13 @@ function drawScene(ts) {
       const rp = S.npcRoam.get(n.id) || {};
       const moving = !!rp.moving;
       const phase = rp.phase || 0;
-      const step = moving ? Math.abs(Math.sin(phase)) : 0;
-      const contact = moving ? Math.max(0, 1 - step * 1.6) : 0;
-      const sway = moving ? Math.sin(phase * 0.5) : 0;
-      const breath = moving ? 0 : Math.sin(ts / 620 + n.x * 1.7) * 0.016;
-      const bob = -step * 1.5 + (moving ? 0 : Math.sin(ts / 900 + n.y * 1.3) * 0.55);
-      groundShadow(o.sx, o.sy + 12, 11 * (1 + step * 0.1), 4.4 * (1 - step * 0.14), 0.28 - step * 0.05);
-      ctx.save();
-      ctx.translate(Math.round(o.sx * 2) / 2, o.sy + 12);
-      if (moving) ctx.rotate(sway * 0.03);
-      ctx.scale(((rp.facing || 1) < 0 ? -1 : 1) * (1 - contact * 0.02), (1 - contact * 0.05 + step * 0.02) * (1 + breath));
-      drawArt(n.sprite, 0, 0, bob, 1);
-      ctx.restore();
+      const nArt = ART[n.sprite];
+      const nImg = (nArt && nArt.ready) ? nArt.img : null;
+      // 주민도 같은 걷기 방식 — 상체(위 72%) + 좌우 다리(아래 28%) 번갈아 내딛기, 통째로 뜨지 않는다
+      drawWalkSprite(ctx, nImg, artW(n.sprite), artHeight(n.sprite), o.sx, o.sy + 12, {
+        moving, phase, flip: (rp.facing || 1) < 0,
+        idle: ts / 992 + n.x * 1.1
+      });
       if (n.affinity >= 50) {
         const ph = ((ts / 1400) + (n.x * 7 + n.y)) % 1;
         const a = Math.sin(ph * Math.PI);
@@ -1673,6 +1916,9 @@ function drawScene(ts) {
     ctx.beginPath(); ctx.ellipse(sx, sy + 8, 7, 3.5, 0, 0, Math.PI * 2); ctx.stroke();
   }
 
+  // 🌦️ 시간대 색조 · 별밤 · 계절/날씨 파티클 (화면 공간 레이어)
+  envFrame(ts, dt, rect, dpr, left, top);
+
   updateLabels(ts);
   S.raf = requestAnimationFrame(drawScene);
 }
@@ -1703,16 +1949,21 @@ function updateWalk(dt) {
   const mdx = S.pos.x - px, mdy = S.pos.y - py;
   if (moved > 1e-4) {
     S.moving = true;
+    const phaseBefore = a.phase;
     a.phase += moved * 5.2;                              // 걸은 거리 ↔ 발걸음 리듬
+    if (Math.floor(a.phase / Math.PI) !== Math.floor(phaseBefore / Math.PI)) {
+      // 발이 땅에 닿는 순간 — 밟은 타일(풀밭·조약돌·나무 다리·흙)에 맞춘 발걸음 소리 + 딛은 발밑에 작은 먼지
+      const stx = Math.floor(S.pos.x), sty = Math.floor(S.pos.y);
+      const tt = (stx >= 0 && sty >= 0 && stx < MAP_N && sty < MAP_N) ? T.tiles[idxOf(stx, sty)] : 'g';
+      sfxPlay('step', tt);
+      const footSide = (Math.floor(a.phase / Math.PI) % 2 === 0) ? 1 : -1;   // 왼발·오른발 번갈아
+      const off = footSide * 0.09;
+      spawnDust(S.pos.x + off, S.pos.y - off, mdx * 0.7, mdy * 0.7, 0.7);
+    }
     const scrDx = mdx - mdy;                             // 화면 가로 방향(아이소메트릭)
     if (Math.abs(scrDx) > 1e-4) a.facing = scrDx < 0 ? -1 : 1;
     if (Math.abs(mdx) > Math.abs(mdy)) S.dir = mdx > 0 ? 'right' : 'left';
     else S.dir = mdy > 0 ? 'down' : 'up';
-    a.dustAt += moved;                                    // 발밑 먼지
-    if (a.dustAt > 0.42) {
-      a.dustAt = 0;
-      spawnDust(px + mdx * 0.15, py + mdy * 0.15, mdx, mdy, 1);
-    }
   }
   if (!S.path.length) {
     S.moving = false;
@@ -2066,6 +2317,8 @@ function enterGame(out) {
   saveProfile({ ...S.me, room: S.room?.code });
   connect();
   startUiLoop();
+  // 위치 기반 실제 날씨 opt-in 안내 — 아직 정하지 않았을 때만 한 번 조용히 띄운다 (위치를 바로 묻지 않는다)
+  setTimeout(() => { envApply(); envMaybePrompt(); }, 900);
 }
 
 let wsRetry = 0;
@@ -2223,6 +2476,7 @@ function handle(m) {
       S.terrainDirty = true;
       updateMapInfo();
       toast(`${m.by} 님이 ${opName(m.op)} 공사!`, 'good');
+      if (S.me && m.by === S.me.nick) sfxPlay('build');
       break;
     }
     case 'mapmeta':
@@ -2254,12 +2508,17 @@ function handle(m) {
     }
     case 'fx':
       if (m.ownerId !== S.place) break;
-      if (m.kind === 'harvest') { toast(`🌾 ${m.by} 님이 온실을 수확했어요`, 'good'); break; }
+      if (m.kind === 'harvest') {
+        toast(`🌾 ${m.by} 님이 온실을 수확했어요`, 'good');
+        if (S.me && m.by === S.me.nick) { sfxPlay('harvest'); sfxPlay('coin'); }
+        break;
+      }
       if (m.kind === 'gather') {
         const z = T.heights[idxOf(m.x, m.y)] || 0;
         const { sx, sy } = tileScreen(m.x, m.y, z);
         const info = MAT_ICON[m.mat] || { icon: '🌿' };
         addFloat(sx, sy - 4, `${info.icon} +${m.count}`, '#fff7d6');
+        if (S.me && m.by === S.me.nick) sfxPlay('harvest');
         break;
       }
       if (m.kind === 'tree') {
@@ -2268,22 +2527,28 @@ function handle(m) {
         const txt = `${m.fruit ? '🍎' : '🌳'} 🪵+${m.wood} 🪙+${m.coins}${m.seed ? ` 🌸+${m.seed}` : ''}`;
         addFloat(sx, sy - 30, txt, '#fff7d6');
         if (S.me) { S.treeCd = S.treeCd || {}; S.treeCd[m.idx] = m.until; }
+        if (S.me && m.by === S.me.nick) { sfxPlay('harvest'); sfxPlay('coin'); }
         break;
       }
       if (m.kind === 'farm' || m.kind === 'farmplant') {
         const z = T.heights[idxOf(m.x, m.y)] || 0;
         const { sx, sy } = tileScreen(m.x, m.y, z);
         const it = ghItemInfo(m.crop);
+        const mine = !!(S.me && m.by === S.me.nick);
         if (m.kind === 'farm') {
           addFloat(sx, sy - 16, `${it.emoji}+${m.count} 🪙+${m.coins} 🌸+${m.seed}`, '#fff7d6');
           spawnDust(m.x + 0.5, m.y + 0.5, 0, -1, 1.0);
           S.farmPop = { idx: m.idx, at: performance.now() };
+          if (mine) { sfxPlay('harvest'); sfxPlay('coin'); }
         } else {
           addFloat(sx, sy - 12, `🌱 ${it.name} 심기`, '#fff7d6');
           spawnDust(m.x + 0.5, m.y + 0.5, 0, -1, 0.5);
+          if (mine) sfxPlay('plant');
         }
         break;
       }
+      if (m.kind === 'plant') { if (S.me && m.by === S.me.nick) sfxPlay('plant'); break; }
+      if (m.kind === 'crop') { if (S.me && m.by === S.me.nick) { sfxPlay('harvest'); sfxPlay('coin'); } break; }
       break;
     case 'scout-sent':
       updateScoutPanel();
@@ -2318,6 +2583,7 @@ function handle(m) {
       ghSlots = { a: null, b: null };
       ghActiveSlot = 'a';
       if ($('#mGreenhouse')?.classList.contains('open')) renderGreenhouse();
+      if (m.success) sfxPlay('fanfare'); else sfxPlay('fail');
       break;
     }
     case 'craft-result':
@@ -2328,11 +2594,16 @@ function handle(m) {
       if (m.ownerId !== S.place) break;
       T.farm = Object.assign({}, m.farm || {});
       break;
-    case 'npc-dialogue':
+    case 'npc-dialogue': {
+      const npcWasOpen = !!$('#mNpc')?.classList.contains('open');
       onNpcDialogue(m);
+      if (!npcWasOpen) sfxPlay('dialogue');
+      if (m.delta > 0) sfxPlay('affUp'); else if (m.delta < 0) sfxPlay('affDown');
       break;
+    }
     case 'npc-gift':
       onNpcGift(m);
+      if (m.delta > 0) sfxPlay('affUp'); else if (m.delta < 0) sfxPlay('affDown');
       break;
     case 'npc-proactive': {
       S.npcBubbles.set(m.npcId, { text: m.line, until: performance.now() + 9000 });
@@ -2637,6 +2908,14 @@ function toast(text, kind) {
   el.className = 'on ' + (kind || '');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { el.className = kind || ''; }, 2600);
+  // 알림 효과음 (잦은 알림은 살짝 묶어서)
+  const now = performance.now();
+  if (now - AUDIO.lastToast > 240) {
+    AUDIO.lastToast = now;
+    if (kind === 'good') sfxPlay('toastGood');
+    else if (kind === 'bad') sfxPlay('toastBad');
+    else sfxPlay('toast');
+  }
 }
 
 /* ---------- 캔버스 위 떠오르는 득표 텍스트 (+🪵 +3 등) ---------- */
@@ -3327,8 +3606,22 @@ function applyTerra() {
 }
 
 /* ---------- 모달 공통 ---------- */
-function openModal(id) { $(id).classList.add('open'); }
-function closeModal(id) { $(id).classList.remove('open'); }
+function openModal(id) {
+  const el = $(id);
+  if (!el) return;
+  const was = el.classList.contains('open');
+  el.classList.add('open');
+  const wp = $('#weatherPrompt');
+  if (wp) { wp.classList.add('hidden'); ENV.promptClosed = true; }
+  if (!was) sfxPlay('modalOpen');
+}
+function closeModal(id) {
+  const el = $(id);
+  if (!el) return;
+  const was = el.classList.contains('open');
+  el.classList.remove('open');
+  if (was) sfxPlay('modalClose');
+}
 $$('.modal').forEach(m => {
   m.addEventListener('click', e => {
     if (e.target === m || e.target.hasAttribute('data-close')) m.classList.remove('open');
@@ -3413,7 +3706,7 @@ function missionProgressRow(it, kind) {
   b.textContent = it.claimed ? '완료 ✓' : it.claimable ? '받기' : '진행 중';
   b.disabled = !it.claimable;
   b.dataset.mid = it.id;
-  b.onclick = () => send({ t: 'claim', kind, id: it.id });
+  b.onclick = () => { if (it.claimable) sfxPlay('claim'); send({ t: 'claim', kind, id: it.id }); };
   row.appendChild(b);
   return row;
 }
@@ -3450,7 +3743,7 @@ function renderAttend(body, att) {
   btn.disabled = !att.claimable;
   btn.textContent = att.complete ? '이번 달 20일 완주! 🎉'
     : att.checkedToday ? '오늘 출석 완료 ✓' : '🌱 오늘 출석 체크 (+보상)';
-  btn.onclick = () => send({ t: 'checkin' });
+  btn.onclick = () => { if (!btn.disabled) sfxPlay('stamp'); send({ t: 'checkin' }); };
   body.appendChild(btn);
 }
 
@@ -3591,7 +3884,7 @@ function renderGhBeds(g) {
         const b = document.createElement('button');
         b.type = 'button'; b.className = 'btn small gh-act'; b.textContent = '💧 물 주기';
         b.disabled = pl.waters >= pl.maxWaters;
-        b.onclick = (ev) => { ev.stopPropagation(); send({ t: 'tend', plot: i }); };
+        b.onclick = (ev) => { ev.stopPropagation(); if (!b.disabled) sfxPlay('water'); send({ t: 'tend', plot: i }); };
         card.appendChild(b);
       }
     }
@@ -3731,6 +4024,7 @@ function renderGhBreed(g) {
   const btn = $('#ghBreedBtn');
   btn.onclick = () => {
     if (!enough) return;
+    sfxPlay('breed');
     send({ t: 'breed', a: ghSlots.a, b: ghSlots.b });
     btn.disabled = true;
     btn.textContent = '✨ 교배 중…';
@@ -3783,7 +4077,7 @@ function renderGhCraft(g) {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'btn small green gh-craft-btn'; b.dataset.gift = r.id;
     b.textContent = '만들기'; b.disabled = !r.canCraft;
-    b.onclick = () => send({ t: 'craft', id: r.id });
+    b.onclick = () => { if (r.canCraft) sfxPlay('claim'); send({ t: 'craft', id: r.id }); };
     row.appendChild(b);
     list.appendChild(row);
   }
@@ -4275,6 +4569,8 @@ function openSettings() {
   PREVIEW_HOOKS = [preview];
   $$('#themeGrid .theme-card').forEach(b => b.classList.toggle('on', b.dataset.theme === S.theme));
   $$('#uiThemeGrid .ui-theme-card').forEach(b => b.classList.toggle('on', b.dataset.uiTheme === S.uiTheme));
+  envSyncUi();
+  audioUpdateUi();
   openModal('#mSettings');
 
   $('#setStyle').onchange = () => preview();
@@ -4356,7 +4652,7 @@ function onNpcDialogue(m) {
         b.className = 'npc-choice tone-' + c.key;
         b.dataset.choice = c.key;
         b.innerHTML = `<span class="nc-emoji">${c.emoji || '💬'}</span><span class="nc-text">${escapeHtml(c.text)}</span><span class="nc-tag">${escapeHtml(c.tone || '')}${c.hint ? ' · ' + escapeHtml(c.hint) : ''}</span>`;
-        b.onclick = () => send({ t: 'npc_choice', npcId: n.id, choice: c.key });
+        b.onclick = () => { sfxPlay('choice'); send({ t: 'npc_choice', npcId: n.id, choice: c.key }); };
         box.appendChild(b);
       }
     }
@@ -4579,6 +4875,1118 @@ function renderVisitPane() {
 }
 function openTownHall() { renderTownhall(); setThTab('news'); openModal('#mTownhall'); send({ t: 'townhall' }); }
 
+/* =========================================================
+   🌦️ 환경 — 시간대 · 계절 · 위치 기반 실제 날씨(옵트인)
+   🎵 오디오 — BGM 4종 · Web Audio 효과음
+   ========================================================= */
+const STORAGE_ENV = 'porong_env';
+const STORAGE_AUDIO = 'porong_audio';
+const ENV_TIME_MODES = ['auto', 'morning', 'day', 'sunset', 'night'];
+const ENV_WEATHER_MODES = ['auto', 'clear', 'rain', 'snow', 'blossom', 'autumn'];
+const PHASE_INFO = {
+  morning: { icon: '🌅', label: '아침' },
+  day: { icon: '☀️', label: '낮' },
+  sunset: { icon: '🌇', label: '노을' },
+  night: { icon: '🌙', label: '밤' }
+};
+const WEATHER_INFO = {
+  clear: { icon: '☀️', label: '맑음' },
+  rain: { icon: '🌧️', label: '비' },
+  snow: { icon: '❄️', label: '눈' },
+  blossom: { icon: '🌸', label: '봄꽃' },
+  autumn: { icon: '🍁', label: '가을단풍' }
+};
+const SEASON_WEATHER = { spring: 'blossom', summer: 'clear', autumn: 'autumn', winter: 'snow' };
+
+/* 시간대 보간 키프레임 — 새벽 밤 → 여명 → 화사한 낮 → 황금빛 노을 → 별밤 */
+const ENV_KEYS = [
+  { h: 0.0,  w: { night: 1, morning: 0, day: 0, sunset: 0 }, tint: [18, 26, 74], alpha: 0.50 },
+  { h: 4.6,  w: { night: 1, morning: 0, day: 0, sunset: 0 }, tint: [20, 28, 80], alpha: 0.50 },
+  { h: 6.3,  w: { night: 0, morning: 1, day: 0, sunset: 0 }, tint: [255, 186, 148], alpha: 0.16 },
+  { h: 8.6,  w: { night: 0, morning: 0, day: 1, sunset: 0 }, tint: [255, 252, 230], alpha: 0.028 },
+  { h: 15.4, w: { night: 0, morning: 0, day: 1, sunset: 0 }, tint: [255, 248, 222], alpha: 0.04 },
+  { h: 17.4, w: { night: 0, morning: 0, day: 0, sunset: 1 }, tint: [255, 130, 62], alpha: 0.26 },
+  { h: 19.7, w: { night: 1, morning: 0, day: 0, sunset: 0 }, tint: [18, 26, 74], alpha: 0.50 },
+  { h: 24.0, w: { night: 1, morning: 0, day: 0, sunset: 0 }, tint: [18, 26, 74], alpha: 0.50 }
+];
+const PHASE_VIS = {
+  morning: { night: 0, morning: 1, day: 0, sunset: 0, tint: [255, 186, 148], alpha: 0.16 },
+  day:     { night: 0, morning: 0, day: 1, sunset: 0, tint: [255, 252, 230], alpha: 0.028 },
+  sunset:  { night: 0, morning: 0, day: 0, sunset: 1, tint: [255, 130, 62], alpha: 0.26 },
+  night:   { night: 1, morning: 0, day: 0, sunset: 0, tint: [18, 26, 74], alpha: 0.50 }
+};
+
+const ENV = {
+  timeMode: 'auto',     // auto | morning | day | sunset | night
+  weatherMode: 'auto',  // auto | clear | rain | snow | blossom | autumn
+  optIn: null,          // null(안 물음) | granted | skipped | denied
+  geo: 'off',           // off | pending | granted | denied | error
+  real: null,           // { code, isDay, temp, at, lat, lon } — 브라우저에만 보관
+  phase: 'day', weather: 'clear', fetching: false, promptClosed: false,
+  vis: PHASE_VIS.day,
+  fx: { w: 0, h: 0, kind: '', fw: 0, fh: 0, drops: [], ripples: [], flakes: [], petals: [], leaves: [], sparks: [], fireflies: [], stars: [], rippleT: 0 }
+};
+
+function envSeason(d = new Date()) {
+  const m = d.getMonth() + 1;
+  return m >= 3 && m <= 5 ? 'spring' : m >= 6 && m <= 8 ? 'summer' : m >= 9 && m <= 11 ? 'autumn' : 'winter';
+}
+function envHourNow(d = new Date()) { return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600; }
+function envPhaseFromHour(h) {
+  if (h >= 5 && h < 8.5) return 'morning';
+  if (h >= 8.5 && h < 16.5) return 'day';
+  if (h >= 16.5 && h < 19.5) return 'sunset';
+  return 'night';
+}
+function envHourForPhase(phase) {
+  if (phase === 'morning') return 6.8;
+  if (phase === 'day') return 12;
+  if (phase === 'sunset') return 17.8;
+  return 23;
+}
+/* WMO 날씨 코드 → 마을 효과 종류 (Open-Meteo) */
+function wmoKind(code) {
+  if (typeof code !== 'number') return null;
+  if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82) || (code >= 95 && code <= 99)) return 'rain';
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return 'snow';
+  return 'clear';
+}
+function wmoLabel(code) {
+  if (code === 0) return '맑음';
+  if (code === 1 || code === 2) return '구름 조금';
+  if (code === 3) return '흐림';
+  if (code === 45 || code === 48) return '안개';
+  if (code >= 51 && code <= 57) return '이슬비';
+  if (code >= 61 && code <= 67) return '비';
+  if (code >= 71 && code <= 77) return '눈';
+  if (code >= 80 && code <= 82) return '소나기';
+  if (code === 85 || code === 86) return '눈 소나기';
+  if (code >= 95) return '천둥번개';
+  return '맑음';
+}
+
+function envLoad() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(STORAGE_ENV) || 'null');
+    if (!raw || typeof raw !== 'object') return;
+    if (ENV_TIME_MODES.includes(raw.timeMode)) ENV.timeMode = raw.timeMode;
+    if (ENV_WEATHER_MODES.includes(raw.weatherMode)) ENV.weatherMode = raw.weatherMode;
+    if (['granted', 'skipped', 'denied'].includes(raw.optIn)) ENV.optIn = raw.optIn;
+    const r = raw.real;
+    if (r && typeof r === 'object' && typeof r.code === 'number') {
+      ENV.real = {
+        code: r.code, isDay: r.isDay ? 1 : 0,
+        temp: typeof r.temp === 'number' ? r.temp : null,
+        at: Number(r.at) || 0,
+        lat: typeof r.lat === 'number' ? r.lat : null,
+        lon: typeof r.lon === 'number' ? r.lon : null
+      };
+    }
+  } catch (e) { /* 저장소를 쓸 수 없는 환경 */ }
+}
+function envSave() {
+  try {
+    localStorage.setItem(STORAGE_ENV, JSON.stringify({
+      timeMode: ENV.timeMode, weatherMode: ENV.weatherMode, optIn: ENV.optIn,
+      real: ENV.real ? { code: ENV.real.code, isDay: ENV.real.isDay, temp: ENV.real.temp, at: ENV.real.at, lat: ENV.real.lat, lon: ENV.real.lon } : null
+    }));
+  } catch (e) { /* 저장소를 쓸 수 없는 환경 */ }
+}
+
+function envEffective() {
+  const now = new Date();
+  const phase = ENV.timeMode === 'auto' ? envPhaseFromHour(envHourNow(now)) : ENV.timeMode;
+  let weather;
+  if (ENV.weatherMode !== 'auto') weather = ENV.weatherMode;
+  else if (ENV.optIn === 'granted' && ENV.real) {
+    const k = wmoKind(ENV.real.code);
+    if (k === 'clear') weather = { spring: 'blossom', autumn: 'autumn' }[envSeason(now)] || 'clear';
+    else weather = k || SEASON_WEATHER[envSeason(now)];
+  } else {
+    weather = SEASON_WEATHER[envSeason(now)];
+  }
+  return { phase, weather };
+}
+function envVisualsFor(hour) {
+  const keys = ENV_KEYS;
+  let a = keys[0], b = keys[keys.length - 1];
+  for (let i = 0; i < keys.length - 1; i++) {
+    if (hour >= keys[i].h && hour <= keys[i + 1].h) { a = keys[i]; b = keys[i + 1]; break; }
+  }
+  let t = clamp((hour - a.h) / Math.max(0.0001, b.h - a.h), 0, 1);
+  t = t * t * (3 - 2 * t);
+  const mix = (x, y) => x + (y - x) * t;
+  const w = {};
+  for (const k of ['night', 'morning', 'day', 'sunset']) w[k] = mix(a.w[k], b.w[k]);
+  w.tint = [0, 1, 2].map(i => mix(a.tint[i], b.tint[i]));
+  w.alpha = mix(a.alpha, b.alpha);
+  return w;
+}
+function envCurrentVisuals(now = new Date()) {
+  if (ENV.timeMode === 'auto') return envVisualsFor(envHourNow(now));
+  return PHASE_VIS[ENV.timeMode] || PHASE_VIS.day;
+}
+
+function envBadgeInfo() {
+  const ph = PHASE_INFO[ENV.phase] || PHASE_INFO.day;
+  const w = WEATHER_INFO[ENV.weather] || WEATHER_INFO.clear;
+  let icon = w.icon;
+  if (ENV.weather === 'clear' && ENV.phase === 'night') icon = '🌙';
+  let label = `${ph.label} · ${w.label}`;
+  let temp = '';
+  if (ENV.weatherMode === 'auto' && ENV.optIn === 'granted' && ENV.real && ENV.real.temp != null) temp = ` ${Math.round(ENV.real.temp)}°`;
+  label += temp;
+  const source = ENV.weatherMode !== 'auto' ? '수동 날씨'
+    : (ENV.optIn === 'granted' && ENV.real ? `내 위치 · ${wmoLabel(ENV.real.code)}` : '계절 기본');
+  return { icon, label, title: `${ph.label} · ${source}${temp} — 눌러서 날씨·시간대·음악 설정` };
+}
+function envStatusText() {
+  if (ENV.geo === 'pending') return '📍 위치로 날씨를 확인하는 중…';
+  if (ENV.optIn === 'granted' && ENV.real) {
+    const t = ENV.real.temp != null ? ` ${Math.round(ENV.real.temp)}°C` : '';
+    const when = ENV.real.at ? new Date(ENV.real.at) : null;
+    const hh = when ? ` · ${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')} 기준` : '';
+    return `📍 위치 기반 켜짐 · ${wmoLabel(ENV.real.code)}${t}${hh}`;
+  }
+  if (ENV.optIn === 'granted') return '📍 위치 기반 켜짐 · 날씨를 다시 확인해 주세요';
+  if (ENV.optIn === 'denied') return '꺼짐 · 위치 권한이 없어 계절 기본 날씨를 보여 줘요';
+  if (ENV.optIn === 'skipped') return '꺼짐 · 계절 기본 날씨를 보여 줘요';
+  return '아직 정하지 않았어요 · 계절 기본 날씨를 보여 줘요';
+}
+function envSyncUi() {
+  const badge = envBadgeInfo();
+  const wbI = $('#wbIcon'), wbT = $('#wbText'), wb = $('#envBadge');
+  if (wbI) wbI.textContent = badge.icon;
+  if (wbT) wbT.textContent = badge.label;
+  if (wb) wb.title = badge.title;
+  const sw = $('#setWeather'); if (sw && sw.value !== ENV.weatherMode) sw.value = ENV.weatherMode;
+  const st = $('#setTime'); if (st && st.value !== ENV.timeMode) st.value = ENV.timeMode;
+  const ws = $('#weatherStatus'); if (ws) ws.textContent = envStatusText();
+  const oi = $('#weatherOptIn');
+  if (oi) { oi.disabled = ENV.geo === 'pending'; oi.textContent = ENV.optIn === 'granted' ? '📍 위치 다시 확인' : '📍 동의하고 켜기'; }
+  const oo = $('#weatherOptOut'); if (oo) oo.disabled = ENV.optIn !== 'granted';
+}
+let envPromptTimer = 0;
+function envMaybePrompt() {
+  const prompt = $('#weatherPrompt');
+  if (!prompt) return;
+  const show = !!(S.me && ENV.optIn === null && !ENV.promptClosed && $('#game') && !$('#game').classList.contains('hidden'));
+  if (show && document.querySelector('.modal.open')) { prompt.classList.add('hidden'); return; }
+  prompt.classList.toggle('hidden', !show);
+  // 한 번 조용히 띄우고 14초 뒤에는 저절로 내려 둔다 (방해하지 않게 · 설정에서 언제든 켤 수 있다)
+  if (show && !envPromptTimer) {
+    envPromptTimer = setTimeout(() => {
+      ENV.promptClosed = true;
+      $('#weatherPrompt')?.classList.add('hidden');
+    }, 14000);
+  }
+}
+function envHidePrompt(closed) {
+  if (closed) ENV.promptClosed = true;
+  const prompt = $('#weatherPrompt');
+  if (prompt) prompt.classList.add('hidden');
+}
+function envApply() {
+  const e = envEffective();
+  ENV.phase = e.phase;
+  ENV.weather = e.weather;
+  envSyncUi();
+  audioHandleEnvChange();
+  envMaybePrompt();
+}
+function setWeatherMode(mode, announce) {
+  if (!ENV_WEATHER_MODES.includes(mode)) mode = 'auto';
+  ENV.weatherMode = mode;
+  envSave(); envApply();
+  if (announce) {
+    const w = WEATHER_INFO[ENV.weather];
+    const src = mode === 'auto' ? (ENV.optIn === 'granted' && ENV.real ? '자동 · 내 위치' : '자동 · 계절 기본') : w.label;
+    toast(`🌦️ 마을 날씨 · ${src}`, 'good');
+  }
+}
+function setTimeMode(mode, announce) {
+  if (!ENV_TIME_MODES.includes(mode)) mode = 'auto';
+  ENV.timeMode = mode;
+  envSave(); envApply();
+  if (announce) toast(`🕒 시간대 · ${mode === 'auto' ? '자동(내 기기 시간)' : PHASE_INFO[ENV.phase].label}`, 'good');
+}
+
+/* ---------- 위치 기반 실제 날씨(옵트인) ----------
+   · [동의하고 켜기]를 누른 순간에만 navigator.geolocation 을 호출한다.
+   · 좌표는 반올림해 날씨 조회용으로만 쓰고, 서버로는 보내지 않는다(브라우저 저장소에만 보관). */
+function weatherOptInFlow() {
+  envHidePrompt(true);
+  if (!('geolocation' in navigator) || !navigator.geolocation) {
+    ENV.geo = 'error'; ENV.optIn = 'skipped';
+    envSave(); envApply();
+    toast('이 기기에서는 위치를 쓸 수 없어요. 계절 기본 날씨로 보여 줄게요.', 'bad');
+    return;
+  }
+  ENV.optIn = 'granted';
+  ENV.geo = 'pending';
+  envSave(); envSyncUi();
+  toast('📍 위치로 내 지역 날씨를 확인하고 있어요…', '');
+  let done = false;
+  const fail = (err) => {
+    if (done) return;
+    done = true;
+    const denied = !!(err && err.code === 1);
+    ENV.geo = denied ? 'denied' : 'error';
+    if (denied) ENV.optIn = 'skipped';
+    envSave(); envApply();
+    toast(denied ? '위치 권한이 없어 계절 기본 날씨로 보여 줄게요.' : '위치를 찾지 못했어요. 계절 기본 날씨로 보여 줄게요.', 'bad');
+  };
+  try {
+    navigator.geolocation.getCurrentPosition(
+      pos => {
+        if (done) return;
+        done = true;
+        const lat = Math.round(pos.coords.latitude * 100) / 100;
+        const lon = Math.round(pos.coords.longitude * 100) / 100;
+        ENV.geo = 'granted';
+        fetchRealWeather(lat, lon);
+      },
+      fail,
+      { enableHighAccuracy: false, timeout: 9000, maximumAge: 600000 }
+    );
+  } catch (e) { fail(e); }
+}
+function weatherOptOutFlow() {
+  ENV.optIn = 'skipped';
+  ENV.geo = 'off';
+  ENV.real = null;
+  envSave(); envApply();
+  toast('위치 기반 날씨를 껐어요. 계절 기본 날씨로 보여 줄게요.', '');
+}
+async function fetchRealWeather(lat, lon, opts = {}) {
+  if (typeof fetch !== 'function') return false;
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=weather_code,is_day,temperature_2m&timezone=auto`;
+  try {
+    const r = await fetch(url, { cache: 'no-store' });
+    if (!r.ok) throw new Error('http ' + r.status);
+    const j = await r.json();
+    const cur = (j && j.current) || {};
+    if (typeof cur.weather_code !== 'number') throw new Error('no weather_code');
+    ENV.real = {
+      code: cur.weather_code, isDay: cur.is_day ? 1 : 0,
+      temp: typeof cur.temperature_2m === 'number' ? cur.temperature_2m : null,
+      at: Date.now(), lat, lon
+    };
+    if (ENV.optIn !== 'granted') ENV.optIn = 'granted';
+    ENV.geo = 'granted';
+    envSave(); envApply();
+    if (!opts.silent) {
+      const w = WEATHER_INFO[envEffective().weather] || WEATHER_INFO.clear;
+      toast(`${w.icon} 내 지역 날씨를 마을에 반영했어요 · ${wmoLabel(ENV.real.code)}${ENV.real.temp != null ? ` ${Math.round(ENV.real.temp)}°C` : ''}`, 'good');
+    }
+    return true;
+  } catch (e) {
+    if (!opts.silent) toast('날씨 정보를 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.', 'bad');
+    if (ENV.geo === 'pending') ENV.geo = 'error';
+    envSyncUi();
+    return false;
+  }
+}
+async function refreshRealWeatherIfPermitted() {
+  if (ENV.optIn !== 'granted' || !navigator.geolocation || ENV.fetching) return;
+  ENV.fetching = true;
+  let state = 'prompt';
+  try {
+    if (navigator.permissions && navigator.permissions.query) state = (await navigator.permissions.query({ name: 'geolocation' })).state;
+  } catch (e) { state = 'prompt'; }
+  if (state === 'granted') {
+    try {
+      navigator.geolocation.getCurrentPosition(
+        pos => {
+          ENV.fetching = false;
+          const lat = Math.round(pos.coords.latitude * 100) / 100, lon = Math.round(pos.coords.longitude * 100) / 100;
+          fetchRealWeather(lat, lon, { silent: true });
+        },
+        () => {
+          ENV.fetching = false;
+          if (ENV.real && ENV.real.lat != null) fetchRealWeather(ENV.real.lat, ENV.real.lon, { silent: true });
+        },
+        { enableHighAccuracy: false, timeout: 8000, maximumAge: 600000 }
+      );
+    } catch (e) { ENV.fetching = false; }
+    return;
+  }
+  if (ENV.real && ENV.real.lat != null) await fetchRealWeather(ENV.real.lat, ENV.real.lon, { silent: true });
+  ENV.fetching = false;
+}
+function envTick() {
+  if (ENV.timeMode === 'auto') {
+    const ph = envPhaseFromHour(envHourNow(new Date()));
+    if (ph !== ENV.phase) envApply();
+  }
+  if (ENV.optIn === 'granted' && !ENV.fetching && Date.now() - ((ENV.real && ENV.real.at) || 0) > 10 * 60 * 1000) refreshRealWeatherIfPermitted();
+  audioHandleEnvChange();
+}
+
+/* ---------- 날씨·시간대 파티클 & 빛 ---------- */
+let GLOW_WARM = null, GLOW_MOON = null, GLOW_FIRE = null, GLOW_LAMP = null;
+let GLOW_SUNSET = null, GLOW_MORNING = null, GLOW_DAY = null;
+let ENV_TINT_CACHE = { key: '', cv: null };
+function envMakeGlow(size, stops) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const x = c.getContext('2d');
+  const gr = x.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  for (const [p, col] of stops) gr.addColorStop(p, col);
+  x.fillStyle = gr;
+  x.fillRect(0, 0, size, size);
+  return c;
+}
+function envGlowSprites() {
+  if (GLOW_WARM) return;
+  GLOW_WARM = envMakeGlow(96, [[0, 'rgba(255,226,150,.95)'], [0.35, 'rgba(255,196,104,.6)'], [0.7, 'rgba(255,160,70,.2)'], [1, 'rgba(255,150,60,0)']]);
+  GLOW_MOON = envMakeGlow(128, [[0, 'rgba(226,236,255,.72)'], [0.35, 'rgba(180,206,255,.32)'], [0.7, 'rgba(140,170,255,.1)'], [1, 'rgba(120,150,255,0)']]);
+  GLOW_FIRE = envMakeGlow(48, [[0, 'rgba(250,255,170,.95)'], [0.35, 'rgba(220,255,120,.5)'], [0.7, 'rgba(190,240,90,.14)'], [1, 'rgba(170,230,80,0)']]);
+  GLOW_LAMP = envMakeGlow(64, [[0, 'rgba(255,238,180,.98)'], [0.3, 'rgba(255,206,120,.62)'], [0.65, 'rgba(255,170,80,.2)'], [1, 'rgba(255,150,60,0)']]);
+  // 화면 전체에 까는 시간대 광원 — 미리 구워 둔 스프라이트를 drawImage 로 빠르게
+  GLOW_SUNSET = envMakeGlow(128, [[0, 'rgba(255,214,130,.34)'], [0.45, 'rgba(255,152,84,.14)'], [1, 'rgba(255,120,60,0)']]);
+  GLOW_MORNING = envMakeGlow(128, [[0, 'rgba(255,226,196,.26)'], [0.5, 'rgba(255,206,178,.10)'], [1, 'rgba(255,200,170,0)']]);
+  GLOW_DAY = envMakeGlow(128, [[0, 'rgba(255,252,214,.12)'], [0.55, 'rgba(255,252,214,.04)'], [1, 'rgba(255,252,214,0)']]);
+}
+
+function envSeedFx(W, H) {
+  const f = ENV.fx;
+  f.w = W; f.h = H; f.kind = ENV.weather;
+  const rnd = mulberry32(((Date.now() & 0x7fffffff) ^ (W * 7919 + H * 104729)) | 0);
+  const area = W * H;
+  f.drops = []; f.ripples = []; f.flakes = []; f.petals = []; f.leaves = []; f.sparks = []; f.rippleT = 0;
+  if (ENV.weather === 'rain') {
+    const n = clamp(Math.round(area / 5200), 46, 220);
+    for (let i = 0; i < n; i++) f.drops.push({ x: rnd() * (W + 120) - 60, y: rnd() * H, len: 9 + rnd() * 13, sp: 520 + rnd() * 300, a: 0.2 + rnd() * 0.32, lw: 0.9 + rnd() * 1.0 });
+  } else if (ENV.weather === 'snow') {
+    const n = clamp(Math.round(area / 8500), 36, 150);
+    for (let i = 0; i < n; i++) f.flakes.push({ x: rnd() * W, y: rnd() * H, r: 1.1 + rnd() * 2.1, vy: 24 + rnd() * 34, ph: rnd() * Math.PI * 2, sway: 8 + rnd() * 16, sp: 0.6 + rnd() * 0.9, a: 0.55 + rnd() * 0.4 });
+  } else if (ENV.weather === 'blossom') {
+    const n = clamp(Math.round(area / 15000), 22, 80);
+    const cols = ['#ffd6e6', '#ffc2da', '#ffe9f2', '#ffb7d2', '#fff0f6'];
+    for (let i = 0; i < n; i++) f.petals.push({ x: rnd() * W, y: rnd() * H, s: 3.4 + rnd() * 3.4, rot: rnd() * Math.PI * 2, vr: (rnd() - 0.5) * 2.4, vy: 24 + rnd() * 30, ph: rnd() * Math.PI * 2, sway: 14 + rnd() * 22, sp: 0.7 + rnd() * 0.8, c: cols[Math.floor(rnd() * cols.length)], a: 0.72 + rnd() * 0.26 });
+  } else if (ENV.weather === 'autumn') {
+    const n = clamp(Math.round(area / 19000), 18, 64);
+    const cols = ['#f4a261', '#e76f51', '#e9c46a', '#d97925', '#c8553d', '#f6bd60'];
+    for (let i = 0; i < n; i++) f.leaves.push({ x: rnd() * W, y: rnd() * H, s: 4.4 + rnd() * 3.6, rot: rnd() * Math.PI * 2, vr: (rnd() - 0.5) * 3.0, vy: 30 + rnd() * 34, ph: rnd() * Math.PI * 2, sway: 18 + rnd() * 26, sp: 0.7 + rnd() * 0.8, c: cols[Math.floor(rnd() * cols.length)], a: 0.78 + rnd() * 0.2 });
+  } else if (ENV.weather === 'clear') {
+    const n = clamp(Math.round(area / 26000), 12, 46);
+    for (let i = 0; i < n; i++) f.sparks.push({ x: rnd() * W, y: rnd() * H, s: 2.2 + rnd() * 3.2, ph: rnd() * Math.PI * 2, sp: 0.9 + rnd() * 1.3 });
+  }
+  if (f.fw !== W || f.fh !== H || !f.stars.length) {
+    f.fw = W; f.fh = H;
+    const sr = mulberry32(20261218);
+    f.stars = [];
+    const ns = clamp(Math.round(W / 14), 40, 120);
+    for (let i = 0; i < ns; i++) {
+      const yFrac = Math.pow(sr(), 1.6) * 0.52;
+      f.stars.push({ x: sr() * W, y: yFrac * H + 4, r: 0.7 + sr() * 1.3, ph: sr() * Math.PI * 2, sp: 0.6 + sr() * 1.6 });
+    }
+    f.fireflies = [];
+    const nf = clamp(Math.round(W / 64), 9, 24);
+    const fr = mulberry32(1013);
+    for (let i = 0; i < nf; i++) {
+      f.fireflies.push({ bx: fr() * W, by: H * (0.3 + fr() * 0.66), ax: 18 + fr() * 46, ay: 10 + fr() * 24, ph: fr() * Math.PI * 2, sp: 0.25 + fr() * 0.45, bl: fr() * Math.PI * 2, bsp: 1.2 + fr() * 1.6, r: 1.3 + fr() * 1.3 });
+    }
+  }
+}
+
+function envDrawStars(g, W, H, t, nw) {
+  g.save();
+  for (const st of ENV.fx.stars) {
+    const tw = 0.5 + 0.5 * Math.sin(t * st.sp + st.ph);
+    const a = nw * (0.25 + 0.75 * tw * tw);
+    if (a < 0.03) continue;
+    g.globalAlpha = Math.min(1, a);
+    g.fillStyle = st.r > 1.5 ? '#fff7d8' : '#eaf2ff';
+    g.beginPath(); g.arc(st.x, st.y, st.r, 0, Math.PI * 2); g.fill();
+    if (st.r > 1.45 && tw > 0.72) {
+      g.strokeStyle = 'rgba(255,248,220,.7)';
+      g.lineWidth = 0.8;
+      const s = st.r * 3;
+      g.beginPath(); g.moveTo(st.x - s, st.y); g.lineTo(st.x + s, st.y); g.moveTo(st.x, st.y - s); g.lineTo(st.x, st.y + s); g.stroke();
+    }
+  }
+  g.restore();
+}
+function envDrawMoon(g, W, H, t, nw) {
+  envGlowSprites();
+  const mx = W - Math.min(148, W * 0.14), my = Math.min(128, H * 0.27) + 8;
+  g.save();
+  const halo = Math.max(96, H * 0.34);
+  g.globalAlpha = nw * (0.82 + 0.06 * Math.sin(t * 0.8));
+  g.drawImage(GLOW_MOON, mx - halo / 2, my - halo / 2, halo, halo);
+  g.globalAlpha = nw;
+  g.fillStyle = '#fff6cf';
+  g.beginPath(); g.arc(mx, my, 19, 0, Math.PI * 2); g.fill();
+  g.fillStyle = 'rgba(236,212,158,.55)';
+  g.beginPath(); g.arc(mx - 6, my - 4, 4.0, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.arc(mx + 6, my + 4, 3.0, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.arc(mx + 2, my - 9, 2.1, 0, Math.PI * 2); g.fill();
+  g.restore();
+}
+function envDrawNightLights(g, W, H, t, nw, left, top, zoom) {
+  envGlowSprites();
+  g.save();
+  // 1) 집·상점·마을회관의 창문 불빛과 마당에 번지는 온기
+  for (const b of T.buildings) {
+    if (!b || !b.sprite) continue;
+    const z = T.heights[idxOf(b.x, b.y)] || 0;
+    const { sx, sy } = tileScreen(b.x, b.y, z);
+    const gy = sy + 13;
+    const wx = (sx - left) * zoom, wy = (gy - top) * zoom;
+    const wvw = artW(b.sprite) * zoom, hvh = artHeight(b.sprite) * zoom;
+    if (wx + wvw < -50 || wx - wvw > W + 50 || wy < -50 || wy - hvh > H + 50) continue;
+    const flick = 0.86 + 0.14 * Math.sin(t * 2.1 + b.x * 1.7 + b.y);
+    for (const [fx, fy] of [[-0.165, 0.40], [0.175, 0.42]]) {
+      const px = wx + fx * wvw, py = wy - fy * hvh;
+      const gs = Math.max(26, hvh * 0.52);
+      g.globalAlpha = nw * 0.6 * flick;
+      g.drawImage(GLOW_WARM, px - gs / 2, py - gs / 2, gs, gs);
+      g.globalAlpha = nw * (0.55 + 0.25 * flick);
+      g.fillStyle = '#ffd88a';
+      const rw = Math.max(3, wvw * 0.075), rh = Math.max(4, hvh * 0.085);
+      g.beginPath();
+      if (g.roundRect) g.roundRect(px - rw / 2, py - rh / 2, rw, rh, Math.min(rw, rh) * 0.35);
+      else g.rect(px - rw / 2, py - rh / 2, rw, rh);
+      g.fill();
+    }
+    g.globalAlpha = nw * 0.26;
+    const pool = Math.max(64, wvw * 0.95);
+    g.drawImage(GLOW_WARM, wx - pool / 2, wy - pool * 0.34, pool, pool * 0.7);
+  }
+  // 2) 온실 유리의 따뜻한 불빛
+  {
+    const { sx, sy } = tileScreen(GH_CX, GH_CY, 0);
+    const wx = (sx - left) * zoom, wy = (sy - top) * zoom;
+    const gs = Math.max(150, artW('greenhouse') * zoom * 1.5);
+    g.globalAlpha = nw * 0.4;
+    g.drawImage(GLOW_LAMP, wx - gs / 2, wy - gs * 0.72, gs, gs);
+  }
+  // 3) 길가에 놓인 호롱·랜턴 불빛 (지형을 만들 때 추려 둔 위치를 그대로 쓴다)
+  for (const ln of (FENCE_INFO.lanterns || [])) {
+    const wx = (ln.sx - left) * zoom, wy = (ln.sy - top) * zoom;
+    if (wx < -30 || wx > W + 30 || wy < -30 || wy > H + 30) continue;
+    const flick = 0.78 + 0.22 * Math.sin(t * 3.1 + ln.seed);
+    const gs = Math.max(24, 46 * zoom);
+    g.globalAlpha = nw * 0.62 * flick;
+    g.drawImage(GLOW_LAMP, wx - gs / 2, wy - gs / 2, gs, gs);
+    g.globalAlpha = nw * 0.95;
+    g.fillStyle = '#ffe4a0';
+    g.beginPath(); g.arc(wx, wy, Math.max(1.6, 2.4 * zoom), 0, Math.PI * 2); g.fill();
+  }
+  g.restore();
+}
+function envDrawFireflies(g, t, nw) {
+  envGlowSprites();
+  g.save();
+  for (const ff of ENV.fx.fireflies) {
+    const x = ff.bx + Math.sin(t * ff.sp + ff.ph) * ff.ax + Math.sin(t * ff.sp * 0.37 + ff.bl) * ff.ax * 0.4;
+    const y = ff.by + Math.cos(t * ff.sp * 0.8 + ff.ph) * ff.ay;
+    const glow = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(t * ff.bsp + ff.bl), 2);
+    const a = nw * glow;
+    const gs = 30 * (0.75 + ff.r * 0.4);
+    g.globalAlpha = a * 0.75;
+    g.drawImage(GLOW_FIRE, x - gs / 2, y - gs / 2, gs, gs);
+    g.globalAlpha = a;
+    g.fillStyle = '#f8ffb0';
+    g.beginPath(); g.arc(x, y, ff.r, 0, Math.PI * 2); g.fill();
+  }
+  g.restore();
+}
+function envDrawRain(g, W, H, dts) {
+  const f = ENV.fx;
+  g.save();
+  g.lineCap = 'round';
+  for (const d of f.drops) {
+    d.y += d.sp * dts; d.x -= 78 * dts;
+    if (d.y > H + 16) { d.y = -18; d.x = Math.random() * (W + 140) - 40; }
+    if (d.x < -30) d.x += W + 60;
+    g.globalAlpha = d.a;
+    g.strokeStyle = '#cfe8ff';
+    g.lineWidth = d.lw;
+    g.beginPath(); g.moveTo(d.x, d.y); g.lineTo(d.x + 2.2, d.y - d.len); g.stroke();
+  }
+  f.rippleT += dts;
+  while (f.rippleT > 0.028) {
+    f.rippleT -= 0.028;
+    if (f.ripples.length < 90) f.ripples.push({ x: Math.random() * W, y: H * 0.12 + Math.random() * H * 0.86, life: 0, dur: 0.5 + Math.random() * 0.35, rx: 5 + Math.random() * 6 });
+  }
+  for (let i = f.ripples.length - 1; i >= 0; i--) {
+    const r = f.ripples[i];
+    r.life += dts;
+    if (r.life >= r.dur) { f.ripples.splice(i, 1); continue; }
+    const p = r.life / r.dur;
+    const rx = r.rx * (0.35 + p * 0.9), ry = rx * 0.5;
+    g.globalAlpha = (1 - p) * 0.62;
+    g.strokeStyle = '#d8efff';
+    g.lineWidth = 1.1;
+    g.beginPath(); g.ellipse(r.x, r.y, rx, ry, 0, 0, Math.PI * 2); g.stroke();
+    if (p < 0.4) {
+      g.globalAlpha = (1 - p / 0.4) * 0.5;
+      g.beginPath(); g.ellipse(r.x, r.y, rx * 0.5, ry * 0.5, 0, 0, Math.PI * 2); g.stroke();
+    }
+  }
+  g.restore();
+}
+function envDrawSnow(g, W, H, dts) {
+  const f = ENV.fx;
+  g.save();
+  for (const s of f.flakes) {
+    s.ph += dts * s.sp;
+    s.y += s.vy * dts;
+    s.x += (Math.sin(s.ph) * s.sway - 16) * dts;
+    if (s.y > H + 8) { s.y = -8; s.x = Math.random() * W; }
+    if (s.x < -8) s.x += W + 16; else if (s.x > W + 8) s.x -= W + 16;
+    g.globalAlpha = s.a * (0.86 + 0.14 * Math.sin(s.ph * 2));
+    g.fillStyle = '#ffffff';
+    g.beginPath(); g.arc(s.x, s.y, s.r, 0, Math.PI * 2); g.fill();
+    if (s.r > 2.4) { g.globalAlpha *= 0.32; g.beginPath(); g.arc(s.x, s.y, s.r * 1.9, 0, Math.PI * 2); g.fill(); }
+  }
+  g.restore();
+}
+function envDrawPetals(g, W, H, dts) {
+  const f = ENV.fx;
+  g.save();
+  for (const p of f.petals) {
+    p.ph += dts * p.sp; p.rot += p.vr * dts;
+    p.y += p.vy * dts; p.x += (Math.sin(p.ph) * p.sway - 30) * dts;
+    if (p.y > H + 10) { p.y = -10; p.x = Math.random() * W; }
+    if (p.x < -12) p.x += W + 24; else if (p.x > W + 12) p.x -= W + 24;
+    g.save();
+    g.translate(p.x, p.y);
+    g.rotate(p.rot);
+    g.scale(1, 0.52 + 0.3 * Math.sin(p.ph * 1.7));
+    g.globalAlpha = p.a;
+    g.fillStyle = p.c;
+    g.beginPath(); g.ellipse(0, 0, p.s, p.s * 0.78, 0, 0, Math.PI * 2); g.fill();
+    g.globalAlpha = p.a * 0.5;
+    g.fillStyle = '#f48fb1';
+    g.beginPath(); g.ellipse(0, 0, p.s * 0.45, p.s * 0.3, 0, 0, Math.PI * 2); g.fill();
+    g.restore();
+  }
+  g.restore();
+}
+function envDrawLeaves(g, W, H, dts) {
+  const f = ENV.fx;
+  g.save();
+  for (const l of f.leaves) {
+    l.ph += dts * l.sp; l.rot += l.vr * dts;
+    l.y += l.vy * dts; l.x += (Math.sin(l.ph) * l.sway - 34) * dts;
+    if (l.y > H + 12) { l.y = -12; l.x = Math.random() * W; }
+    if (l.x < -14) l.x += W + 28; else if (l.x > W + 14) l.x -= W + 28;
+    g.save();
+    g.translate(l.x, l.y);
+    g.rotate(l.rot);
+    g.scale(1, 0.55 + 0.35 * Math.sin(l.ph * 1.5));
+    g.globalAlpha = l.a;
+    g.fillStyle = l.c;
+    g.beginPath();
+    g.moveTo(-l.s, 0);
+    g.quadraticCurveTo(0, -l.s * 0.85, l.s, 0);
+    g.quadraticCurveTo(0, l.s * 0.85, -l.s, 0);
+    g.fill();
+    g.globalAlpha = l.a * 0.55;
+    g.strokeStyle = '#7a3b18';
+    g.lineWidth = 0.8;
+    g.beginPath(); g.moveTo(-l.s * 0.85, 0); g.lineTo(l.s * 0.85, 0); g.stroke();
+    g.restore();
+  }
+  g.restore();
+}
+function envDrawSparks(g, t) {
+  const f = ENV.fx;
+  g.save();
+  g.lineCap = 'round';
+  for (const sp of f.sparks) {
+    const tw = Math.pow(0.5 + 0.5 * Math.sin(t * sp.sp + sp.ph), 2);
+    if (tw < 0.08) continue;
+    const sz = sp.s * (0.7 + tw * 0.7);
+    g.globalAlpha = tw * 0.9;
+    g.strokeStyle = '#fffbe0';
+    g.lineWidth = 1.2;
+    g.beginPath();
+    g.moveTo(sp.x - sz, sp.y); g.lineTo(sp.x + sz, sp.y);
+    g.moveTo(sp.x, sp.y - sz); g.lineTo(sp.x, sp.y + sz);
+    g.stroke();
+    g.globalAlpha = tw;
+    g.fillStyle = '#fffef2';
+    g.beginPath(); g.arc(sp.x, sp.y, Math.max(0.8, sp.s * 0.28), 0, Math.PI * 2); g.fill();
+  }
+  g.restore();
+}
+
+/* 매 프레임 — 장면 위에 시간대 색조·별·달·불빛·날씨 파티클을 그린다 (화면 공간) */
+function envFrame(ts, dt, rect, dpr, left, top) {
+  const W = rect.width, H = rect.height;
+  if (!W || !H) return;
+  const vis = envCurrentVisuals();
+  ENV.vis = vis;
+  const f = ENV.fx;
+  if (f.w !== W || f.h !== H || f.kind !== ENV.weather) envSeedFx(W, H);
+  const g = screenCtx;
+  const t = ts / 1000;
+  const dts = Math.min(0.05, Math.max(0, dt) / 1000);
+  const zoom = S.zoom || 1;
+  const nw = vis.night || 0, sw = vis.sunset || 0, mw = vis.morning || 0, dw = vis.day || 0;
+  g.save();
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.globalCompositeOperation = 'source-over';
+  g.imageSmoothingEnabled = true;
+
+  // 1) 시간대 색조 — 미리 구워 둔 세로 그라데이션 스트립을 drawImage 로 빠르게 (매 프레임 그라데이션 계산 X)
+  const [tr, tg, tb] = vis.tint;
+  if (vis.alpha > 0.06) {
+    const a0 = Math.round(tr), a1 = Math.round(tg), a2 = Math.round(tb);
+    const key = a0 + ',' + a1 + ',' + a2 + ',' + vis.alpha.toFixed(3);
+    if (ENV_TINT_CACHE.key !== key) {
+      const cv = document.createElement('canvas'); cv.width = 1; cv.height = 64;
+      const x = cv.getContext('2d');
+      const grd = x.createLinearGradient(0, 0, 0, 64);
+      grd.addColorStop(0, `rgba(${a0},${a1},${a2},${(vis.alpha * 1.06).toFixed(3)})`);
+      grd.addColorStop(0.55, `rgba(${a0},${a1},${a2},${(vis.alpha * 0.86).toFixed(3)})`);
+      grd.addColorStop(1, `rgba(${a0},${a1},${a2},${(vis.alpha * 0.6).toFixed(3)})`);
+      x.fillStyle = grd; x.fillRect(0, 0, 64, 64);
+      ENV_TINT_CACHE.key = key; ENV_TINT_CACHE.cv = cv;
+    }
+    const prevSm = g.imageSmoothingEnabled;
+    g.imageSmoothingEnabled = false;
+    g.drawImage(ENV_TINT_CACHE.cv, 0, 0, W, H);
+    g.imageSmoothingEnabled = prevSm;
+  }
+  envGlowSprites();
+  if (sw > 0.02) {
+    const R = Math.max(W, H) * 0.8;
+    g.globalAlpha = Math.min(1, sw);
+    g.drawImage(GLOW_SUNSET, W * 0.86 - R, H * 0.16 - R, R * 2, R * 2);
+  }
+  if (mw > 0.02) {
+    const R = Math.max(W, H) * 0.72;
+    g.globalAlpha = Math.min(1, mw);
+    g.drawImage(GLOW_MORNING, W * 0.12 - R, H * 0.1 - R, R * 2, R * 2);
+  }
+  if (dw > 0.02 && ENV.weather === 'clear') {
+    const R = Math.max(W, H) * 0.7;
+    g.globalAlpha = Math.min(1, dw);
+    g.drawImage(GLOW_DAY, W * 0.5 - R, H * 0.02 - R, R * 2, R * 2);
+  }
+  g.globalAlpha = 1;
+  if (ENV.weather === 'rain') { g.fillStyle = `rgba(34,52,78,${(0.13 + nw * 0.1).toFixed(3)})`; g.fillRect(0, 0, W, H); }
+  else if (ENV.weather === 'snow' && nw > 0.15) { g.fillStyle = `rgba(210,226,244,${(0.05 + nw * 0.05).toFixed(3)})`; g.fillRect(0, 0, W, H); }
+
+  // 2) 별밤 — 별·달·집 창문 불빛·호롱·반딧불
+  if (nw > 0.03) {
+    envDrawStars(g, W, H, t, nw);
+    envDrawMoon(g, W, H, t, nw);
+  }
+  if (nw > 0.05) {
+    envDrawNightLights(g, W, H, t, nw, left, top, zoom);
+    envDrawFireflies(g, t, nw);
+  }
+
+  // 3) 날씨 파티클
+  if (ENV.weather === 'rain') envDrawRain(g, W, H, dts);
+  else if (ENV.weather === 'snow') envDrawSnow(g, W, H, dts);
+  else if (ENV.weather === 'blossom') envDrawPetals(g, W, H, dts);
+  else if (ENV.weather === 'autumn') envDrawLeaves(g, W, H, dts);
+  else if (ENV.weather === 'clear') envDrawSparks(g, t);
+  g.restore();
+}
+
+function initEnvUi() {
+  const on = (sel, ev, fn) => { const el = $(sel); if (el) el.addEventListener(ev, fn); };
+  on('#wpAllow', 'click', () => { envHidePrompt(true); weatherOptInFlow(); });
+  on('#wpSkip', 'click', () => {
+    envHidePrompt(true);
+    ENV.optIn = 'skipped';
+    envSave(); envApply();
+    toast('계절 기본 날씨로 보여 줄게요. ⚙️ 설정에서 언제든 켤 수 있어요.', '');
+  });
+  on('#envBadge', 'click', () => { if (S.me) { closeAllPanels(); openSettings(); } });
+  on('#setWeather', 'change', e => setWeatherMode(e.target.value, true));
+  on('#setTime', 'change', e => setTimeMode(e.target.value, true));
+  on('#weatherOptIn', 'click', () => weatherOptInFlow());
+  on('#weatherOptOut', 'click', () => weatherOptOutFlow());
+  $$('#sfxPreview [data-sfx]').forEach(b => {
+    b.addEventListener('click', () => {
+      const n = b.dataset.sfx;
+      if (n === 'step') sfxPlay('step', 'p'); else sfxPlay(n);
+    });
+  });
+}
+
+/* =========================================================
+   🎵 오디오 — BGM 4종(시간·날씨 자동 전환 / 직접 선택) + Web Audio 효과음
+   ========================================================= */
+const AUDIO = {
+  unlocked: false, ctx: null, master: null, bgmGain: null, sfxGain: null,
+  el: null, srcNode: null, current: null, noiseBuf: null,
+  cfg: { bgmOn: true, sfxOn: true, bgmVol: 0.6, sfxVol: 0.7, track: 'auto', muted: false },
+  lastStep: 0, lastToast: 0, lastClick: 0,
+  tracks: {
+    sunny: '/assets/audio/bgm_sunny.mp3',
+    sunset: '/assets/audio/bgm_sunset.mp3',
+    rain: '/assets/audio/bgm_rain.mp3',
+    night: '/assets/audio/bgm_night.mp3'
+  }
+};
+const BGM_TRACK_NAMES = { auto: '자동 (시간·날씨)', sunny: '화사한 낮 — 온실 마을', sunset: '따뜻한 노을 — 어쿠스틱', rain: '차분한 비 — 뮤직박스', night: '별빛 밤 — 자장가' };
+
+function audioLoad() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(STORAGE_AUDIO) || 'null');
+    if (!raw || typeof raw !== 'object') return;
+    const c = AUDIO.cfg;
+    if (typeof raw.bgmOn === 'boolean') c.bgmOn = raw.bgmOn;
+    if (typeof raw.sfxOn === 'boolean') c.sfxOn = raw.sfxOn;
+    if (Number.isFinite(raw.bgmVol)) c.bgmVol = clamp(raw.bgmVol, 0, 1);
+    if (Number.isFinite(raw.sfxVol)) c.sfxVol = clamp(raw.sfxVol, 0, 1);
+    if (['auto', 'sunny', 'sunset', 'rain', 'night'].includes(raw.track)) c.track = raw.track;
+    if (typeof raw.muted === 'boolean') c.muted = raw.muted;
+  } catch (e) { /* 저장소를 쓸 수 없는 환경 */ }
+}
+function audioSave() {
+  try { localStorage.setItem(STORAGE_AUDIO, JSON.stringify(AUDIO.cfg)); } catch (e) { /* 저장소를 쓸 수 없는 환경 */ }
+}
+function audioUpdateUi() {
+  const c = AUDIO.cfg;
+  const btn = $('#btnMute');
+  if (btn) {
+    const silent = c.muted || (!c.bgmOn && !c.sfxOn);
+    btn.classList.toggle('off', silent);
+    btn.setAttribute('aria-pressed', String(!!c.muted));
+    btn.title = c.muted ? '소리 켜기' : '소리 끄기';
+    btn.setAttribute('aria-label', btn.title);
+    const ic = $('#muteIcon'); if (ic) ic.textContent = silent ? '🔇' : '🔊';
+  }
+  const sb = $('#setBgm'); if (sb && sb.value !== c.track) sb.value = c.track;
+  const bgmOn = $('#setBgmOn'); if (bgmOn) bgmOn.checked = !!c.bgmOn;
+  const sfxOn = $('#setSfxOn'); if (sfxOn) sfxOn.checked = !!c.sfxOn;
+  const bv = $('#setBgmVol'); if (bv) bv.value = String(Math.round(c.bgmVol * 100));
+  const sv = $('#setSfxVol'); if (sv) sv.value = String(Math.round(c.sfxVol * 100));
+  const bvl = $('#setBgmVolVal'); if (bvl) bvl.textContent = `${Math.round(c.bgmVol * 100)}%`;
+  const svl = $('#setSfxVolVal'); if (svl) svl.textContent = `${Math.round(c.sfxVol * 100)}%`;
+}
+function audioCtx() {
+  if (AUDIO.ctx) return AUDIO.ctx;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return null;
+  try {
+    const ctx = new AC();
+    AUDIO.ctx = ctx;
+    AUDIO.master = ctx.createGain();
+    AUDIO.master.gain.value = 1;
+    AUDIO.master.connect(ctx.destination);
+    AUDIO.bgmGain = ctx.createGain();
+    AUDIO.bgmGain.gain.value = 0;
+    AUDIO.bgmGain.connect(AUDIO.master);
+    AUDIO.sfxGain = ctx.createGain();
+    AUDIO.sfxGain.gain.value = AUDIO.cfg.sfxVol;
+    AUDIO.sfxGain.connect(AUDIO.master);
+    const len = Math.floor(ctx.sampleRate * 0.8);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    AUDIO.noiseBuf = buf;
+  } catch (e) { AUDIO.ctx = null; }
+  return AUDIO.ctx;
+}
+function safePlay(el) {
+  try {
+    const p = el.play();
+    if (p && p.catch) p.catch(() => {});
+  } catch (e) { /* 재생 실패는 게임을 막지 않는다 */ }
+}
+function audioEnsureBgmEl() {
+  if (AUDIO.el) return;
+  let el;
+  try { el = new Audio(); } catch (e) { return; }
+  el.preload = 'auto';
+  el.loop = true;
+  el.volume = 1;
+  el.addEventListener('error', () => { /* 곡을 못 읽어도 게임은 계속 */ });
+  AUDIO.el = el;
+  const ctx = AUDIO.ctx;
+  if (ctx && ctx.createMediaElementSource) {
+    try {
+      AUDIO.srcNode = ctx.createMediaElementSource(el);
+      AUDIO.srcNode.connect(AUDIO.bgmGain);
+    } catch (e) { AUDIO.srcNode = null; }
+  }
+}
+function audioUnlock() {
+  if (AUDIO.unlocked) {
+    if (AUDIO.ctx && AUDIO.ctx.state === 'suspended') {
+      try { const p = AUDIO.ctx.resume(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* 무시 */ }
+    }
+    return;
+  }
+  AUDIO.unlocked = true;
+  const ctx = audioCtx();
+  if (ctx && ctx.state === 'suspended') {
+    try { const p = ctx.resume(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* 무시 */ }
+  }
+  audioEnsureBgmEl();
+  AUDIO.current = null;
+  audioApplyVolumes();
+  audioSwitchTrack(audioResolveTrack(), true);
+  audioUpdateUi();
+}
+function audioShouldPlay() { const c = AUDIO.cfg; return !!(c.bgmOn && !c.muted); }
+function audioResolveTrack() {
+  const sel = AUDIO.cfg.track;
+  if (sel !== 'auto' && AUDIO.tracks[sel]) return sel;
+  if (ENV.weather === 'rain') return 'rain';
+  if (ENV.phase === 'night') return 'night';
+  if (ENV.phase === 'sunset') return 'sunset';
+  return 'sunny';
+}
+function audioSwitchTrack(key, force) {
+  if (!AUDIO.tracks[key]) return;
+  if (!AUDIO.unlocked) { AUDIO.current = key; return; }
+  audioEnsureBgmEl();
+  const el = AUDIO.el;
+  if (!el) return;
+  const same = AUDIO.current === key && typeof el.src === 'string' && el.src.indexOf('/assets/audio/' + key) !== -1;
+  if (same && !force) {
+    if (audioShouldPlay() && el.paused) safePlay(el);
+    audioApplyVolumes();
+    return;
+  }
+  AUDIO.current = key;
+  try { el.src = AUDIO.tracks[key]; el.currentTime = 0; } catch (e) { /* 무시 */ }
+  if (audioShouldPlay()) safePlay(el);
+  audioApplyVolumes(true);
+}
+function audioApplyVolumes(fade) {
+  if (!AUDIO.unlocked) { audioUpdateUi(); return; }
+  const c = AUDIO.cfg;
+  const bgmT = audioShouldPlay() ? c.bgmVol * 0.9 : 0;
+  const sfxT = (c.sfxOn && !c.muted) ? c.sfxVol : 0;
+  const ctx = AUDIO.ctx;
+  if (ctx && AUDIO.bgmGain && AUDIO.sfxGain) {
+    try {
+      const t = ctx.currentTime;
+      if (fade) {
+        AUDIO.bgmGain.gain.cancelScheduledValues(t);
+        AUDIO.bgmGain.gain.setValueAtTime(0, t);
+        AUDIO.bgmGain.gain.linearRampToValueAtTime(bgmT, t + 0.5);
+      } else {
+        AUDIO.bgmGain.gain.setTargetAtTime(bgmT, t, 0.04);
+      }
+      AUDIO.sfxGain.gain.setTargetAtTime(sfxT, t, 0.03);
+    } catch (e) { /* 무시 */ }
+  }
+  const el = AUDIO.el;
+  if (el) {
+    if (!AUDIO.srcNode) el.volume = clamp(bgmT, 0, 1);
+    if (!el.getAttribute('src')) { /* 아직 곡을 고르지 않음 */ }
+    else if (bgmT <= 0.0001) { if (!el.paused) { try { el.pause(); } catch (e) { /* 무시 */ } } }
+    else if (el.paused) safePlay(el);
+  }
+  audioUpdateUi();
+}
+function audioHandleEnvChange() {
+  if (!AUDIO.cfg) return;
+  if (AUDIO.cfg.track === 'auto') audioSwitchTrack(audioResolveTrack());
+  audioUpdateUi();
+}
+function setBgmTrack(sel, announce) {
+  if (!['auto', 'sunny', 'sunset', 'rain', 'night'].includes(sel)) sel = 'auto';
+  AUDIO.cfg.track = sel;
+  audioSave();
+  if (!AUDIO.unlocked) audioUnlock();
+  audioSwitchTrack(audioResolveTrack(), true);
+  audioUpdateUi();
+  if (announce) toast(`🎵 BGM · ${BGM_TRACK_NAMES[sel]}`, 'good');
+}
+function setBgmOn(on) {
+  AUDIO.cfg.bgmOn = !!on;
+  audioSave();
+  if (AUDIO.cfg.bgmOn && !AUDIO.unlocked) audioUnlock();
+  else { if (AUDIO.cfg.bgmOn) audioSwitchTrack(audioResolveTrack()); audioApplyVolumes(); }
+  audioUpdateUi();
+}
+function setSfxOn(on) {
+  AUDIO.cfg.sfxOn = !!on;
+  audioSave();
+  if (AUDIO.cfg.sfxOn && !AUDIO.unlocked) audioUnlock();
+  else audioApplyVolumes();
+  if (AUDIO.cfg.sfxOn) sfxPlay('coin');
+  audioUpdateUi();
+}
+function setBgmVol(v) { AUDIO.cfg.bgmVol = clamp(Number(v) || 0, 0, 1); audioSave(); audioApplyVolumes(); audioUpdateUi(); }
+function setSfxVol(v) { AUDIO.cfg.sfxVol = clamp(Number(v) || 0, 0, 1); audioSave(); audioApplyVolumes(); audioUpdateUi(); }
+function toggleMute() {
+  AUDIO.cfg.muted = !AUDIO.cfg.muted;
+  audioSave();
+  if (!AUDIO.cfg.muted) {
+    if (!AUDIO.unlocked) audioUnlock();
+    else { audioSwitchTrack(audioResolveTrack()); audioApplyVolumes(); }
+  } else audioApplyVolumes();
+  audioUpdateUi();
+  toast(AUDIO.cfg.muted ? '🔇 소리를 껐어요' : '🔊 소리를 켰어요', '');
+}
+
+/* ---------- Web Audio 합성 효과음 (외부 파일 없이 즉시 재생) ---------- */
+function sfxTone(o) {
+  const ctx = AUDIO.ctx;
+  if (!ctx) return;
+  const t0 = ctx.currentTime + (o.at || 0);
+  const dur = o.dur || 0.15;
+  const vol = o.vol == null ? 0.15 : o.vol;
+  const att = o.attack == null ? 0.006 : o.attack;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = o.type || 'sine';
+  osc.frequency.setValueAtTime(Math.max(30, o.freq), t0);
+  if (o.freq2) {
+    try { osc.frequency.exponentialRampToValueAtTime(Math.max(30, o.freq2), t0 + dur); } catch (e) { /* 무시 */ }
+  }
+  gain.gain.setValueAtTime(0.0001, t0);
+  gain.gain.linearRampToValueAtTime(vol, t0 + att);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  osc.connect(gain);
+  gain.connect(AUDIO.sfxGain);
+  osc.start(t0);
+  osc.stop(t0 + dur + 0.04);
+}
+function sfxNoise(o) {
+  const ctx = AUDIO.ctx;
+  if (!ctx || !AUDIO.noiseBuf) return;
+  const t0 = ctx.currentTime + (o.at || 0);
+  const dur = o.dur || 0.08;
+  const vol = o.vol == null ? 0.08 : o.vol;
+  const src = ctx.createBufferSource();
+  src.buffer = AUDIO.noiseBuf;
+  const filt = ctx.createBiquadFilter();
+  filt.type = o.filter || 'lowpass';
+  filt.frequency.setValueAtTime(Math.max(60, o.freq || 800), t0);
+  if (o.freq2) {
+    try { filt.frequency.exponentialRampToValueAtTime(Math.max(60, o.freq2), t0 + dur); } catch (e) { /* 무시 */ }
+  }
+  if (o.q) filt.Q.value = o.q;
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, t0);
+  gain.gain.linearRampToValueAtTime(vol, t0 + 0.006);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  src.connect(filt);
+  filt.connect(gain);
+  gain.connect(AUDIO.sfxGain);
+  src.start(t0, Math.random() * 0.4, dur + 0.05);
+}
+const SFX = {
+  click() { sfxTone({ type: 'triangle', freq: 880, freq2: 660, dur: 0.055, vol: 0.085 }); },
+  modalOpen() { sfxTone({ type: 'sine', freq: 520, freq2: 780, dur: 0.14, vol: 0.11 }); },
+  modalClose() { sfxTone({ type: 'sine', freq: 620, freq2: 420, dur: 0.12, vol: 0.09 }); },
+  step(surface) {
+    const now = performance.now();
+    if (now - AUDIO.lastStep < 125) return;
+    AUDIO.lastStep = now;
+    const p = 0.9 + Math.random() * 0.2;
+    if (surface === 'p') {
+      sfxTone({ type: 'triangle', freq: 240 * p, freq2: 170 * p, dur: 0.085, vol: 0.15 });
+      sfxNoise({ filter: 'bandpass', freq: 700 * p, dur: 0.05, vol: 0.05, q: 1.2 });
+    } else if (surface === 's' || surface === 'd') {
+      sfxNoise({ filter: 'highpass', freq: 1100 * p, dur: 0.045, vol: 0.055 });
+      sfxTone({ type: 'sine', freq: 150 * p, freq2: 90 * p, dur: 0.05, vol: 0.065 });
+    } else {
+      sfxNoise({ filter: 'lowpass', freq: 620 * p, dur: 0.075, vol: 0.07 });
+      sfxTone({ type: 'sine', freq: 120 * p, freq2: 80 * p, dur: 0.05, vol: 0.045 });
+    }
+  },
+  harvest() {
+    sfxTone({ type: 'sine', freq: 520, freq2: 980, dur: 0.12, vol: 0.19 });
+    sfxTone({ type: 'triangle', freq: 1320, dur: 0.12, vol: 0.11, at: 0.06 });
+  },
+  coin() {
+    sfxTone({ type: 'triangle', freq: 988, dur: 0.09, vol: 0.13 });
+    sfxTone({ type: 'triangle', freq: 1319, dur: 0.18, vol: 0.13, at: 0.075 });
+  },
+  plant() {
+    sfxNoise({ filter: 'lowpass', freq: 700, freq2: 260, dur: 0.14, vol: 0.11 });
+    sfxTone({ type: 'sine', freq: 330, freq2: 520, dur: 0.1, vol: 0.075, at: 0.05 });
+  },
+  water() {
+    for (let i = 0; i < 3; i++) sfxTone({ type: 'sine', freq: 740 - i * 70, freq2: 1180 - i * 80, dur: 0.09, vol: 0.085, at: i * 0.07 });
+    sfxNoise({ filter: 'bandpass', freq: 1800, dur: 0.22, vol: 0.038, q: 1.4 });
+  },
+  till() {
+    sfxNoise({ filter: 'lowpass', freq: 420, dur: 0.14, vol: 0.15 });
+    sfxTone({ type: 'sine', freq: 130, freq2: 70, dur: 0.14, vol: 0.15 });
+  },
+  build() {
+    sfxTone({ type: 'sine', freq: 170, freq2: 58, dur: 0.24, vol: 0.28 });
+    sfxNoise({ filter: 'lowpass', freq: 320, freq2: 120, dur: 0.16, vol: 0.17 });
+    sfxTone({ type: 'triangle', freq: 520, freq2: 380, dur: 0.08, vol: 0.065, at: 0.03 });
+  },
+  breed() {
+    [523, 659, 784, 1047].forEach((f, i) => sfxTone({ type: 'triangle', freq: f, dur: 0.16, vol: 0.1, at: i * 0.055 }));
+  },
+  fanfare() {
+    [523, 659, 784, 1047, 1319].forEach((f, i) => sfxTone({ type: 'triangle', freq: f, dur: i === 4 ? 0.42 : 0.16, vol: 0.12, at: i * 0.085 }));
+    sfxTone({ type: 'sine', freq: 1568, dur: 0.35, vol: 0.065, at: 0.42 });
+  },
+  fail() {
+    sfxTone({ type: 'sine', freq: 440, freq2: 294, dur: 0.2, vol: 0.095 });
+    sfxTone({ type: 'sine', freq: 294, freq2: 220, dur: 0.22, vol: 0.095, at: 0.16 });
+  },
+  stamp() {
+    sfxTone({ type: 'sine', freq: 150, freq2: 60, dur: 0.2, vol: 0.3 });
+    sfxNoise({ filter: 'lowpass', freq: 500, dur: 0.08, vol: 0.14 });
+    sfxTone({ type: 'triangle', freq: 880, dur: 0.16, vol: 0.075, at: 0.09 });
+  },
+  claim() {
+    [659, 880, 1175].forEach((f, i) => sfxTone({ type: 'triangle', freq: f, dur: 0.18, vol: 0.11, at: i * 0.07 }));
+    sfxTone({ type: 'sine', freq: 1760, dur: 0.22, vol: 0.055, at: 0.21 });
+  },
+  dialogue() { sfxTone({ type: 'sine', freq: 520, freq2: 760, dur: 0.12, vol: 0.1 }); },
+  choice() { sfxTone({ type: 'triangle', freq: 760, dur: 0.07, vol: 0.095 }); },
+  affUp() { [523, 659, 784].forEach((f, i) => sfxTone({ type: 'triangle', freq: f, dur: 0.15, vol: 0.095, at: i * 0.06 })); },
+  affDown() { [494, 392, 294].forEach((f, i) => sfxTone({ type: 'sine', freq: f, dur: 0.18, vol: 0.095, at: i * 0.08 })); },
+  toastGood() {
+    sfxTone({ type: 'sine', freq: 880, dur: 0.1, vol: 0.055 });
+    sfxTone({ type: 'sine', freq: 1175, dur: 0.16, vol: 0.055, at: 0.07 });
+  },
+  toastBad() { sfxTone({ type: 'sine', freq: 330, freq2: 247, dur: 0.18, vol: 0.065 }); },
+  toast() { sfxTone({ type: 'sine', freq: 660, dur: 0.09, vol: 0.045 }); }
+};
+function sfxPlay(name, arg) {
+  if (!AUDIO.unlocked || !AUDIO.ctx || !AUDIO.cfg.sfxOn || AUDIO.cfg.muted) return;
+  if (AUDIO.ctx.state === 'suspended') {
+    try { const p = AUDIO.ctx.resume(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* 무시 */ }
+    if (name !== 'click') return;
+  }
+  const fn = SFX[name];
+  if (!fn) return;
+  try { fn(arg); } catch (e) { /* 오디오 실패는 게임을 막지 않는다 */ }
+}
+function audioInit() {
+  audioLoad();
+  audioUpdateUi();
+  const unlock = () => audioUnlock();
+  window.addEventListener('pointerdown', unlock, { capture: true, passive: true });
+  window.addEventListener('keydown', unlock, { capture: true });
+  window.addEventListener('touchstart', unlock, { capture: true, passive: true });
+  // 버튼·탭 클릭 효과음 (한 곳에서 위임)
+  document.addEventListener('click', e => {
+    const t = e.target;
+    const el = t && t.closest ? t.closest('button, .theme-card, .ui-theme-card, .gh-plot, .gh-coll-cell, .tool, .place-btn, [role="button"]') : null;
+    if (!el || el.disabled) return;
+    const now = performance.now();
+    if (now - AUDIO.lastClick < 35) return;
+    AUDIO.lastClick = now;
+    sfxPlay('click');
+  }, true);
+  const on = (sel, ev, fn) => { const el = $(sel); if (el) el.addEventListener(ev, fn); };
+  on('#btnMute', 'click', () => toggleMute());
+  on('#setBgm', 'change', e => setBgmTrack(e.target.value, true));
+  on('#setBgmOn', 'change', e => setBgmOn(e.target.checked));
+  on('#setSfxOn', 'change', e => setSfxOn(e.target.checked));
+  on('#setBgmVol', 'input', e => setBgmVol(Number(e.target.value) / 100));
+  on('#setSfxVol', 'input', e => setSfxVol(Number(e.target.value) / 100));
+}
+
 /* ---------- 부팅 ---------- */
 function boot() {
   loadArt();
@@ -4594,6 +6002,12 @@ function boot() {
   initJoinScreen();
   initSplash();
   initGame();
+  envLoad();
+  initEnvUi();
+  audioInit();
+  envApply();
+  setInterval(envTick, 20000);
+  if (ENV.optIn === 'granted') setTimeout(() => { refreshRealWeatherIfPermitted(); }, 2500);
   prefillLobbyFromProfile();
   clampCamera();
   S.raf = requestAnimationFrame(drawScene);
@@ -4756,7 +6170,20 @@ window.__porong = {
   set missionTab(v) { missionTab = v; renderMission(); },
   rollLobbyCharacter, get lobbyJob() { return lobbyJob; },
   get lobbyStyle() { return lobbyStyle; },
-  invitePayload, copyInvite, updateVisitBar, setThTab, renderVisitPane, normalizeFriendCode
+  invitePayload, copyInvite, updateVisitBar, setThTab, renderVisitPane, normalizeFriendCode,
+  /* 🌦️ 날씨·시간대 & 🎵 오디오 검수 훅 */
+  get fences() { return FENCE_INFO; },
+  drawWalkSprite, charSprite, drawCharAt, groundShadow,
+  get terrain() { return terrainCanvas; },
+  get RS() { return RS; },
+  get env() { return ENV; },
+  get audio() { return AUDIO; },
+  get sfxNames() { return Object.keys(SFX); },
+  setWeatherMode, setTimeMode, envApply, envSyncUi, envBadgeInfo, weatherOptInFlow, weatherOptOutFlow, envEffective,
+  fetchRealWeather, refreshRealWeatherIfPermitted, openSettings, toggleMute,
+  setBgmTrack, setBgmOn, setSfxOn, setBgmVol, setSfxVol, sfxPlay, audioResolveTrack,
+  get bgmKey() { return AUDIO.current; },
+  get bgmUrl() { return AUDIO.el ? AUDIO.el.src : null; }
 };
 
 document.addEventListener('DOMContentLoaded', boot);

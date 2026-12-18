@@ -207,6 +207,8 @@ app.use(express.static(path.join(__dirname, 'public'), {
   maxAge: 0,
   setHeaders(res, filePath) {
     if (filePath.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache');
+    // BGM 4종(정적 오디오)은 자주 바뀌지 않으므로 하루 동안 캐시해도 좋다
+    else if (filePath.endsWith('.mp3')) res.setHeader('Cache-Control', 'public, max-age=86400');
   }
 }));
 app.get(['/', '/index.html'], renderIndex);

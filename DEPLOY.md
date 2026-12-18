@@ -42,3 +42,13 @@ GitHub `jinsea83-png/porong-village` `main` 에 푸시하면 Render Auto-Deploy�
 - 신규 3D 미니어처 스프라이트 17종(`gh_*.png` 12 + `crop_*.png` 5)
 - 테스트: E2E 239 · UI 724(뷰포트 645 + 줌·핀치·세로회전·3인 79) · 플로우 73 · 원격 스모크 93
   - `test/ui_test.py` 는 전체 실행 시 한 번에 끝까지 돌고, 긴 검수를 나눌 때는 `UI_PART=viewports` / `UI_PART=rest` 로 나눠 돌릴 수 있음
+
+## Phase 6 (2026-12-18) — 🌦️ 시간대·날씨(위치 옵트인) · 🎵 BGM 4종·효과음 · 🪵 울타리 · 걷기 애니메이션
+- 시간대 색조(아침→낮→노을→밤)와 날씨 파티클(비·눈·봄꽃·가을단풍·맑음)을 캔버스 레이어에 렌더 — 밤에는 별·달·집 창문 불빛·길가 호롱·반딧불
+- 위치 기반 실제 날씨는 **옵트인**: 하단 안내 프롬프트/⚙️ 설정에서 [동의하고 켜기]를 누를 때만 `navigator.geolocation` 호출 → 브라우저에서 Open-Meteo 현재 날씨 조회(좌표는 서버에 저장·전송 안 함) · 미동의 시 계절 기본 날씨 폴백 · 설정에서 수동 날씨 5종·시간대 4종 미리보기
+- HUD 상태 줄에 날씨·시간대 배지 · HUD 🔊 빠른 음소거 · 설정에 날씨/시간대/음악 섹션 추가
+- BGM 4종 `public/assets/audio/bgm_{sunny,sunset,rain,night}.mp3`(각 ~1분, 시간·날씨 자동 전환/직접 선택, `Cache-Control: max-age=86400`) + Web Audio 합성 효과음 17종(발걸음 재질별·수확·코인·심기·물주기·공사·교배·성공/실패·출석 도장·미션 보상·NPC 대화·호감도↑↓·UI 클릭·모달·토스트) · `localStorage(porong_audio)`
+- 집 8채 앞마당 둘레 낮은 피켓/레일 울타리 + 야외 밭 2곳 레일 울타리(지형 레이어 정적, 문·길·대로 쪽 출입구 열림 · 타일/걸음 판정 무변경) · `__porong.fences` 검수 훅
+- 걷기 애니메이션: 상체(위 72%)와 좌우 다리(아래 28%) 분할 — 다리가 `sin(phase)`/`-sin(phase)`로 번갈아 내딛고 발밑 그림자 2개, 통째로 뜨는 bob 제거 · 플레이어·주민(NPC) 공통 · 발 딛는 순간 발걸음 소리 + 먼지 동기화
+- 테스트: E2E 249 · UI 801(뷰포트 645 + 나머지 156) · 플로우 73
+- 증빙 스크린샷: `evidence/porong-weather-rain.png` · `porong-night-sky.png` · `porong-settings-audio-weather.png` · `porong-fences-house.png` · `porong-fences-farm.png` · `porong-fences-overview.png` · `porong-walking-legs.png`

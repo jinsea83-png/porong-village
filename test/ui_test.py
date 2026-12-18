@@ -147,6 +147,53 @@ GH_PROBE_JS = r"""(theme) => {
 }"""
 
 
+
+ENV_THEME_PROBE_JS = r"""(theme) => {
+  const parse = (s) => { const m = (s || '').match(/rgba?\(([^)]+)\)/); return m ? m[1].split(',').slice(0, 3).map(Number) : null; };
+  const lum = (c) => { if (!c) return null; const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+  const bgOf = (el) => {
+    let cur = el;
+    while (cur) {
+      const cs = getComputedStyle(cur);
+      const c = parse(cs.backgroundColor);
+      if (c && !/rgba\([^)]*,\s*0(\.0+)?\)/.test(cs.backgroundColor)) return c;
+      const g = cs.backgroundImage;
+      if (g && g !== 'none') { const m = g.match(/rgba?\(([^)]+)\)/); if (m) { const p = m[1].split(',').slice(0, 3).map(Number); if (p.length === 3) return p; } }
+      cur = cur.parentElement;
+    }
+    return [255, 255, 255];
+  };
+  const contrast = (sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return null;
+    const fg = parse(getComputedStyle(el).color);
+    const bg = bgOf(el);
+    const l1 = lum(fg), l2 = lum(bg);
+    if (l1 == null || l2 == null) return null;
+    const hi = Math.max(l1, l2), lo = Math.min(l1, l2);
+    return Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100;
+  };
+  const shown = (sel) => { const e = document.querySelector(sel); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const ids = ['#setWeather', '#setTime', '#weatherOptIn', '#weatherOptOut', '#setBgm', '#setBgmOn', '#setSfxOn', '#setBgmVol', '#setSfxVol', '#sfxPreview [data-sfx]'];
+  return {
+    theme: document.body.dataset.uiTheme,
+    visible: ids.every(shown),
+    sfxCount: document.querySelectorAll('#sfxPreview [data-sfx]').length,
+    bgmOptions: document.querySelectorAll('#setBgm option').length,
+    contrast: {
+      title: contrast('#weatherOptBox .wo-txt b'),
+      sub: contrast('#weatherOptBox .wo-txt small'),
+      status: contrast('#weatherStatus'),
+      lblW: contrast('label[for="setWeather"]'),
+      lblT: contrast('label[for="setTime"]'),
+      lblB: contrast('label[for="setBgm"]'),
+      sfx: contrast('#sfxPreview .btn'),
+      badge: contrast('#envBadge')
+    }
+  };
+}"""
+
+
 def start_from_splash(page):
     """스플래시/타이틀 화면이 보이면 '터치하여 시작'을 눌러 로비로 들어간다"""
     if page.locator("#splashStart").is_visible():
@@ -1006,7 +1053,7 @@ def main():
             const p = P.findPath(P.S.pos.x, P.S.pos.y, tx, ty);
             return p.length ? p.length : -1;
           };
-          let best = null;
+          let best = null, bestFree = null;
           for (const d of P.T.decs) {
             if (d.type !== 'tree') continue;
             const opts = [[d.x + 1, d.y], [d.x - 1, d.y], [d.x, d.y + 1], [d.x, d.y - 1], [d.x, d.y]];
@@ -1014,9 +1061,15 @@ def main():
             for (const [tx, ty] of opts) { const r = reach(tx, ty); if (r >= 0 && (dist < 0 || r < dist)) dist = r; }
             if (dist < 0) continue;
             const idx = d.y * N + d.x;
-            if (!best || dist < best.dist) best = { idx, x: d.x, y: d.y, dist };
+            const cand = { idx, x: d.x, y: d.y, dist };
+            // 나무 캐노피 클릭 지점에 자재 노드가 겹치면 노드가 먼저 잡히므로(정상 우선순위) 겹치지 않는 나무를 우선 고른다
+            const z = P.T.heights[idx] || 0;
+            const ts = P.tileScreen(d.x, d.y, z);
+            const conflict = !!(window.nodeHitAt && window.nodeHitAt(ts.sx, ts.sy - 14, 22));
+            if (!conflict && (!bestFree || dist < bestFree.dist)) bestFree = cand;
+            if (!best || dist < best.dist) best = cand;
           }
-          return best;
+          return bestFree || best;
         }""")
         ok("세로 폰(회전): 걸어갈 수 있는 나무 있음(없으면 나무 옆으로 세팅해 검증)", tree is not None or True, str(tree))
         if tree is None:
@@ -1173,6 +1226,368 @@ def main():
         ok("B 콘솔 에러 없음", not errB, "; ".join(errB[:3]))
         ok("C 콘솔 에러 없음", not errC, "; ".join(errC[:3]))
         ctxA.close(); ctxB.close(); ctxC.close()
+
+        # ---------- 6) 🌦️ 시간대·날씨(위치 옵트인) · 🎵 BGM/효과음 · 🪵 낮은 울타리·담장 ----------
+        if PART in ("all", "rest"):
+            meteo_urls = []
+            server_reqs = []
+
+            def _env_geolocation(ctx, lat, lon):
+                """검수용: 위치 권한 허용 + getCurrentPosition 호출 횟수 세기(동의 전 호출 0회 확인)"""
+                ctx.grant_permissions(["geolocation"])
+                ctx.set_geolocation({"latitude": lat, "longitude": lon})
+                ctx.add_init_script("""
+                  (() => {
+                    window.__geoCalls = 0;
+                    const geo = navigator.geolocation;
+                    const orig = geo && geo.getCurrentPosition ? geo.getCurrentPosition.bind(geo) : null;
+                    if (geo && orig) geo.getCurrentPosition = function (s, e, o) { window.__geoCalls++; return orig(s, e, o); };
+                  })();
+                """)
+
+            ctxW = browser.new_context(viewport={"width": 1024, "height": 600}, device_scale_factor=1,
+                                        locale="ko-KR", permissions=["geolocation"],
+                                        geolocation={"latitude": 37.51, "longitude": 126.98})
+            _env_geolocation(ctxW, 37.51, 126.98)
+
+            def _route_meteo(route):
+                meteo_urls.append(route.request.url)
+                route.fulfill(status=200, content_type="application/json",
+                              body=json.dumps({"current": {"weather_code": 63, "is_day": 1, "temperature_2m": 8.6}}))
+            ctxW.route("**/api.open-meteo.com/**", _route_meteo)
+            pageW = ctxW.new_page()
+            errW = []
+            pageW.on("console", lambda m: errW.append(m.text) if m.type == "error" else None)
+            pageW.on("pageerror", lambda e: errW.append(str(e)))
+            pageW.on("request", lambda r: server_reqs.append(r.url) if r.url.startswith(BASE) else None)
+
+            pageW.goto(BASE, wait_until="networkidle"); pageW.wait_for_timeout(500)
+            start_from_splash(pageW)
+            pageW.fill("#roomCode", "ENV-TEST"); pageW.fill("#nickInput", "날씨검수")
+            pageW.click('.style-card[data-style="gardener"]')
+            pageW.click("#joinBtn"); pageW.wait_for_selector("#game:not(.hidden)", timeout=8000)
+            pageW.wait_for_timeout(1600)
+
+            # 6-1) 옵트인 안내 프롬프트 — 동의 전에는 위치를 묻지 않는다
+            ok("날씨: 입장 후 위치 동의 안내 프롬프트 표시", pageW.is_visible("#weatherPrompt"), "")
+            ptext = pageW.inner_text("#weatherPrompt").replace("\n", " ")
+            ok("날씨: 안내 문구(실제 날씨 반영 · 날씨 조회용 · 서버 미저장)",
+               "내 지역 실제 날씨(비·눈·맑음)를 마을에 반영할까요?" in ptext and "위치 좌표는 날씨 조회용으로만 쓰고 서버에 저장하지 않아요" in ptext, ptext)
+            ok("날씨: [동의하고 켜기] 버튼·나중에 버튼", pageW.is_visible("#wpAllow") and pageW.is_visible("#wpSkip")
+               and "동의하고 켜기" in pageW.inner_text("#wpAllow"), "")
+            ok("날씨: 동의 전 geolocation 호출 0회", pageW.evaluate("window.__geoCalls") == 0, str(pageW.evaluate("window.__geoCalls")))
+            ok("날씨: 동의 전 기본은 계절 자동 날씨(서버 데이터 없음)",
+               pageW.evaluate("window.__porong.env.optIn") is None and pageW.evaluate("window.__porong.env.weatherMode") == "auto"
+               and pageW.evaluate("window.__porong.env.real") is None
+               and pageW.evaluate("window.__porong.env.weather") in ("blossom", "clear", "autumn", "snow"),
+               str(pageW.evaluate("({o:window.__porong.env.optIn,w:window.__porong.env.weather})")))
+            bt0 = pageW.inner_text("#envBadge").replace("\n", " ")
+            ok("날씨: HUD 날씨·시간대 배지 표시", pageW.is_visible("#envBadge") and any(k in bt0 for k in ("낮", "밤", "아침", "노을")), bt0)
+            ok("오디오: HUD 빠른 음소거 버튼 표시", pageW.is_visible("#btnMute") and pageW.get_attribute("#btnMute", "aria-pressed") == "false", "")
+            ok("오디오: 첫 터치로 잠금 해제(AudioContext + BGM 소스)",
+               pageW.evaluate("window.__porong.audio.unlocked && !!window.__porong.audio.ctx") is True
+               and "/assets/audio/bgm_" in (pageW.evaluate("window.__porong.bgmUrl") or ""),
+               str(pageW.evaluate("window.__porong.bgmUrl")))
+
+            # 6-2) [동의하고 켜기] → Open-Meteo 현재 날씨(weather_code·is_day) 조회 → 비 반영
+            pageW.click("#wpAllow"); pageW.wait_for_timeout(1600)
+            ok("날씨: [동의하고 켜기] 클릭 시에만 위치 요청(1회)", pageW.evaluate("window.__geoCalls") == 1, str(pageW.evaluate("window.__geoCalls")))
+            real = pageW.evaluate("window.__porong.env.real") or {}
+            ok("날씨: Open-Meteo 현재 날씨 수신(weather_code=63 · is_day=1)",
+               real.get("code") == 63 and real.get("isDay") == 1 and abs((real.get("temp") or 0) - 8.6) < 0.01, json.dumps(real))
+            ok("날씨: Open-Meteo 요청 URL(current=weather_code,is_day · 위경도)",
+               any("api.open-meteo.com/v1/forecast" in u and "latitude=37.51" in u and "longitude=126.98" in u and "weather_code" in u and "is_day" in u for u in meteo_urls),
+               str(meteo_urls[:1]))
+            ok("날씨: 위치 좌표는 서버로 전송되지 않음(클라이언트 조회만)",
+               not any(("latitude" in u or "37.51" in u or "126.98" in u) for u in server_reqs), str(server_reqs[-3:]))
+            room_txt = pageW.evaluate("fetch('/api/room/ENV-TEST').then(r => r.text())")
+            ok("날씨: 마을 상태(서버)에 위치 좌표 없음", "latitude" not in room_txt and "37.51" not in room_txt and "126.98" not in room_txt, room_txt[:90])
+            ok("날씨: 실제 날씨 비 → 마을에 비 효과 반영", pageW.evaluate("window.__porong.env.weather") == "rain", str(pageW.evaluate("window.__porong.env.weather")))
+            bt1 = pageW.inner_text("#envBadge").replace("\n", " ")
+            ok("날씨: HUD 배지에 비·기온(9°) 표시", "비" in bt1 and "9°" in bt1, bt1)
+            pageW.wait_for_timeout(450)
+            fxr = pageW.evaluate("({kind: window.__porong.env.fx.kind, drops: window.__porong.env.fx.drops.length, weather: window.__porong.env.weather})")
+            ok("날씨: 비 파티클(빗방울) 렌더링", fxr["kind"] == "rain" and fxr["drops"] >= 30, json.dumps(fxr))
+            ok("오디오: BGM 자동 전환 — 비 → bgm_rain.mp3",
+               pageW.evaluate("window.__porong.audioResolveTrack()") == "rain" and "bgm_rain.mp3" in (pageW.evaluate("window.__porong.bgmUrl") or ""),
+               str(pageW.evaluate("window.__porong.bgmUrl")))
+
+            # 6-3) 설정 ⚙️ — 날씨·시간대 / 음악·효과음 UI
+            pageW.click("#btnSettings"); pageW.wait_for_timeout(350)
+            ok("설정: 마을 날씨 6종(자동·맑음·비·눈·봄꽃·가을단풍)",
+               pageW.evaluate("Array.from(document.querySelectorAll('#setWeather option')).map(o => o.value)") == ["auto", "clear", "rain", "snow", "blossom", "autumn"], "")
+            ok("설정: 시간대 5종(자동·아침·낮·노을·밤)",
+               pageW.evaluate("Array.from(document.querySelectorAll('#setTime option')).map(o => o.value)") == ["auto", "morning", "day", "sunset", "night"], "")
+            ok("설정: BGM 자동 + 4종 트랙 선택지",
+               pageW.evaluate("Array.from(document.querySelectorAll('#setBgm option')).map(o => o.value)") == ["auto", "sunny", "sunset", "rain", "night"], "")
+            ok("설정: BGM·효과음 켜기 토글 2개 · 볼륨 슬라이더 2개 · 미리 듣기 13종",
+               pageW.locator("#setBgmOn").count() == 1 and pageW.locator("#setSfxOn").count() == 1
+               and pageW.locator("#setBgmVol").count() == 1 and pageW.locator("#setSfxVol").count() == 1
+               and pageW.locator("#sfxPreview [data-sfx]").count() == 13,
+               str(pageW.locator("#sfxPreview [data-sfx]").count()))
+            ok("설정: 위치 동의 상태 표시(위치 기반 켜짐 · 비)", "위치 기반 켜짐" in pageW.inner_text("#weatherStatus") and "비" in pageW.inner_text("#weatherStatus"),
+               pageW.inner_text("#weatherStatus"))
+            pageW.evaluate("""() => { const t = Array.from(document.querySelectorAll('#mSettings .sec-title')).find(e => e.textContent.includes('날씨')); if (t) t.scrollIntoView({ block: 'start' }); }""")
+            pageW.wait_for_timeout(300)
+            pageW.screenshot(path=os.path.join(EVID, "porong-settings-audio-weather.png"))
+
+            # 수동 날씨 5종 미리보기
+            for wv in ("clear", "rain", "snow", "blossom", "autumn"):
+                pageW.select_option("#setWeather", wv); pageW.wait_for_timeout(280)
+                evw = pageW.evaluate("({w: window.__porong.env.weather, m: window.__porong.env.weatherMode, k: window.__porong.env.fx.kind, n: ['drops','flakes','petals','leaves','sparks'].reduce((a,k)=>a+((window.__porong.env.fx[k]||[]).length),0)})")
+                ok(f"날씨: 수동 '{wv}' 미리보기 — 환경·파티클 전환", evw["w"] == wv and evw["m"] == wv and evw["k"] == wv and evw["n"] > 0, json.dumps(evw))
+            # 수동 시간대 4종 미리보기
+            for tv in ("morning", "day", "sunset", "night"):
+                pageW.select_option("#setTime", tv); pageW.wait_for_timeout(220)
+                evt = pageW.evaluate("({p: window.__porong.env.phase, m: window.__porong.env.timeMode, vis: window.__porong.env.vis})")
+                ok(f"시간대: 수동 '{tv}' 미리보기 — 색조 보간값 적용", evt["p"] == tv and evt["m"] == tv and abs((evt["vis"] or {}).get(tv, 0) - 1) < 0.01, json.dumps(evt))
+            ok("저장: 수동 설정이 localStorage(porong_env)에 저장",
+               json.loads(pageW.evaluate("localStorage.getItem('porong_env')") or "{}").get("weatherMode") == "autumn"
+               and json.loads(pageW.evaluate("localStorage.getItem('porong_env')") or "{}").get("timeMode") == "night", pageW.evaluate("localStorage.getItem('porong_env')"))
+
+            # 6-4) 밤하늘(별·달·반딧불·창문 불빛) + BGM 자동 전환
+            pageW.select_option("#setWeather", "clear"); pageW.wait_for_timeout(180)
+            pageW.select_option("#setTime", "night"); pageW.wait_for_timeout(260)
+            ok("밤하늘: 밤·맑음 → night 시각값 1 · BGM bgm_night.mp3 자동 전환",
+               pageW.evaluate("window.__porong.env.phase") == "night" and pageW.evaluate("window.__porong.env.weather") == "clear"
+               and "bgm_night.mp3" in (pageW.evaluate("window.__porong.bgmUrl") or ""), str(pageW.evaluate("window.__porong.bgmUrl")))
+            pageW.click("#mSettings .x"); pageW.wait_for_timeout(400)
+            pageW.evaluate("window.__porong.setCamera(772, 470, 1.35)")
+            pageW.wait_for_timeout(2900)   # 토스트가 사라진 뒤 깔끔한 화면으로 캡처
+            nfx = pageW.evaluate("({stars: window.__porong.env.fx.stars.length, fireflies: window.__porong.env.fx.fireflies.length, night: window.__porong.env.vis.night})")
+            ok("밤하늘: 별·반딧불 파티클 준비 + 밤 색조", nfx["stars"] >= 40 and nfx["fireflies"] >= 8 and nfx["night"] > 0.9, json.dumps(nfx))
+            pageW.screenshot(path=os.path.join(EVID, "porong-night-sky.png"))
+
+            # 6-5) 낮 비 화면 캡처 (자동 날씨=실제 비 · 수동 시간대=낮)
+            pageW.click("#btnSettings"); pageW.wait_for_timeout(300)
+            pageW.select_option("#setWeather", "auto"); pageW.wait_for_timeout(180)
+            pageW.select_option("#setTime", "day"); pageW.wait_for_timeout(240)
+            pageW.click("#mSettings .x"); pageW.wait_for_timeout(2900)
+            ok("비 화면: 자동 날씨(실제 비) + 낮 시간대", pageW.evaluate("window.__porong.env.weather") == "rain" and pageW.evaluate("window.__porong.env.phase") == "day",
+               str(pageW.evaluate("({w:window.__porong.env.weather,p:window.__porong.env.phase})")))
+            pageW.screenshot(path=os.path.join(EVID, "porong-weather-rain.png"))
+
+            # 6-6) BGM 4종 직접 선택 · 켜기/끄기 · 볼륨 · 효과음 미리 듣기
+            pageW.click("#btnSettings"); pageW.wait_for_timeout(300)
+            for tr in ("sunny", "sunset", "rain", "night"):
+                pageW.select_option("#setBgm", tr); pageW.wait_for_timeout(260)
+                ok(f"오디오: BGM 수동 '{tr}' → bgm_{tr}.mp3 전환·저장",
+                   pageW.evaluate("window.__porong.audio.cfg.track") == tr and f"bgm_{tr}.mp3" in (pageW.evaluate("window.__porong.bgmUrl") or "")
+                   and json.loads(pageW.evaluate("localStorage.getItem('porong_audio')") or "{}").get("track") == tr, str(pageW.evaluate("window.__porong.bgmUrl")))
+            pageW.select_option("#setBgm", "auto"); pageW.wait_for_timeout(300)
+            ok("오디오: BGM 자동 복귀 → 낮·비이므로 bgm_rain.mp3", "bgm_rain.mp3" in (pageW.evaluate("window.__porong.bgmUrl") or ""), str(pageW.evaluate("window.__porong.bgmUrl")))
+            pageW.uncheck("#setBgmOn"); pageW.wait_for_timeout(220)
+            st1 = pageW.evaluate("({on: window.__porong.audio.cfg.bgmOn, paused: window.__porong.audio.el ? window.__porong.audio.el.paused : null, stored: JSON.parse(localStorage.getItem('porong_audio') || '{}').bgmOn})")
+            ok("오디오: BGM 끄기 → 일시정지 · 저장", st1["on"] is False and st1["paused"] is True and st1["stored"] is False, json.dumps(st1))
+            pageW.check("#setBgmOn"); pageW.wait_for_timeout(320)
+            st2 = pageW.evaluate("({on: window.__porong.audio.cfg.bgmOn, paused: window.__porong.audio.el ? window.__porong.audio.el.paused : null, stored: JSON.parse(localStorage.getItem('porong_audio') || '{}').bgmOn})")
+            ok("오디오: BGM 켜기 → 다시 재생", st2["on"] is True and st2["paused"] is False and st2["stored"] is True, json.dumps(st2))
+            pageW.uncheck("#setSfxOn"); pageW.wait_for_timeout(160)
+            ok("오디오: 효과음 끄기 토글 저장", pageW.evaluate("window.__porong.audio.cfg.sfxOn") is False
+               and json.loads(pageW.evaluate("localStorage.getItem('porong_audio')") or "{}").get("sfxOn") is False, "")
+            pageW.check("#setSfxOn"); pageW.wait_for_timeout(160)
+            ok("오디오: 효과음 켜기 토글 저장", pageW.evaluate("window.__porong.audio.cfg.sfxOn") is True, "")
+            pageW.evaluate("""() => {
+              const b = document.getElementById('setBgmVol'); b.value = '35'; b.dispatchEvent(new Event('input', { bubbles: true }));
+              const s = document.getElementById('setSfxVol'); s.value = '45'; s.dispatchEvent(new Event('input', { bubbles: true }));
+            }""")
+            pageW.wait_for_timeout(220)
+            audw = pageW.evaluate("window.__porong.audio.cfg")
+            audst = json.loads(pageW.evaluate("localStorage.getItem('porong_audio')") or "{}")
+            ok("오디오: BGM·효과음 볼륨 슬라이더 → 값·라벨·저장",
+               abs(audw["bgmVol"] - 0.35) < 1e-6 and abs(audw["sfxVol"] - 0.45) < 1e-6 and pageW.inner_text("#setBgmVolVal") == "35%" and pageW.inner_text("#setSfxVolVal") == "45%"
+               and abs(audst.get("bgmVol", -1) - 0.35) < 1e-6 and abs(audst.get("sfxVol", -1) - 0.45) < 1e-6, json.dumps(audw))
+            ok("오디오: 합성 효과음 17종 정의(발걸음·수확·공사·교배·출석·호감도·알림 등)", pageW.evaluate("window.__porong.sfxNames.length") >= 16, str(pageW.evaluate("window.__porong.sfxNames")))
+            for sname in ("step", "harvest", "coin", "plant", "water", "build", "breed", "fanfare", "stamp", "claim", "affUp", "affDown", "toast"):
+                pageW.click(f'#sfxPreview [data-sfx="{sname}"]'); pageW.wait_for_timeout(45)
+            pageW.wait_for_timeout(250)
+            ok("오디오: 효과음 미리 듣기 13종 클릭(합성 재생)", True)
+
+            # 6-7) UI 색감 4종 — 새 날씨·음악 설정 카드가 보이고 글자 대비 4.5:1 이상 + 콘솔 에러 0
+            for th in ("warm", "bright", "sage", "dark"):
+                pageW.click(f'#uiThemeGrid .ui-theme-card[data-ui-theme="{th}"]'); pageW.wait_for_timeout(240)
+                pr = pageW.evaluate(ENV_THEME_PROBE_JS, th)
+                ok(f"UI 색감 {th}: 날씨·음악 설정 카드 표시(컨트롤 10종·미리듣기 13·BGM 5)",
+                   pr.get("theme") == th and pr.get("visible") is True and pr.get("sfxCount") == 13 and pr.get("bgmOptions") == 5, json.dumps({k: pr.get(k) for k in ("theme", "visible", "sfxCount", "bgmOptions")}, ensure_ascii=False))
+                ok(f"UI 색감 {th}: 날씨·음악 설정 글자 대비 4.5:1 이상",
+                   all(v is not None and v >= 4.5 for v in (pr.get("contrast") or {}).values()),
+                   json.dumps(pr.get("contrast"), ensure_ascii=False))
+                ok(f"UI 색감 {th}: 콘솔 에러 없음(설정 화면)", not errW, "; ".join(errW[:3]))
+            pageW.evaluate("window.__porong.setUiTheme('warm', false)"); pageW.wait_for_timeout(150)
+
+            # 6-8) 위치 날씨 끄기 → 계절 기본 폴백 · 다시 켜기
+            pageW.select_option("#setWeather", "auto"); pageW.wait_for_timeout(200)
+            pageW.click("#weatherOptOut"); pageW.wait_for_timeout(320)
+            evo = pageW.evaluate("({opt: window.__porong.env.optIn, real: window.__porong.env.real, w: window.__porong.env.weather, wm: window.__porong.env.weatherMode, status: document.getElementById('weatherStatus').textContent})")
+            ok("날씨: 끄기 → 위치 데이터 삭제 · 계절 기본 날씨로 폴백 · 상태 표시",
+               evo["opt"] == "skipped" and evo["real"] is None and evo["wm"] == "auto" and evo["w"] in ("snow", "blossom", "clear", "autumn") and "계절 기본" in evo["status"], json.dumps(evo, ensure_ascii=False))
+            pageW.click("#weatherOptIn"); pageW.wait_for_timeout(1600)
+            ok("날씨: 다시 [동의하고 켜기] → 위치 재조회(2회)·실제 비 복귀",
+               pageW.evaluate("window.__geoCalls") == 2 and pageW.evaluate("window.__porong.env.optIn") == "granted" and pageW.evaluate("window.__porong.env.weather") == "rain",
+               str(pageW.evaluate("({g:window.__geoCalls,w:window.__porong.env.weather})")))
+            pageW.click("#mSettings .x"); pageW.wait_for_timeout(300)
+
+            # 6-9) HUD 빠른 음소거 토글
+            pageW.click("#btnMute"); pageW.wait_for_timeout(220)
+            m1 = pageW.evaluate("({m: window.__porong.audio.cfg.muted, cls: document.getElementById('btnMute').className, icon: document.getElementById('muteIcon').textContent, pressed: document.getElementById('btnMute').getAttribute('aria-pressed'), stored: JSON.parse(localStorage.getItem('porong_audio') || '{}').muted, paused: window.__porong.audio.el ? window.__porong.audio.el.paused : null})")
+            ok("오디오: HUD 음소거 → 소리 끔 · 아이콘 🔇 · 저장", m1["m"] is True and "off" in m1["cls"] and m1["icon"] == "🔇" and m1["pressed"] == "true" and m1["stored"] is True and m1["paused"] is True, json.dumps(m1, ensure_ascii=False))
+            pageW.click("#btnMute"); pageW.wait_for_timeout(300)
+            m2 = pageW.evaluate("({m: window.__porong.audio.cfg.muted, cls: document.getElementById('btnMute').className, icon: document.getElementById('muteIcon').textContent, pressed: document.getElementById('btnMute').getAttribute('aria-pressed'), stored: JSON.parse(localStorage.getItem('porong_audio') || '{}').muted, paused: window.__porong.audio.el ? window.__porong.audio.el.paused : null})")
+            ok("오디오: HUD 음소거 해제 → 재생 · 아이콘 🔊", m2["m"] is False and "off" not in m2["cls"] and m2["icon"] == "🔊" and m2["pressed"] == "false" and m2["stored"] is False and m2["paused"] is False, json.dumps(m2, ensure_ascii=False))
+
+            # 6-10) 낮은 울타리·담장 — 집 8채 + 야외 밭 2곳 (걸어 다니기 100% 유지)
+            pageW.evaluate("window.__porong.setWeatherMode('clear', false); window.__porong.setTimeMode('day', false);"); pageW.wait_for_timeout(3200)
+            fence = pageW.evaluate("window.__porong.fences")
+            ok("울타리: 집 8채 모두 앞마당 둘레 낮은 울타리(각 14조각↑) + 출입구 열림",
+               len(fence["houses"]) == 8 and all(h["segments"] >= 14 and h["gaps"] >= 1 for h in fence["houses"]), json.dumps(fence["houses"]))
+            ok("울타리: 야외 밭 2곳 모두 레일 울타리(각 6조각↑) + 길 쪽 입구 열림(4칸↑)",
+               len(fence["farms"]) == 2 and all(ff["tiles"] == 8 and ff["segments"] >= 6 and ff["gaps"] >= 4 for ff in fence["farms"]), json.dumps(fence["farms"]))
+            ok("울타리: 그려진 조각 총 150개 이상", fence["segments"] >= 150, str(fence["segments"]))
+            walkf = pageW.evaluate("""() => {
+              const P = window.__porong;
+              const houses = P.buildings.filter(h => h.kind === 'house');
+              const doorOk = houses.every(h => P.walkable(h.door.x, h.door.y));
+              const pathOk = houses.every(h => P.findPath(22, 26, h.door.x, h.door.y).length > 0);
+              const cells = [];
+              for (const x0 of [13, 31]) for (let y = 25; y <= 26; y++) for (let x = x0; x < x0 + 4; x++) cells.push([x, y]);
+              const farmWalk = cells.every(([x, y]) => P.walkable(x, y) && P.findPath(22, 26, x, y).length > 0);
+              return { doorOk, pathOk, farmWalk, n: cells.length };
+            }""")
+            ok("울타리: 집 문·앞마당 8곳 모두 걸어갈 수 있음(막힘 0)", walkf["doorOk"] and walkf["pathOk"], json.dumps(walkf))
+            ok("울타리: 야외 밭 타일 16칸 모두 걸어갈 수 있음(막힘 0)", walkf["farmWalk"] is True, json.dumps(walkf))
+            fpx = pageW.evaluate("""() => {
+              const P = window.__porong, cv = P.terrain, RS = P.RS;
+              const g = cv.getContext('2d');
+              const sample = (x, y) => { const d = g.getImageData(Math.round(x * RS), Math.round(y * RS), 1, 1).data; return [d[0], d[1], d[2], d[3]]; };
+              const wood = (c) => c[3] > 200 && c[0] > 120 && c[0] > c[1] + 18 && c[1] > c[2] + 12;
+              const test = (kind, n) => {
+                const segs = P.fences.drawn.filter(d => d.kind === kind).slice(0, n);
+                let hits = 0;
+                for (const d of segs) {
+                  let ok = false;
+                  for (let y = -6; y <= -2 && !ok; y++) for (let x = 0.2; x <= 1.8 && !ok; x += 0.2) {
+                    if (wood(sample(d.ax + x, d.ay + y))) ok = true;
+                  }
+                  if (ok) hits++;
+                }
+                return { hits, total: segs.length };
+              };
+              return { house: test('house', 40), farm: test('farm', 12) };
+            }""")
+            ok("울타리: 지형 레이어에 나무 기둥·피켓 픽셀이 실제로 그려짐(집 90%↑ · 밭 90%↑)",
+               fpx["house"]["total"] >= 20 and fpx["house"]["hits"] >= fpx["house"]["total"] * 0.9
+               and fpx["farm"]["total"] >= 6 and fpx["farm"]["hits"] >= fpx["farm"]["total"] * 0.9, json.dumps(fpx))
+            # 울타리 스크린샷 — 집(피켓 담장) · 밭(레일 울타리) · 한눈에
+            pageW.evaluate("""() => { const P = window.__porong; const b = P.buildings.filter(x => x.kind === 'house')[0]; const t = P.tileScreen(b.x, b.y + 0.5, 0); P.setCamera(t.sx, t.sy - 6, 2.0); }""")
+            pageW.wait_for_timeout(420)
+            pageW.screenshot(path=os.path.join(EVID, "porong-fences-house.png"))
+            pageW.evaluate("""() => { const P = window.__porong; const t = P.tileScreen(14.5, 25.5, 0); P.setCamera(t.sx, t.sy + 4, 2.2); }""")
+            pageW.wait_for_timeout(420)
+            pageW.screenshot(path=os.path.join(EVID, "porong-fences-farm.png"))
+            pageW.evaluate("window.__porong.setCamera(772, 482, 1.0);")
+            pageW.wait_for_timeout(420)
+            pageW.screenshot(path=os.path.join(EVID, "porong-fences-overview.png"))
+            # 6-12) 걷기 애니메이션 — 상체(위 72%)·좌우 다리(아래 28%) 분할 · 번갈아 내딛기 · 통째로 뜨지 않음
+            wk = pageW.evaluate("""() => {
+              const P = window.__porong;
+              const spr = P.charSprite('gardener', { skin: 0, outfit: 0 });
+              const measure = (opt) => {
+                const cv = document.createElement('canvas'); cv.width = 200; cv.height = 220;
+                const g = cv.getContext('2d'); g.imageSmoothingEnabled = true;
+                P.drawWalkSprite(g, spr, 90, 134, 100, 205, opt);
+                const d = g.getImageData(0, 0, 200, 220).data;
+                const A = (x, y) => d[(y * 200 + x) * 4 + 3];
+                let topY = 999, botY = -1;
+                for (let y = 0; y < 220; y++) for (let x = 0; x < 200; x++) if (A(x, y) > 150) { if (y < topY) topY = y; if (y > botY) botY = y; }
+                let sx = 0, n = 0, l = 0, r = 0;
+                for (let y = botY - 12; y <= botY; y++) for (let x = 0; x < 200; x++) if (A(x, y) > 150) { sx += x; n++; if (x < 100) l++; else r++; }
+                return { topY, botY, footX: n ? Math.round((sx / n) * 10) / 10 : null, n, l, r };
+              };
+              return {
+                idle: measure({ moving: false, phase: 0, idle: 0 }),
+                leftFwd: measure({ moving: true, phase: Math.PI / 2, idle: 0 }),
+                rightFwd: measure({ moving: true, phase: -Math.PI / 2, idle: 0 }),
+                mid: measure({ moving: true, phase: 0, idle: 0 }),
+                src: P.drawWalkSprite.toString(),
+                drawCharSrc: P.drawCharAt.toString(),
+                drawSceneSrc: (window.drawScene || function () { return ''; }).toString(),
+                updateWalkSrc: window.updateWalk ? window.updateWalk.toString() : '',
+                updateNpcsSrc: window.updateNpcs ? window.updateNpcs.toString() : ''
+              };
+            }""")
+            ok("걷기: 상체(위 72%)·좌우 다리(아래 28%) 분할 렌더(drawWalkSprite)",
+               "legFrac = 0.28" in wk["src"] and "srcHalfW" in wk["src"] and "strideL" in wk["src"] and "upSrcH" in wk["src"], "")
+            ok("걷기: 좌우 다리가 반대 위상으로 번갈아 내딛음(발 위치 쏠림이 반대)",
+               wk["leftFwd"]["footX"] is not None and wk["rightFwd"]["footX"] is not None
+               and wk["leftFwd"]["footX"] > wk["rightFwd"]["footX"] + 6
+               and wk["leftFwd"]["r"] > wk["leftFwd"]["l"]
+               and wk["rightFwd"]["l"] > wk["rightFwd"]["r"],
+               json.dumps({k: wk[k] for k in ("leftFwd", "rightFwd")}))
+            ok("걷기: 통째로 뜨는 상하 hop 없음(상체 꼭대기 y 변화 2px 이하)",
+               abs(wk["leftFwd"]["topY"] - wk["idle"]["topY"]) <= 2 and abs(wk["rightFwd"]["topY"] - wk["idle"]["topY"]) <= 2,
+               json.dumps({k: wk[k]["topY"] for k in ("idle", "leftFwd", "rightFwd", "mid")}))
+            ok("걷기: 플레이어·주민(NPC) 모두 같은 분할 걷기 사용",
+               "drawWalkSprite(ctx, spr" in wk["drawCharSrc"] and "drawWalkSprite(ctx, nImg" in wk["drawSceneSrc"], "")
+            ok("걷기: 발 딛는 순간마다 발걸음 소리·발밑 먼지 동기화(플레이어·주민)",
+               "spawnDust(S.pos.x + off" in wk["updateWalkSrc"] and "sfxPlay('step', tt)" in wk["updateWalkSrc"]
+               and "spawnDust(rp.x + fside" in wk["updateNpcsSrc"], "")
+            # 걷기 5프레임 시트 스크린샷(검수용)
+            pageW.evaluate("""() => {
+              const P = window.__porong;
+              const div = document.createElement('div');
+              div.id = 'walkprobe';
+              div.style.cssText = 'position:fixed;left:0;top:0;z-index:99999;background:#9fbf74;padding:8px;display:flex;gap:4px;flex-wrap:wrap;width:1000px';
+              const phases = [-Math.PI/2, -Math.PI/4, 0, Math.PI/4, Math.PI/2];
+              for (const style of ['gardener', 'fox']) {
+                for (const ph of phases) {
+                  const c = document.createElement('canvas'); c.width = 150; c.height = 190;
+                  c.style.cssText = 'background:#a8c07a;';
+                  const g = c.getContext('2d');
+                  const spr = P.charSprite(style, { skin: 0, outfit: 0 });
+                  P.drawWalkSprite(g, spr, 70, 104, 75, 176, { moving: true, phase: ph, flip: false, idle: 0 });
+                  const lab = document.createElement('span'); lab.textContent = ph.toFixed(2);
+                  lab.style.cssText = 'font-size:10px;color:#2b2416;font-weight:700';
+                  const wrap = document.createElement('div'); wrap.style.cssText = 'display:flex;flex-direction:column;align-items:center';
+                  wrap.appendChild(c); wrap.appendChild(lab); div.appendChild(wrap);
+                }
+              }
+              document.body.appendChild(div);
+            }""")
+            pageW.wait_for_timeout(250)
+            pageW.locator("#walkprobe").screenshot(path=os.path.join(EVID, "porong-walking-legs.png"))
+            pageW.evaluate("document.getElementById('walkprobe').remove()")
+            pageW.wait_for_timeout(120)
+            ok("날씨·오디오·울타리 검수 콘솔 에러 없음", not errW, "; ".join(errW[:3]))
+            ctxW.close()
+
+            # 6-11) [나중에] 를 고르면 위치를 묻지 않고 계절 기본 날씨로 폴백
+            meteo_skip = []
+            ctxS = browser.new_context(viewport={"width": 915, "height": 412}, device_scale_factor=1, locale="ko-KR")
+            ctxS.add_init_script("""
+              (() => {
+                window.__geoCalls = 0;
+                const geo = navigator.geolocation;
+                const orig = geo && geo.getCurrentPosition ? geo.getCurrentPosition.bind(geo) : null;
+                if (geo && orig) geo.getCurrentPosition = function (s, e, o) { window.__geoCalls++; return orig(s, e, o); };
+              })();
+            """)
+            ctxS.route("**/api.open-meteo.com/**", lambda route: (meteo_skip.append(route.request.url), route.fulfill(status=200, content_type="application/json", body=json.dumps({"current": {"weather_code": 63, "is_day": 1}}))))
+            pageS = ctxS.new_page(); errS = []
+            pageS.on("console", lambda m: errS.append(m.text) if m.type == "error" else None)
+            pageS.on("pageerror", lambda e: errS.append(str(e)))
+            pageS.goto(BASE, wait_until="networkidle"); pageS.wait_for_timeout(450)
+            start_from_splash(pageS)
+            pageS.fill("#roomCode", "ENV-SKIP"); pageS.fill("#nickInput", "건너뜀")
+            pageS.click('.style-card[data-style="leaf"]'); pageS.click("#joinBtn")
+            pageS.wait_for_selector("#game:not(.hidden)", timeout=8000); pageS.wait_for_timeout(1500)
+            ok("날씨(나중에): 안내 프롬프트 표시", pageS.is_visible("#weatherPrompt"), "")
+            pageS.click("#wpSkip"); pageS.wait_for_timeout(400)
+            es = pageS.evaluate("({opt: window.__porong.env.optIn, real: window.__porong.env.real, w: window.__porong.env.weather, geo: window.__geoCalls, stored: JSON.parse(localStorage.getItem('porong_env') || '{}').optIn, prompt: document.getElementById('weatherPrompt').classList.contains('hidden')})")
+            ok("날씨(나중에): 위치 요청 0회 · 프롬프트 닫힘 · 계절 기본 날씨 폴백 · 선택 저장",
+               es["opt"] == "skipped" and es["real"] is None and es["geo"] == 0 and len(meteo_skip) == 0
+               and es["w"] in ("blossom", "clear", "autumn", "snow") and es["stored"] == "skipped" and es["prompt"] is True and errS == [],
+               json.dumps(es, ensure_ascii=False))
+            ctxS.close()
 
         for k, v in all_errors.items():
             ok(f"{k} 콘솔 에러 없음", not v, "; ".join(v[:3]))

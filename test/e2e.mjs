@@ -1348,6 +1348,49 @@ const run = async () => {
     check('캐릭터 스프라이트 파일 존재', ['char_gardener', 'char_florist', 'char_traveler', 'char_leaf', 'char_slime', 'char_mushroom', 'char_fox']
       .every(n => fs.existsSync(path.join(root, 'public', 'assets', n + '.png'))));
 
+    // ---- 🌦️ 날씨·시간대(위치 옵트인) · 🎵 BGM 4종/효과음 · 🪵 낮은 울타리 ----
+    const audioDir = path.join(root, 'public', 'assets', 'audio');
+    const bgmFiles = ['bgm_sunny.mp3', 'bgm_sunset.mp3', 'bgm_rain.mp3', 'bgm_night.mp3'];
+    const bgmSizes = bgmFiles.map(f => { try { return fs.statSync(path.join(audioDir, f)).size; } catch (e) { return 0; } });
+    check('BGM 4종 오디오 파일 존재(각 200KB 이상)', bgmSizes.every(s => s > 200000), bgmSizes.join(','));
+    const bgmRes = await Promise.all(bgmFiles.map(f => fetch(`${BASE}/assets/audio/${f}`, { method: 'HEAD' })));
+    check('BGM 4종 정적 서빙(200 · audio/mpeg)',
+      bgmRes.every(r => r.status === 200 && /audio\/mpeg/.test(r.headers.get('content-type') || '')),
+      bgmRes.map(r => r.status + ':' + r.headers.get('content-type')).join(' | '));
+    const idxHtml = fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8');
+    const appSrc = fs.readFileSync(path.join(root, 'public', 'app.js'), 'utf8');
+    check('위치 기반 날씨 옵트인 안내 UI(동의하고 켜기·나중에·조회용·서버 미저장 문구)',
+      ['weatherPrompt', 'wpAllow', 'wpSkip', '동의하고 켜기', '내 지역 실제 날씨(비·눈·맑음)를 마을에 반영할까요?', '위치 좌표는 날씨 조회용으로만 쓰고 서버에 저장하지 않아요']
+        .every(x => idxHtml.includes(x)));
+    check('설정: 날씨 6종·시간대 5종·BGM 4종+자동·토글·볼륨·미리 듣기 UI',
+      ['setWeather', 'setTime', 'setBgm', 'setBgmOn', 'setSfxOn', 'setBgmVol', 'setSfxVol', 'sfxPreview',
+        'option value="sunny"', 'option value="sunset"', 'option value="rain"', 'option value="night"',
+        'option value="blossom"', 'option value="autumn"', 'option value="morning"', 'option value="sunset"']
+        .every(x => idxHtml.includes(x)));
+    check('클라이언트: Open-Meteo 현재 날씨(weather_code,is_day) 조회 · 위치는 옵트인 흐름에서만 호출',
+      appSrc.includes('api.open-meteo.com/v1/forecast') && appSrc.includes('current=weather_code,is_day')
+      && appSrc.includes('navigator.geolocation.getCurrentPosition') && (appSrc.match(/getCurrentPosition\(/g) || []).length === 2,
+      'getCurrentPosition count=' + (appSrc.match(/getCurrentPosition\(/g) || []).length);
+    const serverSrcAll = ['server.js', 'src/world.js', 'src/greenhouse.js'].map(f => fs.readFileSync(path.join(root, f), 'utf8')).join('\n');
+    check('서버에는 위치 좌표·날씨 API 저장/요청 없음(조회는 브라우저에서만)', !/latitude|longitude|open-meteo|geolocation/i.test(serverSrcAll));
+    check('클라이언트: 시간대·날씨 파티클(비·눈·봄꽃·가을단풍) · 별·달·반딧불 · Web Audio 효과음 합성',
+      ['envDrawRain', 'envDrawSnow', 'envDrawPetals', 'envDrawLeaves', 'envDrawStars', 'envDrawMoon', 'envDrawFireflies',
+        'function sfxTone', 'function sfxNoise', 'bgm_sunny.mp3', 'bgm_sunset.mp3', 'bgm_rain.mp3', 'bgm_night.mp3']
+        .every(x => appSrc.includes(x)));
+    const fi = appSrc.indexOf('function drawVillageFences');
+    const fenceBody = fi >= 0 ? appSrc.slice(fi, appSrc.indexOf('\nfunction ', fi + 10)) : '';
+    check('클라이언트: 집 8채 앞마당·야외 밭 낮은 울타리 그리기(지형 레이어에 정적 렌더)',
+      appSrc.includes('function drawFenceSeg') && fenceBody.length > 500 && appSrc.includes('drawVillageFences(g);')
+      && fenceBody.includes("if (b.kind !== 'house') continue;") && fenceBody.includes("houseStyle"));
+    check('울타리는 그리기 전용(타일·지형·걸음 판정 수정 없음 — 100% 걸어 다님)',
+      fenceBody.length > 500 && !/T\.tiles\[[^\]]+\]\s*=(?!=)/.test(fenceBody) && !/T\.heights\[[^\]]+\]\s*=(?!=)/.test(fenceBody)
+      && !/T\.tiles\[i\]\s*=(?!=)/.test(fenceBody) && !/walkable\s*=(?!=)/.test(fenceBody));
+
+    check('클라이언트: 걷기 — 상체(72%)·좌우 다리(28%) 분할 + 번갈아 내딛기(플레이어·주민) + 발딛을 때 먼지',
+      appSrc.includes('function drawWalkSprite') && appSrc.includes('const legFrac = 0.28') && appSrc.includes('drawWalkSprite(ctx, spr')
+      && appSrc.includes('drawWalkSprite(ctx, nImg') && appSrc.includes("spawnDust(S.pos.x + off") && appSrc.includes("spawnDust(rp.x + fside")
+      && appSrc.includes('strideL') && appSrc.includes('strideR'));
+
     a.close();
     b.close();
   } catch (e) {

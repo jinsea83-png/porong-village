@@ -135,10 +135,24 @@
       <img src="/assets/ui_chat.png" alt=""><i id="chatBadge" class="badge hidden">0</i>
     </button>
     <button class="round-btn" id="btnFullscreen" aria-label="전체화면 가로" title="전체화면 가로" aria-pressed="false"><img src="/assets/ui_fullscreen.png" alt=""></button>
+    <button class="round-btn mute-btn" id="btnMute" aria-label="소리 끄기" title="소리 끄기" aria-pressed="false"><span class="mute-ic" id="muteIcon">🔊</span></button>
     <button class="round-btn" id="btnSettings" aria-label="설정" title="설정"><img src="/assets/ui_settings.png" alt=""></button>
   </div>
 
-  <div id="onlineBar"><span id="connDot" class="dot"></span><span id="onlineText">연결 중…</span></div>
+  <div id="onlineBar"><span id="connDot" class="dot"></span><span id="onlineText">연결 중…</span><button type="button" id="envBadge" class="env-badge" aria-label="날씨와 시간대" title="날씨 · 시간대"><span id="wbIcon">☀️</span><span id="wbText">낮 · 맑음</span></button></div>
+
+  <!-- 위치 기반 실제 날씨 옵트인 안내 (동의를 누를 때만 위치를 묻는다) -->
+  <div id="weatherPrompt" class="weather-prompt hidden" role="dialog" aria-label="위치 기반 날씨 안내">
+    <span class="wp-ico" aria-hidden="true">🌦️</span>
+    <div class="wp-txt">
+      <b>내 지역 실제 날씨(비·눈·맑음)를 마을에 반영할까요?</b>
+      <small>위치 좌표는 날씨 조회용으로만 쓰고 서버에 저장하지 않아요.</small>
+    </div>
+    <div class="wp-btns">
+      <button type="button" class="btn small green" id="wpAllow">📍 동의하고 켜기</button>
+      <button type="button" class="btn small ghost" id="wpSkip">나중에</button>
+    </div>
+  </div>
 
   <!-- 친구 마을 놀러가기 중 표시 -->
   <div id="visitBar" class="visit-bar hidden">
@@ -465,7 +479,7 @@
 <!-- ================= 모달: 설정 ================= -->
 <div class="modal" id="mSettings">
   <div class="modal-card wide">
-    <div class="mhead"><b><img class="ui-ic h" src="/assets/ui_settings.png" alt=""> 설정</b><span class="sub">프로필 · 친구 코드 · 화면 테마 · UI 색감 · 언어</span></div>
+    <div class="mhead"><b><img class="ui-ic h" src="/assets/ui_settings.png" alt=""> 설정</b><span class="sub">프로필 · 친구 코드 · 화면 테마 · UI 색감 · 날씨 · 음악 · 언어</span></div>
     <button class="x" data-close>✕</button>
     <div class="mbody">
       <div class="friend-code-box">
@@ -559,6 +573,88 @@
         </div>
         <div>
           <label class="switch big"><input type="checkbox" id="setAuto"> 자동 번역 (받는 언어로)</label>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+      <div class="sec-title">🌦️ 날씨 · 시간대</div>
+      <div class="field two">
+        <div>
+          <label for="setWeather">마을 날씨</label>
+          <select id="setWeather">
+            <option value="auto">자동 (내 위치 실제 날씨 · 계절)</option>
+            <option value="clear">☀️ 맑음</option>
+            <option value="rain">🌧️ 비</option>
+            <option value="snow">❄️ 눈</option>
+            <option value="blossom">🌸 봄꽃 (벚꽃잎)</option>
+            <option value="autumn">🍁 가을단풍</option>
+          </select>
+        </div>
+        <div>
+          <label for="setTime">시간대 미리보기</label>
+          <select id="setTime">
+            <option value="auto">🕒 자동 (내 기기 시간)</option>
+            <option value="morning">🌅 아침</option>
+            <option value="day">☀️ 낮</option>
+            <option value="sunset">🌇 노을</option>
+            <option value="night">🌙 밤 (별·달·반딧불)</option>
+          </select>
+        </div>
+      </div>
+      <div class="weather-opt" id="weatherOptBox">
+        <div class="wo-txt">
+          <b>내 지역 실제 날씨(비·눈·맑음)를 마을에 반영할까요?</b>
+          <small>위치 좌표는 날씨 조회용으로만 쓰고 서버에 저장하지 않아요.</small>
+          <small class="wo-status" id="weatherStatus">꺼짐 · 계절 기본 날씨를 보여 줘요</small>
+        </div>
+        <div class="wo-btns">
+          <button type="button" class="btn small green" id="weatherOptIn">📍 동의하고 켜기</button>
+          <button type="button" class="btn small ghost" id="weatherOptOut" disabled>끄기</button>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+      <div class="sec-title">🎵 음악 · 효과음</div>
+      <div class="field two">
+        <div>
+          <label for="setBgm">배경음악 (BGM)</label>
+          <select id="setBgm">
+            <option value="auto">🕒 자동 (시간·날씨에 맞춰)</option>
+            <option value="sunny">☀️ 화사한 낮 — 온실 마을</option>
+            <option value="sunset">🌇 따뜻한 노을 — 어쿠스틱</option>
+            <option value="rain">🌧️ 차분한 비 — 뮤직박스</option>
+            <option value="night">🌙 별빛 밤 — 자장가</option>
+          </select>
+        </div>
+        <div>
+          <label for="setBgmVol">BGM 볼륨 <b id="setBgmVolVal">60%</b></label>
+          <input id="setBgmVol" type="range" min="0" max="100" step="5" value="60">
+        </div>
+      </div>
+      <div class="field two">
+        <div><label class="switch big"><input type="checkbox" id="setBgmOn" checked> 🎵 배경음악 켜기</label></div>
+        <div><label class="switch big"><input type="checkbox" id="setSfxOn" checked> ✨ 효과음 켜기</label></div>
+      </div>
+      <div class="field">
+        <label for="setSfxVol">효과음 볼륨 <b id="setSfxVolVal">70%</b></label>
+        <input id="setSfxVol" type="range" min="0" max="100" step="5" value="70">
+      </div>
+      <div class="field">
+        <label>효과음 미리 듣기</label>
+        <div class="sfx-preview" id="sfxPreview">
+          <button type="button" class="btn tiny ghost" data-sfx="step">👣 발걸음</button>
+          <button type="button" class="btn tiny ghost" data-sfx="harvest">🌾 수확</button>
+          <button type="button" class="btn tiny ghost" data-sfx="coin">🪙 코인</button>
+          <button type="button" class="btn tiny ghost" data-sfx="plant">🌱 심기</button>
+          <button type="button" class="btn tiny ghost" data-sfx="water">💧 물 주기</button>
+          <button type="button" class="btn tiny ghost" data-sfx="build">🔨 공사</button>
+          <button type="button" class="btn tiny ghost" data-sfx="breed">✨ 교배</button>
+          <button type="button" class="btn tiny ghost" data-sfx="fanfare">🎉 성공</button>
+          <button type="button" class="btn tiny ghost" data-sfx="stamp">📅 출석 도장</button>
+          <button type="button" class="btn tiny ghost" data-sfx="claim">🎁 미션 보상</button>
+          <button type="button" class="btn tiny ghost" data-sfx="affUp">💖 호감도 ↑</button>
+          <button type="button" class="btn tiny ghost" data-sfx="affDown">💔 호감도 ↓</button>
+          <button type="button" class="btn tiny ghost" data-sfx="toast">🔔 알림</button>
         </div>
       </div>
 
