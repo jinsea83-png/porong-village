@@ -34,6 +34,70 @@ def new_context(browser, w, h):
     page.on("pageerror", lambda e: errors.append(str(e)))
     return ctx, page, errors
 
+
+MODAL_FRAME_JS = """(sel) => {
+  const m = document.querySelector(sel);
+  if (!m) return { found: false };
+  const card = m.querySelector('.modal-card');
+  if (!card) return { found: false };
+  const r = el => { const b = el.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height }; };
+  const cr = r(card);
+  const head = card.querySelector('.mhead');
+  const x = card.querySelector('.x');
+  const tabs = card.querySelector('.tabs');
+  const foot = card.querySelector('.mfoot');
+  const inside = (a, b, tol = 0.75) => !!a && !!b && a.w > 0.5 && a.h > 0.5 && a.l >= b.l - tol && a.t >= b.t - tol && a.r <= b.r + tol && a.b <= b.b + tol;
+  const hr = r(head), xr = r(x);
+  return {
+    found: true, open: m.classList.contains('open'), card: cr, head: hr, x: xr,
+    xInHead: inside(xr, hr), headInCard: inside(hr, cr), xInCard: inside(xr, cr),
+    tabsInCard: tabs ? inside(r(tabs), cr) : null, footInCard: foot ? inside(r(foot), cr) : null,
+    xRightGap: hr && xr ? Math.round(hr.r - xr.r) : null, xTopGap: hr && xr ? Math.round(xr.t - hr.t) : null
+  };
+}"""
+
+THEME_PROBE_JS = r"""(theme) => {
+  const parse = (s) => { const m = (s || '').match(/rgba?\(([^)]+)\)/); return m ? m[1].split(',').slice(0, 3).map(Number) : null; };
+  const lum = (c) => { if (!c) return null; const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+  const bgOf = (el) => {
+    let cur = el;
+    while (cur) {
+      const cs = getComputedStyle(cur);
+      const c = parse(cs.backgroundColor);
+      if (c && !/rgba\([^)]*,\s*0(\.0+)?\)/.test(cs.backgroundColor)) return c;
+      const g = cs.backgroundImage;
+      if (g && g !== 'none') { const m = parse(g); if (m) return m; }
+      cur = cur.parentElement;
+    }
+    return [255, 255, 255];
+  };
+  const contrast = (el) => {
+    const fg = parse(getComputedStyle(el).color);
+    const bg = bgOf(el);
+    const l1 = lum(fg), l2 = lum(bg);
+    if (l1 == null || l2 == null) return null;
+    const hi = Math.max(l1, l2), lo = Math.min(l1, l2);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  const body = document.querySelector('#mSettings .mbody');
+  const title = document.querySelector('#mSettings .sec-title');
+  const field = document.querySelector('#mSettings .field > label');
+  const head = document.querySelector('#mSettings .mhead b');
+  const out = {
+    theme: document.body.dataset.uiTheme,
+    stored: localStorage.getItem('porong_ui_theme'),
+    onCount: document.querySelectorAll('#uiThemeGrid .ui-theme-card.on').length,
+    onIs: (document.querySelector('#uiThemeGrid .ui-theme-card.on') || {}).dataset?.uiTheme || null,
+    cardCount: document.querySelectorAll('#uiThemeGrid .ui-theme-card').length,
+    bodyContrast: body ? contrast(body) : null,
+    titleContrast: title ? contrast(title) : null,
+    fieldContrast: field ? contrast(field) : null,
+    headContrast: head ? contrast(head) : null
+  };
+  return out;
+}"""
+
+
 def start_from_splash(page):
     """스플래시/타이틀 화면이 보이면 '터치하여 시작'을 눌러 로비로 들어간다"""
     if page.locator("#splashStart").is_visible():
@@ -181,6 +245,120 @@ def main():
                 page.screenshot(path=os.path.join(EVID, "porong-missions-modal.png"))
             page.click("#mMission .x"); page.wait_for_timeout(200)
             ok(f"{name}: 미션 모달 닫힘", not page.is_visible("#mMission .modal-card") or not page.evaluate("document.getElementById('mMission').classList.contains('open')"))
+
+            # ---------- 모달 프레임: ✕·헤더·탭·푸터가 카드 안쪽에 딱 맞게 ----------
+            if name in ("land915", "land844", "phone360"):
+                openers = [
+                    ("#mMission", "window.__porong.openMission('daily')"),
+                    ("#mMission", "window.__porong.missionTab='attend'; window.__porong.openMission('attend')"),
+                    ("#mNpc", "document.getElementById('mNpc').classList.add('open')"),
+                    ("#mShop", "window.__porong.openShopModal('gift')"),
+                    ("#mTownhall", "window.__porong.openTownHall()"),
+                    ("#mSettings", "document.getElementById('btnSettings').click()"),
+                    ("#mGreenhouse", "window.__porong.openGreenhouse()"),
+                    ("#mMailbox", "window.__porong.openMailbox()"),
+                ]
+                for sel, opener in openers:
+                    page.evaluate("document.querySelectorAll('.modal.open').forEach(m=>m.classList.remove('open'))")
+                    page.evaluate(opener); page.wait_for_timeout(280)
+                    g = page.evaluate(MODAL_FRAME_JS, sel)
+                    label = sel + ("·출석" if "attend" in opener else "")
+                    ok(f"{name}: {label} 카드가 열림", g and g.get("found") and g.get("open"),
+                       json.dumps(g and {k: g[k] for k in ("found", "open")}, ensure_ascii=False))
+                    ok(f"{name}: {label} ✕ 가 헤더 안에 들어옴", bool(g and g.get("xInHead")),
+                       json.dumps(g and {k: g.get(k) for k in ("head", "x", "xTopGap", "xRightGap")}, ensure_ascii=False))
+                    ok(f"{name}: {label} ✕ 가 카드 밖으로 안 나감", bool(g and g.get("xInCard")),
+                       json.dumps(g and {k: g.get(k) for k in ("card", "x")}, ensure_ascii=False))
+                    ok(f"{name}: {label} 헤더가 카드 안쪽", bool(g and g.get("headInCard")),
+                       json.dumps(g and {k: g.get(k) for k in ("card", "head")}, ensure_ascii=False))
+                    if g and g.get("tabsInCard"):
+                        ok(f"{name}: {label} 탭이 카드 안쪽", True)
+                    if g and g.get("footInCard"):
+                        ok(f"{name}: {label} 푸터 버튼이 카드 안쪽", True)
+                page.evaluate("document.querySelectorAll('.modal.open').forEach(m=>m.classList.remove('open'))")
+
+            # ---------- UI 색감(밝기·톤) 4종 ----------
+            if name in ("land915", "phone360"):
+                page.evaluate("document.getElementById('btnSettings').click()"); page.wait_for_timeout(300)
+                ok(f"{name}: 설정에 UI 색감 4종 카드", page.locator("#uiThemeGrid .ui-theme-card").count() == 4,
+                   str(page.locator("#uiThemeGrid .ui-theme-card").count()))
+                for th, label in (("warm", "따뜻한 나무"), ("bright", "화사한 아침"), ("sage", "눈 편한 숲"), ("dark", "아늑한 밤나무")):
+                    page.click(f'#uiThemeGrid .ui-theme-card[data-ui-theme="{th}"]'); page.wait_for_timeout(260)
+                    probe = page.evaluate(THEME_PROBE_JS, th)
+                    ok(f"{name}: UI 색감 {label} 적용(data-ui-theme)", probe.get("theme") == th, json.dumps(probe, ensure_ascii=False))
+                    ok(f"{name}: UI 색감 {label} 저장(localStorage)", probe.get("stored") == th, str(probe.get("stored")))
+                    ok(f"{name}: UI 색감 {label} 카드 한 장만 선택", probe.get("onCount") == 1 and probe.get("onIs") == th,
+                       json.dumps({"on": probe.get("onCount"), "is": probe.get("onIs")}, ensure_ascii=False))
+                    ok(f"{name}: UI 색감 {label} 본문 대비 4.5:1 이상",
+                       (probe.get("bodyContrast") or 0) >= 4.5, str(round(probe.get("bodyContrast") or 0, 2)))
+                    ok(f"{name}: UI 색감 {label} 제목·라벨 대비 4.5:1 이상",
+                       (probe.get("titleContrast") or 0) >= 4.5 and (probe.get("fieldContrast") or 0) >= 4.5,
+                       json.dumps({"title": round(probe.get("titleContrast") or 0, 2), "field": round(probe.get("fieldContrast") or 0, 2)}))
+                    ok(f"{name}: UI 색감 {label} 헤더 글자 대비 4.5:1 이상",
+                       (probe.get("headContrast") or 0) >= 4.5, str(round(probe.get("headContrast") or 0, 2)))
+                    if name == "land915":
+                        page.screenshot(path=os.path.join(EVID, f"porong-ui-theme-{th}.png"))
+                # 다시 열었을 때 저장된 색감이 그대로 (부팅 복원)
+                page.click("#mSettings .x"); page.wait_for_timeout(200)
+                ctx2 = browser.new_context(viewport={"width": w, "height": h}, device_scale_factor=1,
+                                           is_mobile=True, has_touch=True, locale="ko-KR",
+                                           storage_state={"cookies": [], "origins": [{"origin": BASE, "localStorage": [
+                                               {"name": "porong_ui_theme", "value": "dark"}]}]})
+                p2 = ctx2.new_page()
+                p2.goto(BASE, wait_until="networkidle"); p2.wait_for_timeout(600)
+                ok(f"{name}: 새 화면에서도 저장된 UI 색감(다크) 유지", p2.evaluate("document.body.dataset.uiTheme") == "dark",
+                   str(p2.evaluate("document.body.dataset.uiTheme")))
+                ctx2.close()
+                page.evaluate("window.__porong.setUiTheme('warm', false)")
+                page.wait_for_timeout(200)
+
+            # ---------- 걷기 애니메이션: 부드러운 이동·발걸음 위상·먼지·좌우 반전 ----------
+            if name in ("land915", "phone360"):
+                pos0 = page.evaluate("[window.__porong.S.pos.x, window.__porong.S.pos.y]")
+                started = page.evaluate("""(() => {
+                  const P = window.__porong;
+                  const b = P.buildings.find(x => x.kind === 'house');
+                  return P.walkTo(b.door.x, b.door.y);
+                })()""")
+                ok(f"{name}: 먼 집까지 길찾기 시작", started is True, str(started))
+                if started:
+                    page.wait_for_timeout(80)
+                    walk = page.evaluate("""async () => {
+                      const S = window.__porong.S, out = [];
+                      const t0 = performance.now();
+                      return await new Promise(res => {
+                        const tick = () => {
+                          out.push({ t: performance.now() - t0, x: S.pos.x, y: S.pos.y, moving: S.moving,
+                                     phase: S.anim.phase, facing: S.anim.facing, dust: S.dust.length, path: S.path.length });
+                          if (performance.now() - t0 > 1400) return res(out);
+                          requestAnimationFrame(tick);
+                        };
+                        requestAnimationFrame(tick);
+                      });
+                    }""")
+                    mv = [s for s in walk if s["moving"]]
+                    ok(f"{name}: 걷는 동안 매 프레임 이동(끊김 없음)", len(mv) >= 8 and len(mv) == len(walk),
+                       json.dumps({"frames": len(walk), "moving": len(mv)}))
+                    steps = [abs((b["x"] - a["x"]) + (b["y"] - a["y"])) for a, b in zip(walk, walk[1:]) if b["moving"]]
+                    ok(f"{name}: 한 프레임 이동량이 고르다(타일 순간이동 없음)", bool(steps) and max(steps) < 0.35,
+                       str(round(max(steps), 2) if steps else None))
+                    phases = [s["phase"] for s in mv]
+                    ok(f"{name}: 발걸음 위상이 계속 증가(걷기 사이클)", len(phases) > 2 and phases[-1] > phases[0] + 1,
+                       json.dumps([round(phases[0], 2), round(phases[-1], 2)]) if len(phases) > 1 else json.dumps(len(phases)))
+                    ok(f"{name}: 걷는 동안 발밑 먼지 생성", max((s["dust"] for s in walk), default=0) > 0,
+                       str(max((s["dust"] for s in walk), default=0)))
+                    ok(f"{name}: 좌우 반전(facing) 값 유효", all(s["facing"] in (-1, 1) for s in mv),
+                       json.dumps(sorted(set(s["facing"] for s in mv))))
+                    if name == "land915":
+                        page.screenshot(path=os.path.join(EVID, "porong-walking.png"))
+                # 다음 검사를 위해 이동 상태를 원래 자리로 되돌린다 (온실 심기 거리 판정 등)
+                page.evaluate("""(p0) => {
+                  const P = window.__porong;
+                  P.S.path = []; P.S.moving = false; P.S.pending = null;
+                  P.S.pos.x = p0[0]; P.S.pos.y = p0[1];
+                  P.sendMove(true);
+                }""", pos0)
+                page.wait_for_timeout(250)
 
             # 🌿 온실 안 (화분 6칸 · 씨앗 심기)
             page.evaluate("window.__porong.openGreenhouse()"); page.wait_for_timeout(400)

@@ -55,7 +55,7 @@ const GH_TILES = [[23, 23], [24, 23], [23, 24], [24, 24]];
 const GH_CX = 23.5, GH_CY = 23.5;
 const START = { x: 22.5, y: 25.5 };
 const ZOOM = { min: 0.2, max: 2.5, defMobile: 1.7 };
-const STORAGE = { token: 'porong_token', theme: 'porong_theme', room: 'porong_room', profile: 'porong_profile' };
+const STORAGE = { token: 'porong_token', theme: 'porong_theme', room: 'porong_room', profile: 'porong_profile', uiTheme: 'porong_ui_theme' };
 const STYLE_GLYPH = { gardener: '🌿', florist: '🌸', traveler: '🧢', leaf: '🍃', slime: '💚', mushroom: '🍄', fox: '🦊' };
 const STYLE_SPRITE = { gardener: 'char_gardener', florist: 'char_florist', traveler: 'char_traveler', leaf: 'char_leaf', slime: 'char_slime', mushroom: 'char_mushroom', fox: 'char_fox' };
 const STYLE_LABEL = { gardener: '정원사', florist: '꽃지기', traveler: '나그네', leaf: '잎새', slime: '새싹 슬라임', mushroom: '버섯 요정', fox: '아기 여우' };
@@ -65,8 +65,9 @@ const NICK_SUGGESTIONS = ['포롱이', '민들레', '해바라기', '구름', '�
 const S = {
   token: null, me: null, room: null, players: [], place: null, village: null,
   chats: [], presence: [], tool: null, blockSel: null, pending: null,
-  theme: 'default', auto: true, lang: 'ko',
+  theme: 'default', uiTheme: 'warm', auto: true, lang: 'ko',
   pos: { x: START.x, y: START.y }, dir: 'down', path: [], moving: false, lastMove: 0,
+  anim: { phase: 0, facing: 1, idle: 0, dustAt: 0 }, dust: [],
   remotes: new Map(), emotes: new Map(), scoutPos: new Map(),
   serverOffset: 0,
   ws: null, connected: false, joinBusy: false, unread: 0,
@@ -772,25 +773,34 @@ function charSprite(style, cfg) {
   return out;
 }
 
-/** 캐릭터를 바닥 기준점에 그린다 (부드러운 접지 그림자 포함) */
+/** 캐릭터를 바닥 기준점에 그린다 (걷기 리듬·숨쉬기·접지 그림자 포함)
+   opt: bob(수동 높이) · phase(걷기 위상) · moving · idle(숨쉬기 시간) · flip(좌우 반전) */
 function drawCharAt(style, cfg, sx, sy, opt = {}) {
   const spr = charSprite(style, cfg);
   const H = (CHAR_SIZE[style] || 40) * (opt.scale || 1);
   const w = spr ? H * (spr.width / spr.height) : 24;
   const h = spr ? H : 34;
-  groundShadow(sx, sy + 1, Math.max(8, w * 0.5), Math.max(3.2, w * 0.2), 0.3);
+  const moving = !!opt.moving;
+  const phase = opt.phase || 0;
+  const idle = opt.idle || 0;
+  // 두 걸음이 한 주기 — 발이 땅에 닿을 때 낮고 떠오를 때 높다
+  const step = moving ? Math.abs(Math.sin(phase)) : 0;
+  const sway = moving ? Math.sin(phase * 0.5) : 0;               // 좌우로 살짝 흔들
+  const contact = moving ? Math.max(0, 1 - step * 1.6) : 0;      // 접지 순간
+  const squash = 1 - contact * 0.05 + step * 0.02;               // 접지 때 눌리고 떠오를 때 늘어난다
+  const breath = moving ? 0 : Math.sin(idle * 1.6) * 0.016;      // 서 있을 때 숨쉬기
+  const breathe = moving ? 0 : Math.sin(idle * 1.6 + 0.9) * 0.7; // 서 있을 때 아주 살짝 오르내림
+  const bob = (opt.bob || 0) - step * 1.8 + breathe;
+  const shW = Math.max(8, w * 0.5) * (1 + step * 0.1);
+  const shH = Math.max(3.2, w * 0.2) * (1 - step * 0.14);
+  groundShadow(sx, sy + 1, shW, shH, 0.3 - step * 0.06);
   if (!spr) return h;
-  const bob = opt.bob || 0;
-  const drawY = sy - h + 2 + bob;
-  if (opt.flip) {
-    ctx.save();
-    ctx.translate(Math.round(sx), 0);
-    ctx.scale(-1, 1);
-    ctx.drawImage(spr, -w / 2, drawY, w, h);
-    ctx.restore();
-  } else {
-    ctx.drawImage(spr, sx - w / 2, drawY, w, h);
-  }
+  ctx.save();
+  ctx.translate(Math.round(sx * 2) / 2, sy + 2 + bob);
+  if (moving) ctx.rotate(sway * 0.03);
+  ctx.scale((opt.flip ? -1 : 1) * (1 - contact * 0.02), squash * (1 + breath));
+  ctx.drawImage(spr, -w / 2, -h, w, h);
+  ctx.restore();
   return h;
 }
 
@@ -1282,9 +1292,20 @@ function updateNpcs(dt, ts) {
     const dx = rp.tx - rp.x, dy = rp.ty - rp.y;
     const dist = Math.hypot(dx, dy);
     if (dist > 0.02) {
-      const step = Math.min(dist, 0.55 * (dt / 1000));
+      const step = Math.min(dist, 0.55 * Math.min(0.05, dt / 1000));
       rp.x += (dx / dist) * step;
       rp.y += (dy / dist) * step;
+      rp.moving = true;
+      rp.phase = (rp.phase || 0) + step * 5.2;            // 걸은 거리에 맞춘 발걸음
+      const scrDx = dx - dy;                                // 화면(아이소메트릭) 가로 방향
+      if (Math.abs(scrDx) > 1e-4) rp.facing = scrDx < 0 ? -1 : 1;
+      rp.dustAt = (rp.dustAt || 0) + step;
+      if (rp.dustAt > 0.9) {
+        rp.dustAt = 0;
+        spawnDust(rp.x - (dx / dist) * 0.12, rp.y - (dy / dist) * 0.12, dx / dist, dy / dist, 0.6);
+      }
+    } else {
+      rp.moving = false;
     }
   }
   for (const id of [...S.npcBubbles.keys()]) {
@@ -1298,6 +1319,7 @@ function drawScene(ts) {
   updateWalk(dt);
   updateRemotes(dt);
   updateNpcs(dt, ts);
+  updateDust(dt);
   if (S.terrainDirty) buildTerrainLayer();
 
   const rect = stageBox();
@@ -1366,19 +1388,21 @@ function drawScene(ts) {
     objs.push({ kind: 'npc', npc: n, sx, sy, d: rp.x + rp.y, z: 0, moving });
   }
   const people = [];
-  if (S.me) people.push({ id: S.me.id, nick: S.me.nick, style: S.me.style, avatar: S.me.avatar, x: S.pos.x, y: S.pos.y, mine: true, dir: S.dir, moving: S.moving });
+  if (S.me) people.push({ id: S.me.id, nick: S.me.nick, style: S.me.style, avatar: S.me.avatar, x: S.pos.x, y: S.pos.y, mine: true, dir: S.dir, moving: S.moving, phase: S.anim.phase, facing: S.anim.facing, idle: S.anim.idle });
   for (const pr of S.presence) {
     if (!S.me || pr.id === S.me.id) continue;
     if (pr.place !== S.place) continue;
     const pl = S.players.find(p => p.id === pr.id);
     if (!pl) continue;
     const rm = S.remotes.get(pr.id) || { x: pr.x, y: pr.y };
-    people.push({ id: pr.id, nick: pl.nick, style: pl.style, avatar: pl.avatar, x: rm.x, y: rm.y, dir: pr.dir, moving: pr.moving });
+    people.push({ id: pr.id, nick: pl.nick, style: pl.style, avatar: pl.avatar, x: rm.x, y: rm.y, dir: pr.dir, moving: !!rm.moving, phase: rm.phase || 0, facing: rm.facing || 1, idle: (ts / 1000) + (pr.id.length % 7) });
   }
   for (const p of people) {
     objs.push({ kind: 'avatar', person: p, d: p.x + p.y, z: 0 });
   }
   objs.sort((a, b) => (a.d - b.d) || (a.z - b.z));
+
+  drawDust();   // 발밑 먼지는 캐릭터보다 먼저(아래에) 그린다
 
   for (const o of objs) {
     if (o.kind === 'dec') {
@@ -1464,9 +1488,21 @@ function drawScene(ts) {
       }
     } else if (o.kind === 'npc') {
       const n = o.npc;
-      const bob = o.moving ? -Math.round(Math.abs(Math.sin(ts / 160)) * 1.2) : 0;
-      groundShadow(o.sx, o.sy + 12, 11, 4.4, 0.28);
-      drawArt(n.sprite, o.sx, o.sy + 12, bob, 1);
+      const rp = S.npcRoam.get(n.id) || {};
+      const moving = !!rp.moving;
+      const phase = rp.phase || 0;
+      const step = moving ? Math.abs(Math.sin(phase)) : 0;
+      const contact = moving ? Math.max(0, 1 - step * 1.6) : 0;
+      const sway = moving ? Math.sin(phase * 0.5) : 0;
+      const breath = moving ? 0 : Math.sin(ts / 620 + n.x * 1.7) * 0.016;
+      const bob = -step * 1.5 + (moving ? 0 : Math.sin(ts / 900 + n.y * 1.3) * 0.55);
+      groundShadow(o.sx, o.sy + 12, 11 * (1 + step * 0.1), 4.4 * (1 - step * 0.14), 0.28 - step * 0.05);
+      ctx.save();
+      ctx.translate(Math.round(o.sx * 2) / 2, o.sy + 12);
+      if (moving) ctx.rotate(sway * 0.03);
+      ctx.scale(((rp.facing || 1) < 0 ? -1 : 1) * (1 - contact * 0.02), (1 - contact * 0.05 + step * 0.02) * (1 + breath));
+      drawArt(n.sprite, 0, 0, bob, 1);
+      ctx.restore();
       if (n.affinity >= 50) {
         const ph = ((ts / 1400) + (n.x * 7 + n.y)) % 1;
         const a = Math.sin(ph * Math.PI);
@@ -1504,9 +1540,8 @@ function drawScene(ts) {
     } else if (o.kind === 'avatar') {
       const p = o.person;
       const { sx, sy } = tileScreen(p.x, p.y, 0);
-      const bob = p.moving ? -Math.round(Math.abs(Math.sin(ts / 130)) * 1.5) : 0;
       const h = drawCharAt(p.style, p.avatar, sx, sy + 12, {
-        bob, flip: p.dir === 'left'
+        moving: p.moving, phase: p.phase || 0, flip: (p.facing || 1) < 0, idle: p.idle || (ts / 1000)
       });
       const em = S.emotes.get(p.id);
       if (em && ts - em.at < 2600) {
@@ -1535,43 +1570,116 @@ function drawScene(ts) {
 }
 
 function updateWalk(dt) {
+  const a = S.anim;
+  const dts = Math.min(0.05, Math.max(0, dt) / 1000);   // 프레임 튐 방지
+  a.idle += dts;
   if (!S.path.length) { S.moving = false; return; }
-  const target = S.path[0];
-  const tx = target.x + 0.5, ty = target.y + 0.5;
-  let dx = tx - S.pos.x, dy = ty - S.pos.y;
-  const dist = Math.hypot(dx, dy);
-  const speed = 3.4 * (dt / 1000);
-  if (dist <= speed || dist < 0.001) {
-    S.pos.x = tx; S.pos.y = ty;
-    S.path.shift();
-    if (!S.path.length) {
-      S.moving = false;
-      sendMove(true); // 도착 위치를 서버에 먼저 알리고 나서 수확 요청을 보낸다 (서버 거리 검증)
-      runPending();
-      return;
+  const px = S.pos.x, py = S.pos.y;
+  let left = 3.4 * dts;                                  // 타일 한 칸을 끊김 없이 이어서 이동
+  let moved = 0, guard = 0;
+  while (left > 1e-6 && S.path.length && guard++ < 8) {
+    const t = S.path[0];
+    const tx = t.x + 0.5, ty = t.y + 0.5;
+    const dx = tx - S.pos.x, dy = ty - S.pos.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist <= left || dist < 1e-4) {
+      S.pos.x = tx; S.pos.y = ty;
+      S.path.shift();
+      moved += dist; left -= dist;
+    } else {
+      S.pos.x += (dx / dist) * left;
+      S.pos.y += (dy / dist) * left;
+      moved += left; left = 0;
     }
-  } else {
-    S.pos.x += (dx / dist) * speed;
-    S.pos.y += (dy / dist) * speed;
-    S.moving = true;
   }
-  if (Math.abs(dx) > Math.abs(dy)) S.dir = dx > 0 ? 'right' : 'left';
-  else S.dir = dy > 0 ? 'down' : 'up';
+  const mdx = S.pos.x - px, mdy = S.pos.y - py;
+  if (moved > 1e-4) {
+    S.moving = true;
+    a.phase += moved * 5.2;                              // 걸은 거리 ↔ 발걸음 리듬
+    const scrDx = mdx - mdy;                             // 화면 가로 방향(아이소메트릭)
+    if (Math.abs(scrDx) > 1e-4) a.facing = scrDx < 0 ? -1 : 1;
+    if (Math.abs(mdx) > Math.abs(mdy)) S.dir = mdx > 0 ? 'right' : 'left';
+    else S.dir = mdy > 0 ? 'down' : 'up';
+    a.dustAt += moved;                                    // 발밑 먼지
+    if (a.dustAt > 0.42) {
+      a.dustAt = 0;
+      spawnDust(px + mdx * 0.15, py + mdy * 0.15, mdx, mdy, 1);
+    }
+  }
+  if (!S.path.length) {
+    S.moving = false;
+    sendMove(true); // 도착 위치를 서버에 먼저 알리고 나서 수확 요청을 보낸다 (서버 거리 검증)
+    runPending();
+    return;
+  }
   sendMove(false);
 }
 
 function updateRemotes(dt) {
+  const dts = Math.min(0.05, Math.max(0, dt) / 1000);
   for (const pr of S.presence) {
     if (!S.me || pr.id === S.me.id) continue;
     let rm = S.remotes.get(pr.id);
-    if (!rm) { rm = { x: pr.x, y: pr.y }; S.remotes.set(pr.id, rm); }
+    if (!rm) { rm = { x: pr.x, y: pr.y, phase: 0, facing: 1, moving: false }; S.remotes.set(pr.id, rm); }
     const dx = pr.x - rm.x, dy = pr.y - rm.y;
     const d = Math.hypot(dx, dy);
     if (d > 0.02) {
-      const step = Math.min(d, 6 * (dt / 1000));
+      const step = Math.min(d, 6 * dts);
       rm.x += (dx / d) * step;
       rm.y += (dy / d) * step;
-    } else { rm.x = pr.x; rm.y = pr.y; }
+      rm.moving = true;
+      rm.phase = (rm.phase || 0) + step * 3.2;
+      const scrDx = dx - dy;
+      if (Math.abs(scrDx) > 1e-4) rm.facing = scrDx < 0 ? -1 : 1;
+    } else { rm.x = pr.x; rm.y = pr.y; rm.moving = false; }
+  }
+}
+
+/* ---------- 발밑 먼지 (걷기 풍경) ---------- */
+const DUST_COLORS = {
+  g: ['rgba(232,226,196,', 'rgba(198,190,152,'],   // 풀밭
+  f: ['rgba(240,232,190,', 'rgba(216,200,150,'],   // 꽃밭
+  s: ['rgba(228,216,190,', 'rgba(188,172,140,'],   // 조약돌 길
+  p: ['rgba(216,188,148,', 'rgba(172,140,102,'],   // 나무 다리
+  d: ['rgba(228,202,152,', 'rgba(190,152,102,']    // 흙
+};
+function spawnDust(x, y, mdx, mdy, strength = 1) {
+  const tx = Math.floor(x), ty = Math.floor(y);
+  if (tx < 0 || ty < 0 || tx >= MAP_N || ty >= MAP_N) return;
+  const t = T.tiles[idxOf(tx, ty)];
+  const pal = DUST_COLORS[t];
+  if (!pal) return;
+  const n = strength > 0.8 ? (Math.random() < 0.45 ? 2 : 1) : 1;
+  for (let i = 0; i < n; i++) {
+    S.dust.push({
+      x: x + (Math.random() - 0.5) * 0.22, y: y + (Math.random() - 0.5) * 0.22,
+      vx: -mdx * 0.6 + (Math.random() - 0.5) * 0.55, vy: -mdy * 0.6 + (Math.random() - 0.5) * 0.55,
+      life: 0.38 + Math.random() * 0.2, maxLife: 0.58,
+      r: (1.5 + Math.random() * 1.5) * (0.75 + strength * 0.35),
+      c0: pal[0], c1: pal[1]
+    });
+  }
+  if (S.dust.length > 70) S.dust.splice(0, S.dust.length - 70);
+}
+function updateDust(dt) {
+  const dts = Math.min(0.05, Math.max(0, dt) / 1000);
+  for (let i = S.dust.length - 1; i >= 0; i--) {
+    const p = S.dust[i];
+    p.life -= dts;
+    if (p.life <= 0) { S.dust.splice(i, 1); continue; }
+    p.x += p.vx * dts; p.y += p.vy * dts;
+    p.vx *= 0.9; p.vy *= 0.9;
+  }
+}
+function drawDust() {
+  for (const p of S.dust) {
+    const { sx, sy } = tileScreen(p.x, p.y, 0);
+    const k = Math.max(0, Math.min(1, p.life / p.maxLife));
+    const r = p.r * (1.35 - k * 0.45);
+    ctx.fillStyle = p.c0 + (k * 0.5).toFixed(3) + ')';
+    ctx.beginPath(); ctx.ellipse(sx, sy + 9, r * 1.6, r * 0.85, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = p.c1 + (k * 0.32).toFixed(3) + ')';
+    ctx.beginPath(); ctx.ellipse(sx + 1, sy + 8.4, r * 1.05, r * 0.6, 0, 0, Math.PI * 2); ctx.fill();
   }
 }
 
@@ -1626,6 +1734,8 @@ function updateLabels(ts) {
   }
 
   // 주민 NPC 이름 + 기분(호감도 구간) 표시
+  //  — 전체 보기처럼 멀리서는 이름이 겹쳐 지저분해지므로 집 이름표만 남긴다
+  const showNpcNames = sc >= 0.7;
   for (const n of S.npcs) {
     const id = 'npc:' + n.id;
     seen.add(id);
@@ -1636,7 +1746,9 @@ function updateLabels(ts) {
       labelsEl.appendChild(el);
       labelEls.set(id, el);
     }
+    if (!showNpcNames) { el.style.display = 'none'; continue; }
     const tier = n.tier || { emoji: '🙂', key: 'iut' };
+    el.style.display = '';
     el.textContent = `${tier.emoji} ${n.name}`;
     el.className = 'lbl npc tier-' + tier.key;
     const rp = npcVisualPos(n);
@@ -1647,7 +1759,7 @@ function updateLabels(ts) {
     el.style.fontSize = Math.max(9, Math.round(10.5 * sc)) + 'px';
   }
 
-  // 건물 이름 라벨 (상점·마을회관·집·빈집)
+  // 건물 이름표 (상점·마을회관·집·빈집) — 집은 어느 줌에서도 주인 이름이 보이게 한다
   const npcByHouse = new Map();
   for (const n of S.npcs) npcByHouse.set(n.houseId, n);
   for (const b of T.buildings) {
@@ -1656,8 +1768,8 @@ function updateLabels(ts) {
     let cls = 'lbl bldg';
     if (b.kind === 'shop') { text = '🛒 상점'; }
     else if (b.kind === 'townhall') { text = '🏛 마을회관'; }
-    else if (!b.npcId) { text = '🏚 빈집 · 새 이웃 대기 중'; cls += ' vacant'; }
-    else if (sc >= 0.5) { const n = npcByHouse.get(b.id); text = n ? `🏡 ${n.name}의 집` : '🏡 집'; }
+    else if (!b.npcId) { text = '🏚 빈집'; cls += ' vacant'; }
+    else { const n = npcByHouse.get(b.id); text = n ? `🏡 ${n.name}` : '🏡 집'; cls += ' house'; }
     if (!text) continue;
     seen.add(id);
     let el = labelEls.get(id);
@@ -2866,6 +2978,30 @@ function runPending() {
   if (typeof fn === 'function') fn();
 }
 
+/* ---------- UI 색감(밝기·톤) 4종 ---------- */
+const UI_THEMES = {
+  warm: '따뜻한 나무',
+  bright: '화사한 아침',
+  sage: '눈 편한 숲',
+  dark: '아늑한 밤나무'
+};
+function setUiTheme(name, announce) {
+  S.uiTheme = UI_THEMES[name] ? name : 'warm';
+  document.body.dataset.uiTheme = S.uiTheme;
+  try { localStorage.setItem(STORAGE.uiTheme, S.uiTheme); } catch (e) { /* 저장 금지 모드 */ }
+  $$('#uiThemeGrid .ui-theme-card').forEach(b => b.classList.toggle('on', b.dataset.uiTheme === S.uiTheme));
+  if (announce) toast(`🎨 UI 색감 · ${UI_THEMES[S.uiTheme]}`, 'good');
+}
+
+/* 모달 닫기(✕) 를 헤더 안에 도킹 — 어떤 화면 크기에서도 프레임 밖으로 튀어나오지 않게 */
+function dockCloseButtons() {
+  $$('.modal-card').forEach(card => {
+    const x = card.querySelector(':scope > .x');
+    const head = card.querySelector(':scope > .mhead');
+    if (x && head) head.appendChild(x);
+  });
+}
+
 /* ---------- 테마 ---------- */
 function setTheme(name, announce) {
   S.theme = PALETTES[name] ? name : 'default';
@@ -3075,6 +3211,8 @@ function renderMission() {
   if (!body) return;
   const m = S.me?.missions;
   $$('#missionTabs .tab').forEach(t => t.classList.toggle('on', t.dataset.mtab === missionTab));
+  // 출석판(5×4)은 조금 넓은 카드로 — 그 밖의 탭은 콤팩트 카드
+  $('#mMission')?.classList.toggle('attend', missionTab === 'attend');
   body.innerHTML = '';
   if (!m) {
     body.innerHTML = '<p class="muted">미션 정보를 불러오는 중이에요…</p>';
@@ -3613,6 +3751,9 @@ function initGame() {
   $$('#themeGrid .theme-card').forEach(b => {
     b.onclick = () => setTheme(b.dataset.theme, true);
   });
+  $$('#uiThemeGrid .ui-theme-card').forEach(b => {
+    b.onclick = () => setUiTheme(b.dataset.uiTheme, true);
+  });
 
   document.addEventListener('pointerdown', e => {
     if (!S.panel) return;
@@ -3642,6 +3783,7 @@ function openSettings() {
   preview();
   PREVIEW_HOOKS = [preview];
   $$('#themeGrid .theme-card').forEach(b => b.classList.toggle('on', b.dataset.theme === S.theme));
+  $$('#uiThemeGrid .ui-theme-card').forEach(b => b.classList.toggle('on', b.dataset.uiTheme === S.uiTheme));
   openModal('#mSettings');
 
   $('#setStyle').onchange = () => preview();
@@ -3951,6 +4093,10 @@ function boot() {
   loadArt();
   const savedTheme = localStorage.getItem(STORAGE.theme) || 'default';
   setTheme(savedTheme, false);
+  let savedUi = 'warm';
+  try { savedUi = localStorage.getItem(STORAGE.uiTheme) || 'warm'; } catch (e) { savedUi = 'warm'; }
+  setUiTheme(savedUi, false);
+  dockCloseButtons();
   buildToolbar();
   initOrientation();
   initVisitParam();
@@ -4035,10 +4181,20 @@ window.__porong = {
     return { tile: pickTile(w.x, w.y), canvas: { x: w.x, y: w.y }, rect: w.rect };
   },
   setTool(t) { S.tool = t; $$('#toolWrap .tool').forEach(el => el.classList.toggle('on', el.dataset.op === S.tool)); },
+  /** 검수용: 타일까지 걸어가기 (경로 계산은 게임과 같은 findPath) */
+  walkTo(x, y) {
+    if (!S.me) return false;
+    const path = findPath(S.pos.x, S.pos.y, x, y);
+    if (!path.length) return false;
+    S.path = path;
+    return true;
+  },
   selectBlock(bx, by) { S.blockSel = { bx, by }; },
   fit() { fitAll(); },
   setCamera(x, y, z) { if (z) S.zoom = clampZoom(z); S.cam.x = x; S.cam.y = y; clampCamera(); updateZoomUi(); },
   openMission, openGreenhouse, clearBuildTool, renderMission, renderGreenhouse,
+  setUiTheme, setTheme,
+  get uiTheme() { return S.uiTheme; },
   openShopModal, openTownHall, openMailbox, renderShop, renderTownhall, renderMailbox,
   get npcs() { return S.npcs; },
   get buildings() { return T.buildings; },

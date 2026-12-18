@@ -235,6 +235,26 @@ const run = async () => {
         return b.door && b.door.y === b.y + 1 && tiles[di] !== 'w' && !decAt
           && !bldgs.some(o => o.x === b.door.x && o.y === b.door.y) && !(String(di) in (w0.village.map.nodes || {}));
       }));
+      // ---- 집 8채: 사분면마다 2채 · 서로 10타일 이상 · 둘레 4타일 비움 ----
+      {
+        const quads = { NW: 0, NE: 0, SW: 0, SE: 0 };
+        for (const h of houses) quads[(h.y < 24 ? 'N' : 'S') + (h.x < 24 ? 'W' : 'E')]++;
+        check('집 8채가 네 사분면에 2채씩 흩어짐', Object.values(quads).every(n => n === 2), JSON.stringify(quads));
+        let minD = 1e9, pair = '';
+        for (let i = 0; i < houses.length; i++) for (let j = i + 1; j < houses.length; j++) {
+          const d = Math.hypot(houses[i].x - houses[j].x, houses[i].y - houses[j].y);
+          if (d < minD) { minD = d; pair = `${houses[i].id}-${houses[j].id}`; }
+        }
+        check('집끼리 10타일 이상 떨어짐(앞마당 여유)', minD >= 10, `${minD.toFixed(1)} (${pair})`);
+        const nearB = (w0.village.map.decs || []).filter(d => bldgs.some(b => Math.abs(b.x - d.x) <= 4 && d.y >= b.y - 4 && d.y <= b.y + 2));
+        check('집·상점·마을회관 둘레 4타일에 나무·바위 없음(지붕 가림 방지)', nearB.length === 0,
+          nearB.slice(0, 4).map(d => `${d.type}@${d.x},${d.y}`).join(' '));
+        const laneCount = houses.filter(h => {
+          const d = h.door;
+          return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => tiles[(d.y + dy) * MAP_N + (d.x + dx)] === 's' && isVillageRoad(d.x + dx, d.y + dy));
+        }).length;
+        check('집마다 문 앞 동네 길이 마을 길과 이어짐', laneCount === houses.length, `${laneCount}/${houses.length}`);
+      }
       const houseSprites = ['house1', 'house2', 'house3', 'house4'].every(sp => w0.village.buildings.some(b => b.sprite === sp));
       check('상점·마을회관 스프라이트 지정', shop[0].sprite === 'shop' && th[0].sprite === 'townhall' && houseSprites);
       // 시작 광장(22,25)에서 모든 건물 앞마당까지 걸어갈 수 있는가
@@ -291,7 +311,10 @@ const run = async () => {
           if (isVillageRoad(x, y) && !bset.has(y * MAP_N + x) && !reach.has(y * MAP_N + x)) { roadsOk = false; break; }
         }
         const w = countWater(v.tiles) / MAP_TILES;
-        if (!doorsOk || !nodesOk || !roadsOk || w < 0.2 || w > 0.6) sweepBad.push(`${preset}/${sd}`);
+        const hs = v.buildings.filter(b => b.kind === 'house');
+        let hsMin = 1e9;
+        for (let i = 0; i < hs.length; i++) for (let j = i + 1; j < hs.length; j++) hsMin = Math.min(hsMin, Math.hypot(hs[i].x - hs[j].x, hs[i].y - hs[j].y));
+        if (!doorsOk || !nodesOk || !roadsOk || w < 0.2 || w > 0.6 || hs.length !== 8 || hsMin < 10) sweepBad.push(`${preset}/${sd}`);
       }
       check('프리셋 5종 × 시드 6종: 건물 문·길·노드 100% 도달 · 물 20~60%', sweepBad.length === 0, sweepBad.join(','));
     }

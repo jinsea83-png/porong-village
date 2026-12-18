@@ -26,34 +26,55 @@ export const START_POS = { x: 22.5, y: 25.5 };
 export const CENTER_CLEAR = { x0: 19, y0: 19, x1: 28, y1: 28 };
 
 /* ---------- 계획형 마을 구역 ----------
-   중앙 광장(10×10) 바깥으로 순환로(14..33 테두리)와 네 방향 대로를 깔고,
-   그 길에 면한 자리에 건물 10채 터를 둔다. 길은 땅이면 조약돌('s'), 물이면 나무 다리('p'). */
-export const RING_RECT = { x0: 14, y0: 14, x1: 33, y1: 33 };
+   중앙 광장(10×10) 바깥으로 순환로(12..35 테두리)와 네 방향 대로를 깔고,
+   집 8채는 순환로 바깥 사분면마다 2채씩 넓게 흩어 놓는다. 문 앞 짧은 동네 길(lane)이
+   순환로에 닿는다. 길은 땅이면 조약돌('s'), 물이면 나무 다리('p'). */
+export const RING_RECT = { x0: 12, y0: 12, x1: 35, y1: 35 };
 export const AVENUES = [
   { x0: 23, x1: 24, y0: 9, y1: 18 },    // 북쪽 대로 — 마을회관 앞
   { x0: 23, x1: 24, y0: 29, y1: 38 },   // 남쪽 대로 — 상점 앞
   { x0: 8, x1: 18, y0: 23, y1: 24 },    // 서쪽 대로
   { x0: 29, x1: 39, y0: 23, y1: 24 }    // 동쪽 대로
 ];
-/* 건물 터 — x,y 는 건물 발자리, 문(door)은 항상 (x, y+1) 로 길 위에 닿는다 */
+/* 건물 터 — x,y 는 건물 발자리, 문(door)은 항상 (x, y+1) 로 남쪽을 향한다.
+   집 8채는 사분면(NW·NE·SW·SE)마다 2채씩, 서로 10타일 이상 떨어져 자기 앞마당을 갖는다.
+   lane 은 문 앞에서 순환로까지 이어지는 동네 길 타일 (문 타일은 따로 길로 깔린다). */
 export const PLOTS = [
-  { kind: 'townhall', x: 23, y: 8 },    // door (23,9) 북쪽 대로 끝
-  { kind: 'shop', x: 23, y: 37 },       // door (23,38) 남쪽 대로 끝
-  { kind: 'house', x: 15, y: 13 },      // door (15,14) 순환로 북쪽
-  { kind: 'house', x: 20, y: 13 },      // door (20,14)
-  { kind: 'house', x: 26, y: 13 },      // door (26,14)
-  { kind: 'house', x: 31, y: 13 },      // door (31,14)
-  { kind: 'house', x: 16, y: 32 },      // door (16,33) 순환로 남쪽
-  { kind: 'house', x: 21, y: 32 },      // door (21,33)
-  { kind: 'house', x: 26, y: 32 },      // door (26,33)
-  { kind: 'house', x: 31, y: 32 }       // door (31,33)
+  { kind: 'townhall', x: 23, y: 8 },    // door (23,9) 북쪽 대로
+  { kind: 'shop', x: 23, y: 37 },       // door (23,38) 남쪽 대로
+  // ── NW 사분면
+  { kind: 'house', x: 13, y: 8, lane: [[13, 10], [13, 11]] },            // door (13,9) → 순환로 (13,12)
+  { kind: 'house', x: 8, y: 18, lane: [[9, 19], [10, 19], [11, 19]] },    // door (8,19) → 순환로 (12,19)
+  // ── NE 사분면
+  { kind: 'house', x: 34, y: 8, lane: [[34, 10], [34, 11]] },            // door (34,9) → 순환로 (34,12)
+  { kind: 'house', x: 39, y: 18, lane: [[38, 19], [37, 19], [36, 19]] },  // door (39,19) → 순환로 (35,19)
+  // ── SW 사분면
+  { kind: 'house', x: 8, y: 29, lane: [[9, 30], [10, 30], [11, 30]] },    // door (8,30) → 순환로 (12,30)
+  { kind: 'house', x: 13, y: 39, lane: [[14, 40], [15, 40], [15, 39], [15, 38], [15, 37], [15, 36]] }, // door (13,40) → 순환로 (15,35)
+  // ── SE 사분면
+  { kind: 'house', x: 39, y: 29, lane: [[38, 30], [37, 30], [36, 30]] },  // door (39,30) → 순환로 (35,30)
+  { kind: 'house', x: 34, y: 39, lane: [[33, 40], [32, 40], [32, 39], [32, 38], [32, 37], [32, 36]] } // door (34,40) → 순환로 (32,35)
 ];
 /* 마을 구역(평탄·깔끔하게 비워 두는 구역) — 이 안에는 랜덤 나무·바위를 뿌리지 않는다 */
 export const VILLAGE_ZONE = { x0: 10, y0: 10, x1: 37, y1: 37 };
+/* 집·상점·마을회관 둘레를 나무에서 비워 두는 반경 — 지붕과 문이 가려지지 않게 */
+export const HOUSE_CLEAR = 4;
+/* 지도 배치 판(집 위치·길)이 바뀌면 올린다 — 저장된 마을을 새 배치로 다시 만든다 */
+export const MAP_VERSION = 2;
 
 const inRect = (r, x, y) => x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1;
 
-/** 계획형 마을 길 타일인가 (광장 테두리 · 온실 둘레 · 순환로 · 네 방향 대로) */
+/** 집 문 앞 동네 길 타일인가 (문 → 순환로) */
+export function isLaneTile(x, y) {
+  return PLOTS.some(p => (p.lane || []).some(([lx, ly]) => lx === x && ly === y));
+}
+
+/** 건물 문 앞 자리(항상 길로 깔리는 타일)인가 */
+export function isDoorTile(x, y) {
+  return PLOTS.some(p => p.x === x && p.y + 1 === y);
+}
+
+/** 계획형 마을 길 타일인가 (광장 테두리 · 온실 둘레 · 순환로 · 네 방향 대로 · 동네 길) */
 export function isVillageRoad(x, y) {
   if (!inMap(x, y)) return false;
   const c = CENTER_CLEAR;
@@ -63,6 +84,7 @@ export function isVillageRoad(x, y) {
   const rg = RING_RECT;
   if (inRect(rg, x, y) && (x === rg.x0 || x === rg.x1 || y === rg.y0 || y === rg.y1)) return true;
   for (const a of AVENUES) if (inRect(a, x, y)) return true;
+  if (isLaneTile(x, y) || isDoorTile(x, y)) return true;
   return false;
 }
 
@@ -73,7 +95,7 @@ export function isPlotTile(x, y) {
 
 /** 건물 앞마당·터 주변 정리 구역 (물→땅으로 펴고 장식·노드를 두지 않는다) */
 export function isYardTile(x, y) {
-  return PLOTS.some(p => x >= p.x - 2 && x <= p.x + 2 && y >= p.y - 2 && y <= p.y + 1);
+  return PLOTS.some(p => x >= p.x - 3 && x <= p.x + 3 && y >= p.y - 3 && y <= p.y + 1);
 }
 
 /** 마을 구역 안인가 */
@@ -355,10 +377,10 @@ function applyVillageLayout(t, z) {
   PLAZA.forEach(([x, y]) => { t[idxOf(x, y)] = 's'; z[idxOf(x, y)] = 0; });
   const stx = Math.floor(START_POS.x), sty = Math.floor(START_POS.y);
   t[idxOf(stx, sty)] = 's'; z[idxOf(stx, sty)] = 0;
-  // 4) 건물 터·앞마당 — 물을 땅으로 펴고, 발자리는 잔디, 문은 길 위
+  // 4) 건물 터·앞마당 — 물을 땅으로 펴고, 발자리는 잔디, 문과 동네 길은 길 위
   for (const p of PLOTS) {
-    for (let y = p.y - 2; y <= p.y + 1; y++) {
-      for (let x = p.x - 2; x <= p.x + 2; x++) {
+    for (let y = p.y - 3; y <= p.y + 1; y++) {
+      for (let x = p.x - 3; x <= p.x + 3; x++) {
         if (!inMap(x, y)) continue;
         const i = idxOf(x, y);
         if (t[i] === 'w' && !isVillageRoad(x, y)) t[i] = 'g';
@@ -370,6 +392,8 @@ function applyVillageLayout(t, z) {
     t[pi] = 'g'; z[pi] = 0;
     const di = idxOf(p.x, p.y + 1);
     t[di] = t[di] === 'p' || t[di] === 'w' ? 'p' : 's'; z[di] = 0;
+    // 집 앞마당에서 순환로까지 이어지는 동네 길
+    for (const [lx, ly] of (p.lane || [])) if (inMap(lx, ly)) setRoad(lx, ly);
   }
   // 5) 온실 자리
   GH.forEach(([x, y]) => { t[idxOf(x, y)] = 'g'; z[idxOf(x, y)] = 0; });
@@ -469,8 +493,8 @@ export function genBuildings(tiles, heights, seed) {
 
 /** 마을 구역 안의 작은 정원 코너(순환로 — 광장 사이 네 모서리). 시작 광장 반경 8 안쪽 */
 export function isParkCorner(x, y) {
-  return x >= 15 && x <= 32 && y >= 15 && y <= 32
-    && (x <= 18 || x >= 29) && (y <= 18 || y >= 29);
+  return x >= 13 && x <= 34 && y >= 13 && y <= 34
+    && (x <= 17 || x >= 30) && (y <= 17 || y >= 30);
 }
 
 export function genDecs(tiles, z, presetKey, seed, buildings = [], quadrants = null) {
@@ -485,12 +509,12 @@ export function genDecs(tiles, z, presetKey, seed, buildings = [], quadrants = n
   const keepClear = (x, y) => {
     if (isVillageGround(x, y)) return true;             // 길·마을 구역·건물 터 — 장식 없음
     if (isYardTile(x, y)) return true;
-    // 건물 스프라이트가 덮는 자리(집 뒤·옆 여유)도 비워 둔다
-    if (buildings.some(b => Math.abs(b.x - x) <= 3 && y >= b.y - 3 && y <= b.y + 1)) return true;
+    // 집·상점·마을회관 둘레 넓은 반경은 나무·바위를 두지 않는다 (지붕·문이 가려지지 않게)
+    if (buildings.some(b => Math.abs(b.x - x) <= HOUSE_CLEAR && y >= b.y - HOUSE_CLEAR && y <= b.y + 2)) return true;
     return false;
   };
   // 1) 마을 안 작은 정원 코너(네 모서리) — 꽃·덤불을 정성껏 몇 개만
-  for (const [cx, cy] of [[16, 16], [30, 16], [16, 30], [30, 30]]) {
+  for (const [cx, cy] of [[15, 15], [32, 15], [15, 32], [32, 32]]) {
     const spots = [[cx, cy, 'bush'], [cx + 1, cy, 'flowers'], [cx, cy + 1, 'flowers']];
     for (const [x, y, type] of spots) {
       const i = idxOf(x, y);
@@ -527,7 +551,8 @@ export function genNodes(tiles, decs, seed, buildings = []) {
   const bIdx = new Set();
   for (const b of buildings) {
     bIdx.add(idxOf(b.x, b.y));
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    // 집 둘레 넓은 반경에는 자재 노드를 두지 않는다 (앞마당이 깨끗하게)
+    for (let dy = -HOUSE_CLEAR; dy <= 2; dy++) for (let dx = -HOUSE_CLEAR; dx <= HOUSE_CLEAR; dx++) {
       if (inMap(b.x + dx, b.y + dy)) blocked.add(idxOf(b.x + dx, b.y + dy));
     }
     blocked.add(idxOf(b.door.x, b.door.y));
@@ -557,7 +582,7 @@ export function generateVillage(presetKey, seed) {
   const decs = genDecs(tiles, heights, key, seed, buildings, quadrants);
   const nodes = genNodes(tiles, decs, seed, buildings);
   ensureStarterGatherables(tiles, decs, nodes, seed, buildings);
-  return { tiles, heights, decs, nodes, buildings, quadrants };
+  return { tiles, heights, decs, nodes, buildings, quadrants, v: MAP_VERSION };
 }
 
 /** 시작 광장 근처(정원 코너)에 걸어갈 수 있는 나무 2그루·자재 노드 3개는 반드시 있도록 보장한다 */
@@ -575,7 +600,7 @@ function ensureStarterGatherables(tiles, decs, nodes, seed, buildings = []) {
     if (tiles[i] !== 'g') continue;                       // 잔디 빈터에만 (길·꽃밭·물 제외)
     if (isVillageGround(x, y) && !isParkCorner(x, y)) continue;
     if (isRoadVerge(x, y)) continue;
-    if (buildings.some(b => Math.abs(b.x - x) <= 3 && y >= b.y - 3 && y <= b.y + 1)) continue;
+    if (buildings.some(b => Math.abs(b.x - x) <= HOUSE_CLEAR && y >= b.y - HOUSE_CLEAR && y <= b.y + 2)) continue;
     freeReach.push(i);
   }
   const pickFree = () => {

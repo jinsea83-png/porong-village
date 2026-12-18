@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {
-  MAP_N, MAP_TILES, BLOCK, blockCount, blockTiles, blockProtected,
+  MAP_N, MAP_TILES, MAP_VERSION, BLOCK, blockCount, blockTiles, blockProtected,
   PRESETS, PRESET_ORDER, OPS, MAT_INFO, generateVillage, waterRatio, countWater, idxOf, inMap, GH, hash2
 } from './terrain.js';
 import { checkChat, translate, LANGS } from './filter.js';
@@ -189,19 +189,38 @@ function migrateState(state) {
       if (!p.missions) p.missions = { daily: { date: kstDate(), prog: {}, claimed: {} }, weekly: { week: kstWeekKey(), prog: {}, claimed: {} } };
       if (!p.attend) p.attend = { month: kstDate().slice(0, 7), count: 0, last: null };
       if (!p.garden) p.garden = { plots: new Array(6).fill(null) };
+      if (!p.scout || typeof p.scout !== 'object') p.scout = { run: null, daily: { date: kstDate(), mat: 0, coin: 0 }, news: [] };
+      if (!p.mats) p.mats = { wood: 0, seed: 0, stone: 0 };
+      if (!p.visited) p.visited = {};
+      if (!p.treeCd) p.treeCd = {};
+      if (!p.terra) p.terra = { undo: null };
       delete p.relationship;
       delete p.role;
-      // 24×24 시절 저장 지도는 48×48 새 세계로 다시 만든다 (온실·건물·NPC 포함)
-      if (!p.map || !Array.isArray(p.map.tiles) || p.map.tiles.length !== MAP_TILES || !Array.isArray(p.map.buildings)) {
+      // 24×24 시절 저장 지도·예전 배치 지도는 지금 판으로 다시 만든다 (온실·건물·NPC 포함)
+      if (!p.map || !Array.isArray(p.map.tiles) || p.map.tiles.length !== MAP_TILES || !Array.isArray(p.map.buildings)
+        || (p.map.v || 1) !== MAP_VERSION) {
         const seed = p.seed || newSeed();
+        // 살던 이웃의 기억(누가·호감도·대화 횟수)은 집 순서대로 새 집에 옮겨 심는다
+        const memory = (Array.isArray(p.npcs) ? p.npcs : []).map(n => ({
+          templateId: n.templateId, affinity: n.affinity, talkCount: n.talkCount, giftCount: n.giftCount
+        }));
         p.seed = seed;
         p.map = generateVillage(p.preset || 'river', seed);
         p.npcs = undefined;
-        p.townhall = undefined;
         p.mailbox = [];
         p.treeCd = {};
         p.harvestAt = 0;
         p.terra = { undo: null };
+        ensureNpcState(p);
+        const houses = (p.map.buildings || []).filter(b => b.kind === 'house');
+        memory.slice(0, houses.length).forEach((m, i) => {
+          const npc = (p.npcs || []).find(n => n.houseId === houses[i].id);
+          if (!npc || !m.templateId) return;
+          npc.templateId = m.templateId;
+          npc.affinity = Number(m.affinity) || 0;
+          npc.talkCount = Number(m.talkCount) || 0;
+          npc.giftCount = Number(m.giftCount) || 0;
+        });
       }
       ensureNpcState(p);
       // 빈집·주민 집 주인 id 를 서로 맞춘다
