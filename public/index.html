@@ -57,10 +57,13 @@
     <div id="joinVisit" class="join-visit hidden"></div>
 
     <div class="join-body">
-      <div class="field">
-        <label for="roomCode">방 코드</label>
-        <input id="roomCode" type="text" value="PORONG-HOME" maxlength="20" autocomplete="off" spellcheck="false">
-        <p class="hint">같은 코드를 입력한 사람끼리 같은 마을에서 만나요.</p>
+      <div class="field room-adv" id="roomAdvBox">
+        <details id="roomAdv">
+          <summary>⚙️ 고급 옵션 · 테스트 방 코드로 들어가기</summary>
+          <label for="roomCode">방 코드 <small class="opt-label-inline">비우면 내 마을이 새로 만들어져요</small></label>
+          <input id="roomCode" type="text" value="" maxlength="20" placeholder="비워 두면 내 전용 마을" autocomplete="off" spellcheck="false">
+          <p class="hint">비워 두면 이름·외형만 정하고 바로 <b>나만의 온실 마을</b>이 만들어져요. 친구와 같은 방 코드를 넣으면 옛 방식처럼 같은 마을로 입장해요.</p>
+        </details>
       </div>
 
       <div class="field">
@@ -95,8 +98,8 @@
       </div>
 
       <div id="joinErr" class="join-err"></div>
-      <button id="joinBtn" class="btn big green block">마을 입장</button>
-      <p class="join-note">설치 없이 브라우저에서 바로 열려요. 폰은 세로로 들어도 가로 화면으로 맞춰 보여요.</p>
+      <button id="joinBtn" class="btn big green block">🌱 내 마을 시작하기</button>
+      <p class="join-note">입장하면 나만의 온실 마을이 만들어져요. 친구는 친구 코드(PRG-XXXX)로 놀러 와요!</p>
     </div>
   </div>
 </div>
@@ -121,6 +124,12 @@
       <button class="round-btn shop" id="btnShop" aria-label="상점" title="상점"><img src="/assets/ui_shop.png" alt=""></button>
     </div>
     <div id="onlineBar"><span id="connDot" class="dot"></span><span id="onlineText">연결 중…</span><button type="button" id="envBadge" class="env-badge" aria-label="날씨와 시간대" title="날씨 · 시간대"><span id="wbIcon">☀️</span><span id="wbText">낮 · 맑음</span></button></div>
+    <div id="coopMissionBar" class="coop-bar hidden" role="status" aria-label="반짝 협동 미션">
+      <span class="cb-ic">🎯</span>
+      <span class="cb-title" id="coopMissionTitle">반짝 협동 미션</span>
+      <span class="cb-prog" id="coopMissionProg">0/6</span>
+      <span class="cb-time" id="coopMissionTime">0:00</span>
+    </div>
   </div>
 
   <!-- 상단 오른쪽: 참여자 · 채팅 · 설정 -->
@@ -225,6 +234,17 @@
       <b>👥 참여자</b>
       <span class="r" id="peopleCount2">1/8</span>
     </div>
+    <div class="coop-panel" id="coopPanel">
+      <div class="coop-head"><b>🤝 이 마을에 함께</b><span class="r" id="coopPeerCount">혼자</span></div>
+      <div id="coopHere" class="coop-here"></div>
+      <div class="coop-quick" id="coopQuick">
+        <button type="button" class="btn tiny green" id="btnCoopWater">🌿 품앗이 물주기</button>
+        <button type="button" class="btn tiny" id="btnCoopGift">🎁 선물·재료</button>
+        <button type="button" class="btn tiny" id="btnCoopPhoto">📸 기념사진</button>
+        <button type="button" class="btn tiny" id="btnCoopTreasure">💎 보물찾기</button>
+      </div>
+    </div>
+    <div class="divider"></div>
     <div id="peopleList" class="fam-list"></div>
     <div class="divider"></div>
     <div class="kv"><span>소식꾼</span><b id="scoutSlot">대기 중</b></div>
@@ -437,6 +457,7 @@
       <div class="tabs" id="thTabs">
         <button class="tab on" data-thtab="news">📰 마을 소식</button>
         <button class="tab" data-thtab="visit">🚪 놀러가기</button>
+        <button class="tab" data-thtab="guestbook">📖 방명록</button>
       </div>
       <div id="thNewsPane">
         <div class="th-party">
@@ -462,6 +483,10 @@
         </div>
         <div class="sec-title">같은 마을 이웃</div>
         <div id="visitNeighbors" class="visit-neighbors"></div>
+      </div>
+      <div id="thGuestPane" class="hidden">
+        <div class="th-guest-head" id="thGuestSummary"></div>
+        <div id="thGuestList" class="th-guest-list"></div>
       </div>
     </div>
     <div class="mfoot">
@@ -497,6 +522,103 @@
     <div class="mfoot">
       <span class="muted left" id="reqFoot">매일 자정에 새 의뢰가 걸려요 · 희귀 씨앗 🌰 은 온실 희귀 작물 심기에 쓰여요</span>
       <button class="btn ghost" data-close>닫기</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 모달: 🎁 선물·재료 보내기 (즉석 선물) ================= -->
+<div class="modal" id="mGift">
+  <div class="modal-card gift-card">
+    <div class="mhead"><b>🎁 선물·재료 보내기</b><span class="sub" id="giftSub">같은 마을 친구에게 바로 건네요</span></div>
+    <button class="x" data-close>✕</button>
+    <div class="mbody">
+      <div class="gift-target-row" id="giftTargets"></div>
+      <div class="tabs gift-cats" id="giftCats">
+        <button type="button" class="tab on" data-gcat="crop">🌾 작물·희귀 꽃</button>
+        <button type="button" class="tab" data-gcat="mat">🪵 재료</button>
+        <button type="button" class="tab" data-gcat="gem">✦ 별빛 보석</button>
+      </div>
+      <div class="gift-grid" id="giftGrid"></div>
+      <div class="gift-amount-row">
+        <span class="muted">수량</span>
+        <button type="button" class="amt-chip on" data-amt="1">1</button>
+        <button type="button" class="amt-chip" data-amt="3">3</button>
+        <button type="button" class="amt-chip" data-amt="5">5</button>
+        <span class="gift-picked" id="giftPicked"></span>
+        <button type="button" class="btn small green" id="giftSendBtn">🎁 보내기</button>
+      </div>
+    </div>
+    <div class="mfoot">
+      <span class="muted left" id="giftFoot">받는 친구 화면에 실시간 토스트 + 효과음으로 도착을 알려요!</span>
+      <button class="btn ghost" data-close>닫기</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 모달: 🌿 품앗이 물주기 ================= -->
+<div class="modal" id="mCoopWater">
+  <div class="modal-card water-card">
+    <div class="mhead"><b>🌿 품앗이 물주기</b><span class="sub" id="coopWaterSub">친구 마을의 화분·밭에 물을 줘요</span></div>
+    <button class="x" data-close>✕</button>
+    <div class="mbody">
+      <div id="coopWaterList" class="coop-water-list"></div>
+    </div>
+    <div class="mfoot">
+      <span class="muted left" id="coopWaterFoot">성장 25% 단축 · 수확 +1 보너스 · 도와준 나도 🪙+10 🌸+2 (하루 5회)</span>
+      <button class="btn ghost" data-close>닫기</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 모달: 🗣 주민이 먼저 다가와 말 걸기 ================= -->
+<div class="modal" id="mNpcAsk">
+  <div class="modal-card ask-card">
+    <div class="mhead"><b id="askTitle">주민</b><span class="sub" id="askSub">먼저 다가와 말을 걸었어요</span></div>
+    <button class="x" data-close>✕</button>
+    <div class="mbody">
+      <div class="ask-top">
+        <div class="npc-portrait"><img id="askPortrait" alt=""></div>
+        <div class="ask-line" id="askLine"></div>
+      </div>
+      <div class="ask-options" id="askOptions"></div>
+    </div>
+    <div class="mfoot">
+      <span class="muted left">인사 · 소소한 퀴즈/부탁 · 응원 선물 🪙+10</span>
+      <button class="btn ghost" data-close>나중에</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 모달: 📸 나란히 기념사진 (폴라로이드 엽서) ================= -->
+<div class="modal" id="mPhoto">
+  <div class="modal-card photo-card">
+    <div class="mhead"><b>📸 나란히 기념사진</b><span class="sub" id="photoSub">폴라로이드 엽서가 완성됐어요</span></div>
+    <button class="x" data-close>✕</button>
+    <div class="mbody">
+      <div class="photo-frame"><img id="photoImg" alt="포롱 온실 마을 기념사진 엽서"></div>
+    </div>
+    <div class="mfoot">
+      <span class="muted left" id="photoFoot">방명록에 날짜·닉네임·스탬프가 자동으로 찍혔어요!</span>
+      <button class="btn green" id="photoDownload" type="button">📥 PNG 저장</button>
+      <button class="btn ghost" data-close>닫기</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 첫 시작 튜토리얼 (토토 할머니 안내) ================= -->
+<div id="tutorial" class="tutorial hidden" role="dialog" aria-label="첫 시작 안내">
+  <div class="tut-card">
+    <div class="tut-npc"><img src="/assets/npc_rabbit.png" alt="토토 할머니"></div>
+    <div class="tut-body">
+      <div class="tut-head"><b>토토 할머니</b><span class="tut-step" id="tutStep">1 / 4</span></div>
+      <div class="tut-title" id="tutTitle">—</div>
+      <div class="tut-text" id="tutText">—</div>
+      <div class="tut-reward hidden" id="tutReward">🎁 환영 보상: 🪙+100 · 🪵+20 · 🌸+15 · 🌰+1</div>
+      <div class="tut-actions">
+        <button type="button" class="btn small ghost" id="tutSkip">건너뛰기</button>
+        <span class="tut-dots" id="tutDots"></span>
+        <button type="button" class="btn small green" id="tutNext">다음 →</button>
+      </div>
     </div>
   </div>
 </div>

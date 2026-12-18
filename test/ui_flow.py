@@ -1,5 +1,5 @@
 """포롱 온실 마을 — 상점(선물)·마을회관·NPC 대화·공사·설정·재접속·토큰만료 플로우 검수 (48×48)"""
-import os, sys, json
+import os, sys, json, re
 from playwright.sync_api import sync_playwright
 
 BASE = os.environ.get("BASE", "http://127.0.0.1:4328")
@@ -18,7 +18,7 @@ def main():
         errs = []
         pg.on("pageerror", lambda e: errs.append(str(e)))
         pg.on("console", lambda m: errs.append(m.text) if m.type == "error" and "Failed to load resource" not in m.text else None)
-        pg.goto(BASE, wait_until="networkidle")
+        pg.goto(BASE + f"/?room={ROOM}", wait_until="networkidle")
         pg.wait_for_timeout(500)
         # 스플래시/타이틀 화면: '터치하여 시작'을 눌러야 로비가 보인다 (강제 가로 회전 상태)
         ok("첫 실행: 스플래시/타이틀 화면", pg.is_visible("#splash") and pg.is_visible("#splashStart") and "포롱 온실 마을" in pg.inner_text("#splash .splash-title"))
@@ -28,12 +28,14 @@ def main():
         ok("터치하여 시작 → 스플래시 닫히고 로비", pg.is_visible("#joinBtn") and not pg.is_visible("#splash"))
         ok("세로 폰 412×915: 강제 가로 회전 유지(로비)", pg.evaluate("document.documentElement.classList.contains('forced-landscape')"))
         pg.wait_for_timeout(300)
-        pg.fill("#roomCode", ROOM)
         pg.fill("#nickInput", "플로우")
         pg.click('.style-card[data-style="leaf"]')
         pg.click("#joinBtn")
         pg.wait_for_selector("#game:not(.hidden)", timeout=8000)
         pg.wait_for_timeout(800)
+        # 새 마을 첫 입장 튜토리얼 → 건너뛰기로 닫고 계속
+        if pg.locator("#tutorial").is_visible():
+            pg.click("#tutSkip"); pg.wait_for_timeout(300)
         pg.screenshot(path=os.path.join(OUT, "flow-joined.png"))
         first_id = pg.evaluate("window.__porong.S.me.id")
         ok("로비에서 자유 닉네임 입장", pg.evaluate("window.__porong.S.me.nick") == "플로우" and first_id.startswith("p_"), first_id)
@@ -407,6 +409,8 @@ def main():
         pg.click("#joinBtn")
         pg.wait_for_selector("#game:not(.hidden)", timeout=8000)
         pg.wait_for_timeout(700)
+        if pg.locator("#tutorial").is_visible():
+            pg.click("#tutSkip"); pg.wait_for_timeout(300)
         ok("만료 후 다시 입장 성공(새 플레이어)",
            str(pg.evaluate("window.__porong.S.me && window.__porong.S.me.nick") or "").startswith("플로우2")
            and pg.evaluate("window.__porong.S.me.id") != first_id,
@@ -417,6 +421,83 @@ def main():
         pg.click("#btnLeave"); pg.wait_for_timeout(900)
         ok("마을 나가기 → 로비 복귀", pg.is_visible("#joinScreen") and not pg.is_visible("#game"))
         ok("나가기 후 토큰 제거", pg.evaluate("localStorage.getItem('porong_token')") is None)
+
+        # 8) 🤝 Phase 8 — 개인 고유 마을 자동 생성 · 첫 시작 튜토리얼 · 협동 패널 · NPC 선제 접근 (가로 폰 915×412)
+        ctx8 = b.new_context(viewport={"width": 915, "height": 412}, device_scale_factor=1, is_mobile=True, has_touch=True, locale="ko-KR")
+        p8 = ctx8.new_page(); err8 = []
+        p8.on("console", lambda m: err8.append(m.text) if m.type == "error" else None)
+        p8.on("pageerror", lambda e: err8.append(str(e)))
+        p8.goto(BASE, wait_until="networkidle"); p8.wait_for_timeout(500)
+        if p8.locator("#splashStart").is_visible():
+            p8.click("#splashStart"); p8.wait_for_timeout(400)
+        lob8 = p8.evaluate("(() => { const el = document.getElementById('roomCode'); const vis = el.checkVisibility ? el.checkVisibility() : (el.getBoundingClientRect().width > 0); return { vis: vis, adv: document.getElementById('roomAdv').open, val: el.value, btn: document.getElementById('joinBtn').innerText.trim() }; })()")
+        ok("Phase8: 로비 — 방 코드 입력칸은 고급 옵션에 접혀 숨고 기본값 없음 · 버튼 '내 마을 시작하기'",
+           lob8["vis"] is False and lob8["adv"] is False and lob8["val"] == "" and "내 마을 시작하기" in lob8["btn"], json.dumps(lob8, ensure_ascii=False))
+        p8.fill("#nickInput", "플로우P")
+        p8.click('.style-card[data-style="gardener"]')
+        p8.click("#joinBtn")
+        p8.wait_for_selector("#game:not(.hidden)", timeout=8000)
+        p8.wait_for_selector("#tutorial:not(.hidden)", timeout=5000)
+        t8 = p8.evaluate("({room: window.__porong.S.room, step: document.getElementById('tutStep').innerText.trim(), title: document.getElementById('tutTitle').innerText.trim(), skip: document.getElementById('tutSkip').innerText.trim(), dots: document.querySelectorAll('#tutDots i').length})")
+        ok("Phase8: 방 코드 없이 입장 → 내 고유 마을 자동 생성(V-코드 · '플로우P의 온실 마을') · 토토 할머니 튜토리얼 1/4 자동 표시",
+           re.match(r"^V-[A-Z0-9]{6}$", t8["room"].get("code", "")) and t8["room"].get("name") == "플로우P의 온실 마을" and t8["room"].get("personal") is True
+           and t8["step"] == "1 / 4" and "밭" in t8["title"] and t8["dots"] == 4, json.dumps(t8, ensure_ascii=False))
+        ok("Phase8: 튜토리얼 [건너뛰기] 버튼 표시", "건너뛰기" in t8["skip"])
+        p8.screenshot(path=os.path.join(OUT, "flow-phase8-tutorial.png"))
+        for i in range(3):
+            p8.click("#tutNext"); p8.wait_for_timeout(220)
+        last8 = p8.evaluate("({step: document.getElementById('tutStep').innerText.trim(), title: document.getElementById('tutTitle').innerText.trim(), rewardVis: !document.getElementById('tutReward').classList.contains('hidden'), reward: document.getElementById('tutReward').innerText})")
+        ok("Phase8: 튜토리얼 4단계(친구 코드로 놀러가기) · 마지막에 환영 보상(🪙+100 🪵+20 🌸+15 🌰+1) 표시",
+           last8["step"] == "4 / 4" and "친구" in last8["title"] and last8["rewardVis"] and "🪙+100" in last8["reward"] and "🌰+1" in last8["reward"], json.dumps(last8, ensure_ascii=False))
+        c8 = p8.evaluate("window.__porong.S.me.coins")
+        p8.click("#tutNext"); p8.wait_for_timeout(800)
+        done8 = p8.evaluate("({c: window.__porong.S.me.coins, done: window.__porong.S.me.tutorial.done, local: localStorage.getItem('porong_tutorial_done'), open: window.__porong.tutorialOpen, toast: document.querySelector('#toast .t').innerText})")
+        ok("Phase8: 튜토리얼 완료 → 환영 보상 🪙+100 지급 · 완료 저장(서버+기기) · 완료 토스트",
+           done8["c"] == c8 + 100 and done8["done"] is True and done8["local"] == "1" and done8["open"] is False and "튜토리얼 완료" in done8["toast"], json.dumps(done8, ensure_ascii=False))
+        rid = p8.evaluate("window.__porong.S.me.id"); rcode = p8.evaluate("window.__porong.S.room.code")
+        p8.reload(wait_until="networkidle"); p8.wait_for_selector("#game:not(.hidden)", timeout=8000); p8.wait_for_timeout(1100)
+        rl8 = p8.evaluate("({id: window.__porong.S.me.id, room: window.__porong.S.room.code, tut: window.__porong.tutorialOpen})")
+        ok("Phase8: 새로고침 → 같은 내 마을·같은 플레이어 자동 재입장 · 튜토리얼 반복 안 함",
+           rl8["id"] == rid and rl8["room"] == rcode and rl8["tut"] is False, json.dumps(rl8, ensure_ascii=False))
+        p8.click("#btnPeople"); p8.wait_for_timeout(350)
+        cp8 = p8.evaluate("({t: document.getElementById('coopPanel').innerText, cnt: document.getElementById('coopPeerCount').innerText, btns: document.querySelectorAll('#coopQuick .btn').length, barHidden: document.getElementById('coopMissionBar').classList.contains('hidden')})")
+        ok("Phase8: 참여자 드로어 — '🤝 이 마을에 함께' 패널 · 혼자 · 빠른 버튼 4개 · 상단 협동 미션바 숨김",
+           "이 마을에 함께" in cp8["t"] and cp8["cnt"] == "혼자" and cp8["btns"] == 4 and cp8["barHidden"] is True, json.dumps(cp8, ensure_ascii=False)[:220])
+        p8.click("#btnCoopPhoto"); p8.wait_for_timeout(700)
+        ph8 = p8.evaluate("({open: document.getElementById('mPhoto').classList.contains('open'), src: (document.getElementById('photoImg').src || '').slice(0, 22), nw: document.getElementById('photoImg').naturalWidth})")
+        ok("Phase8: [📸 기념사진] → 폴라로이드 엽서 PNG 미리보기 모달", ph8["open"] and ph8["src"].startswith("data:image/png") and ph8["nw"] >= 300, json.dumps(ph8))
+        p8.click("#mPhoto .x"); p8.wait_for_timeout(250)
+        p8.evaluate("window.__porong.openTownHall()"); p8.wait_for_timeout(350)
+        p8.click('#thTabs .tab[data-thtab="guestbook"]'); p8.wait_for_timeout(350)
+        gb8 = p8.evaluate("({rows: document.querySelectorAll('#thGuestList .gb-row').length, txt: document.getElementById('thGuestList').innerText})")
+        ok("Phase8: 마을회관 📖 방명록 탭 — 기념사진 스탬프 1개(플로우P)", gb8["rows"] == 1 and "플로우P" in gb8["txt"], json.dumps(gb8, ensure_ascii=False)[:160])
+        p8.click("#mTownhall .x"); p8.wait_for_timeout(200)
+        if not p8.evaluate("document.querySelector('#peopleDrawer').classList.contains('open')"):
+            p8.click("#btnPeople"); p8.wait_for_timeout(280)
+        p8.click("#btnCoopTreasure"); p8.wait_for_timeout(350)
+        ok("Phase8: 혼자 [💎 보물찾기] → 2명 이상 모였을 때 시작할 수 있다는 안내", "2명" in p8.inner_text("#toast .t"), p8.inner_text("#toast .t"))
+        # NPC 선제 접근 (훅이 있으면 즉시, 없으면 기본 6초 첫 접근을 기다린다)
+        p8.evaluate("""() => { const P = window.__porong; if (P.npcAsk) P.sendMsg({ t: 'npc_ask_respond', id: P.npcAsk.id, choice: 'accept' }); P.sendMsg({ t: 'npc_approach_now' }); }""")
+        p8.wait_for_timeout(400)
+        if p8.evaluate("document.querySelectorAll('.npc-bubble').length") == 0:
+            try:
+                p8.wait_for_selector(".npc-bubble", timeout=14000)
+            except Exception:
+                pass
+        nb8 = p8.evaluate("({n: document.querySelectorAll('.npc-bubble').length, ask: window.__porong.npcAsk && {kind: window.__porong.npcAsk.kind, npc: window.__porong.npcAsk.npcName}, txt: (document.querySelector('.npc-bubble') || {}).innerText || ''})")
+        ok("Phase8: 주민 NPC 선제 접근 — 다가와 말풍선 제안(인사·퀴즈·부탁·응원 선물) 표시", nb8["n"] >= 1 and isinstance(nb8["ask"], dict) and "탭" in nb8["txt"], json.dumps(nb8, ensure_ascii=False))
+        coinsA = p8.evaluate("window.__porong.S.me.coins")
+        ok("Phase8: NPC 제안 받기 전 현재 코인 기록", isinstance(coinsA, int))
+        if nb8["n"] >= 1:
+            p8.locator(".npc-bubble").first.click(); p8.wait_for_timeout(450)
+            ok("Phase8: 말풍선 탭 → 주민 제안 모달(대사·선택지)", p8.is_visible("#mNpcAsk .modal-card") and p8.locator("#askOptions .ask-opt").count() >= 1)
+            p8.screenshot(path=os.path.join(OUT, "flow-phase8-npc-ask.png"))
+            p8.locator("#askOptions .ask-opt").first.click(); p8.wait_for_timeout(800)
+            res8 = p8.evaluate("({c: window.__porong.S.me.coins, res: window.__porong.S.lastAskResult && {granted: window.__porong.S.lastAskResult.granted}})")
+            ok("Phase8: 주민 제안 응답 → 응원 선물 🪙+10 지급", res8["c"] == coinsA + 10 and (res8["res"] or {}).get("granted") is True, json.dumps(res8, ensure_ascii=False))
+        p8.screenshot(path=os.path.join(OUT, "flow-phase8.png"))
+        ok("Phase8 콘솔 에러 없음", not err8, "; ".join(err8[:3]))
+        ctx8.close()
 
         ok("콘솔 에러 없음", not errs, "; ".join(errs[:3]))
         b.close()

@@ -1327,6 +1327,7 @@ body[data-theme="cbb"] .tab.on { background: linear-gradient(#ffe3d6, #ffc8b2); 
 .lbl.bldg.vacant { background: #fff1e6; border-color: var(--danger); color: var(--danger); border-style: dashed; }
 .npc-bubble {
   position: absolute; transform: translate(-50%, -100%);
+  width: max-content; max-width: 260px;
   display: flex; align-items: center; gap: 4px; pointer-events: auto; cursor: pointer;
   white-space: normal; text-align: left; font-weight: 800; color: var(--ink);
   background: #fffdf4; border: 2px solid var(--line); border-radius: 12px;
@@ -3017,4 +3018,164 @@ body[data-ui-theme="dark"] .mail-row.letter-mail { background: linear-gradient(#
   .gh-letter-hint { display: none; }
   .letter-locked { min-height: 70px; padding: 4px 6px; }
   .req-card-item { min-height: 110px; }
+}
+
+/* =========================================================
+   🤝 Phase 8 — 개인 마을 · 협동 5종 · 튜토리얼 · NPC 선제 접근
+   ========================================================= */
+
+/* 로비 고급 옵션(테스트 방 코드) — 기본은 접혀 있고 이름만 정하고 바로 내 마을 시작 */
+.room-adv { margin-bottom: 4px; }
+.room-adv details {
+  border: 2px dashed #c99a52; border-radius: 12px; padding: 6px 10px;
+  background: rgba(255, 248, 228, .7);
+}
+.room-adv summary { cursor: pointer; font-size: 11.5px; font-weight: 800; color: #7a5430; list-style: none; }
+.room-adv summary::-webkit-details-marker { display: none; }
+.room-adv details[open] summary { margin-bottom: 5px; }
+.room-adv label { display: block; font-size: 11px; font-weight: 800; color: #7a5430; margin: 2px 0 3px; }
+.room-adv input { width: 100%; min-height: 36px; }
+.room-adv .hint { font-size: 10.5px; }
+
+/* 🎯 반짝 협동 미션 바 — #topLeft 세로 스택 안 (HUD·onlineBar 와 절대 겹치지 않음) */
+.coop-bar {
+  display: flex; align-items: center; gap: 6px;
+  padding: 3px 10px 3px 7px;
+  border: 2px solid #a36a1f; border-radius: 999px;
+  background: linear-gradient(#fff3d2, #ffe2a0);
+  box-shadow: 0 3px 0 rgba(120, 80, 20, .45), inset 0 2px 0 rgba(255, 255, 255, .65);
+  font-size: 11px; font-weight: 900; color: #5a3618; white-space: nowrap;
+  max-width: 100%;
+}
+.coop-bar.done { background: linear-gradient(#e9fbdf, #cdf0c2); border-color: #4f7d33; }
+.coop-bar .cb-ic { font-size: 14px; line-height: 1; }
+.coop-bar .cb-title { overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
+.coop-bar .cb-prog { padding: 0 6px; border-radius: 999px; background: rgba(163, 106, 31, .16); color: #6b3f10; font-size: 10.5px; }
+.coop-bar .cb-time { font-variant-numeric: tabular-nums; color: #8a4a12; font-size: 10.5px; }
+
+/* 🤝 이 마을에 함께 (참여자 드로어) */
+.coop-panel {
+  border: 2px dashed var(--ui-stitch, #d9b98a); border-radius: 12px;
+  background: linear-gradient(#fffdf5, #fdf3dd);
+  padding: 6px 7px 7px; margin-bottom: 6px;
+}
+.coop-head { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink); margin-bottom: 4px; }
+.coop-head b { font-weight: 900; }
+.coop-head .r { margin-left: auto; font-size: 10.5px; font-weight: 800; color: #2f6038; background: #e6f6e2; border: 1.5px solid #6da343; border-radius: 999px; padding: 0 7px; }
+.coop-here { display: flex; flex-direction: column; gap: 4px; }
+.coop-row { display: flex; align-items: center; gap: 6px; padding: 4px 5px; border-radius: 9px; background: var(--panel3, #f8ebcd); border: 1.5px solid var(--line-soft, #a58156); font-size: 11.5px; }
+.coop-row.me { background: #eef9ec; border-color: #6da343; }
+.coop-row .coop-av { width: 26px; height: 30px; object-fit: contain; flex: none; }
+.coop-row b { font-weight: 900; }
+.coop-row small { color: var(--ink2, #6a4a2e); font-size: 10px; font-weight: 700; }
+.coop-row-btns { margin-left: auto; display: flex; gap: 3px; }
+.coop-row-btns .btn { min-height: 30px; padding: 2px 8px; font-size: 10.5px; }
+.coop-quick { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.coop-quick .btn { min-height: 32px; padding: 3px 9px; font-size: 11px; border-radius: 999px; }
+.coop-hint { margin: 3px 0 0; font-size: 10px; line-height: 1.35; }
+
+/* 🎁 선물 모달 */
+#mGift .modal-card { width: min(560px, calc(var(--sw) * 0.9)); }
+.gift-target-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.gift-target { display: flex; align-items: center; gap: 5px; padding: 4px 10px 4px 5px; border-radius: 999px; border: 2px solid #b79164; background: #fffdf6; font-weight: 900; font-size: 12px; color: #5a3618; min-height: 40px; }
+.gift-target img { width: 28px; height: 32px; object-fit: contain; }
+.gift-target.on { border-color: #4f7d33; background: linear-gradient(#ecfbe7, #cdf0c9); box-shadow: 0 2px 0 #4f7d33; }
+.gift-cats { margin-bottom: 8px; }
+.gift-cats .tab { min-height: 36px; padding: 4px 12px; font-size: 12px; }
+.gift-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; margin-bottom: 8px; max-height: 150px; overflow-y: auto; }
+.gift-item { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 4px; border-radius: 12px; border: 2px solid #c7a678; background: #fffdf6; color: #4a2f17; font-size: 11px; min-height: 70px; }
+.gift-item .gi-emoji { font-size: 20px; line-height: 1.1; }
+.gift-item b { font-size: 11px; font-weight: 900; }
+.gift-item small { font-size: 10px; color: #7a5430; font-weight: 700; }
+.gift-item.on { border-color: #4f7d33; background: linear-gradient(#ecfbe7, #cdf0c9); box-shadow: 0 2px 0 #4f7d33; }
+.gift-item.off { opacity: .45; }
+.gift-amount-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.gift-amount-row .muted { margin: 0 2px 0 0; font-weight: 800; }
+.amt-chip { min-width: 38px; min-height: 34px; border-radius: 999px; border: 2px solid #b79164; background: #fffdf6; font-weight: 900; font-size: 12px; color: #5a3618; }
+.amt-chip.on { border-color: #a36a1f; background: linear-gradient(#ffe9a8, #ffcf6e); box-shadow: 0 2px 0 #a36a1f; }
+.gift-picked { flex: 1; min-width: 90px; font-size: 11.5px; font-weight: 800; color: #4a2f17; text-align: right; }
+
+/* 🌿 품앗이 물주기 모달 */
+#mCoopWater .modal-card { width: min(500px, calc(var(--sw) * 0.88)); }
+.coop-water-list { display: flex; flex-direction: column; gap: 6px; }
+.water-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 12px; border: 1.5px solid #c7a678; background: #fffdf6; }
+.water-row.helped { opacity: .72; background: #f2f8ec; }
+.water-row .wr-emoji { font-size: 20px; width: 26px; text-align: center; }
+.water-row .wr-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.water-row .wr-txt b { font-size: 12.5px; font-weight: 900; color: #4a2f17; }
+.water-row .wr-txt small { font-size: 10.5px; color: #7a5430; font-weight: 700; }
+
+/* 🗣 주민이 먼저 다가와 말 걸기 모달 */
+#mNpcAsk .modal-card { width: min(480px, calc(var(--sw) * 0.88)); }
+.ask-top { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.ask-top .npc-portrait { width: 64px; height: 72px; border-radius: 14px; border: 2px solid #b79164; background: linear-gradient(#fef9ea, #f4e3c4); display: grid; place-items: center; flex: none; overflow: hidden; }
+.ask-top .npc-portrait img { width: 58px; height: 66px; object-fit: contain; }
+.ask-line { font-size: 13.5px; font-weight: 800; color: #3b2416; line-height: 1.4; background: #fffdf6; border: 2px solid #d9b98a; border-radius: 14px; padding: 8px 10px; flex: 1; }
+.ask-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.ask-options .ask-opt { flex: 1; min-width: 120px; min-height: 42px; }
+
+/* 📸 나란히 기념사진 (폴라로이드 엽서) */
+#mPhoto .modal-card { width: min(520px, calc(var(--sw) * 0.86)); }
+.photo-frame { display: flex; justify-content: center; }
+.photo-frame img { max-width: 100%; max-height: calc(var(--sh) * 0.52); height: auto; display: block; border-radius: 12px; box-shadow: 0 4px 14px rgba(60, 40, 20, .28); background: #fffbf0; }
+
+/* 📖 방명록 (마을회관 탭) */
+.th-guest-head { font-size: 12.5px; font-weight: 800; color: #5a3618; margin-bottom: 6px; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; }
+.th-guest-head .muted { font-size: 10.5px; margin: 0; }
+.th-guest-list { display: flex; flex-direction: column; gap: 5px; }
+.gb-row { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 12px; border: 1.5px solid #d9b98a; background: #fffdf6; font-size: 12px; }
+.gb-row .gb-stamp { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-size: 17px; background: #fdeef3; border: 2px solid #e3b1c3; flex: none; }
+.gb-row .gb-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.gb-row b { font-weight: 900; color: #4a2f17; font-size: 12px; }
+.gb-row small { color: #7a5430; font-size: 10.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gb-row time { font-size: 10px; color: #7a5430; font-weight: 700; flex: none; }
+
+/* 🌱 첫 시작 튜토리얼 — 토토 할머니 */
+.tutorial {
+  position: absolute; left: 0; right: 0; bottom: 8px; z-index: 65;
+  display: flex; justify-content: center; pointer-events: none;
+  padding: 0 10px;
+}
+.tut-card {
+  pointer-events: auto;
+  display: flex; align-items: stretch; gap: 10px;
+  width: min(600px, 100%);
+  padding: 8px 10px 8px 8px;
+  border: 3px solid var(--ui-frame-edge, #4a2f18); border-radius: 22px;
+  background:
+    repeating-linear-gradient(90deg, var(--ui-stripe, rgba(255,255,255,.06)) 0 2px, rgba(0,0,0,0) 2px 26px),
+    linear-gradient(var(--ui-frame1, #dba96f), var(--ui-frame2, #c08851) 55%, var(--ui-frame3, #a97040));
+  box-shadow: 0 5px 0 rgba(90, 56, 26, .55), 0 14px 30px rgba(40, 26, 12, .45);
+  animation: pop .18s ease-out;
+}
+.tut-npc { width: 78px; flex: none; display: grid; place-items: end center; border-radius: 16px; background: linear-gradient(#fff6e2, #f2dcb3); border: 2px solid #7a4f28; overflow: hidden; }
+.tut-npc img { width: 68px; height: 82px; object-fit: contain; display: block; }
+.tut-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; padding: 6px 10px 5px; border-radius: 16px; background: linear-gradient(var(--ui-card1, #fffbf0), var(--ui-card2, #fdf3dd)); border: 2px dashed var(--ui-stitch, #d9b98a); }
+.tut-head { display: flex; align-items: center; gap: 6px; }
+.tut-head b { font-size: 12.5px; font-weight: 900; color: #5a3618; }
+.tut-step { margin-left: auto; font-size: 10.5px; font-weight: 900; color: #7a5430; background: #f7e6c9; border: 1.5px solid #c7a678; border-radius: 999px; padding: 0 8px; }
+.tut-title { font-size: 14.5px; font-weight: 900; color: #3b2416; }
+.tut-text { font-size: 12px; font-weight: 700; color: #5a3b20; line-height: 1.4; min-height: 32px; }
+.tut-reward { font-size: 12px; font-weight: 900; color: #2f6b2a; background: #eafbe4; border: 1.5px solid #6da343; border-radius: 10px; padding: 3px 8px; }
+.tut-actions { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+.tut-actions .btn { min-height: 34px; padding: 3px 12px; font-size: 12px; }
+.tut-dots { flex: 1; display: flex; gap: 4px; justify-content: center; }
+.tut-dots i { width: 8px; height: 8px; border-radius: 50%; background: #d9c19a; border: 1.5px solid #a58156; display: block; }
+.tut-dots i.on { background: #ffcf6e; border-color: #a36a1f; transform: scale(1.15); }
+
+/* 모바일 가로(낮은 높이)에서는 조금 더 콤팩트하게 */
+@media (orientation: landscape) and (max-height: 600px), (orientation: portrait) and (max-width: 600px) {
+  .tutorial { bottom: 5px; }
+  .tut-card { width: min(560px, 100%); padding: 5px 7px 5px 5px; border-radius: 18px; gap: 7px; }
+  .tut-npc { width: 62px; border-radius: 12px; }
+  .tut-npc img { width: 54px; height: 64px; }
+  .tut-body { padding: 4px 8px 4px; gap: 1px; border-radius: 12px; }
+  .tut-head b { font-size: 11px; }
+  .tut-title { font-size: 12.5px; }
+  .tut-text { font-size: 11px; min-height: 26px; line-height: 1.35; }
+  .tut-actions .btn { min-height: 30px; padding: 2px 10px; font-size: 11px; }
+  .coop-bar { font-size: 10px; padding: 2px 8px 2px 6px; }
+  .coop-bar .cb-title { max-width: 150px; }
+  .photo-frame img { max-height: calc(var(--sh) * 0.5); }
+  .tut-reward { font-size: 11px; padding: 2px 6px; }
 }

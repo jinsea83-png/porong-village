@@ -25,10 +25,16 @@ import {
   greenhouseOf, addCrop, findBreed, breedChance, gardenView, greenhouseMeta, farmGrowMs, farmRegrowMs
 } from './greenhouse.js';
 import { requestsOf, requestsView, deliverRequest, claimRequest, requestsMeta, REQUESTS_PER_DAY } from './requests.js';
+import {
+  COOP, ensureCoopState, freshCoopState, ensureTutorial, tutorialView, guestbookView, coopView,
+  TUTORIAL_STEPS, TUTORIAL_REWARD, TUTORIAL_REWARD_TEXT
+} from './coop.js';
 export { CROPS, CROP_ORDER, GARDEN_PLOTS, RARE_BREEDS, RARE_BY_KEY, RARITIES, CRAFT_RECIPES, ITEM_INFO, ITEM_ORDER, greenhouseMeta, gardenView, findBreed, breedChance };
 export { kstDate, kstWeekKey, kstMinutes };
 export { GH_LEVELS, GH_PRESETS, GH_PRESET_ORDER, GREENHOUSE_MAX_LEVEL, RARE_PLANTS, slotsForLevel, plantInfoOf };
-export { requestsOf, requestsView, requestsMeta, REQUESTS_PER_DAY, lettersView, maybeAwardLetter, DAILY_TALK_CAP, DAILY_CAP_MSG, LETTER_REWARD_AT }; 
+export { requestsOf, requestsView, requestsMeta, REQUESTS_PER_DAY, lettersView, maybeAwardLetter, DAILY_TALK_CAP, DAILY_CAP_MSG, LETTER_REWARD_AT };
+export { COOP, TUTORIAL_STEPS, TUTORIAL_REWARD, TUTORIAL_REWARD_TEXT };
+export { tutorialView, guestbookView, coopView }; 
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data');
@@ -167,6 +173,17 @@ function newFriendCode() {
   return `PRG-${String(Date.now()).slice(-4)}`;
 }
 
+/* 개인 고유 마을 코드 — 신규 유저가 이름·캐릭터만 정하고 입장하면 자기만의 마을이 만들어진다 */
+function newVillageCode() {
+  for (let i = 0; i < 300; i++) {
+    let s = '';
+    for (let k = 0; k < 6; k++) s += FRIEND_ALPHABET[crypto.randomInt(0, FRIEND_ALPHABET.length)];
+    const code = `V-${s}`;
+    if (!STATE.rooms[code]) return code;
+  }
+  return `V-${String(Date.now()).slice(-6)}`;
+}
+
 /* ---------- 플레이어 ---------- */
 function newSeed() {
   return crypto.randomInt(1, 2 ** 31 - 1);
@@ -191,6 +208,9 @@ function migrateState(state) {
       if (!p.visited) p.visited = {};
       if (!p.treeCd) p.treeCd = {};
       if (!p.terra) p.terra = { undo: null };
+      // Phase 8: 예전부터 살던 플레이어는 첫 시작 튜토리얼을 이미 마친 것으로 본다 (새 마을 유저에게만 안내)
+      if (!p.tutorial || typeof p.tutorial !== 'object') p.tutorial = { done: true, step: 4, rewarded: false, skipped: true, startedAt: null, doneAt: null };
+      ensureCoopState(p);
       delete p.relationship;
       delete p.role;
       // 24×24 시절 저장 지도·예전 배치 지도는 지금 판으로 다시 만든다 (온실·건물·NPC 포함)
@@ -313,10 +333,14 @@ function freshPlayer({ id, nick, style, avatar }) {
     letters: [],
     lettersHint: 0,
     visited: {},
+    tutorial: { done: false, step: 0, rewarded: false, skipped: false, startedAt: new Date().toISOString(), doneAt: null },
+    coop: freshCoopState(),
     createdAt: new Date().toISOString(),
     lastSeen: Date.now()
   };
   ensureNpcState(p); // 주민 NPC 8명 · 마을회관 소식 · 우편함 · 선물 주머니 초기화
+  ensureTutorial(p);
+  ensureCoopState(p);
   return p;
 }
 
@@ -326,11 +350,21 @@ function freshPlayer({ id, nick, style, avatar }) {
  * - 토큰과 함께 저장해 둔 프로필(nick/style/relationship/avatar…)이 오면 재접속 때 그대로 반영한다.
  */
 export function joinRoom({ room, nick, style, avatar, job, token }) {
-  const r = ensureRoom(room);
-  const players = Object.values(r.players);
+  const rawRoom = cleanText(room, 20).toUpperCase();
+  const explicitRoom = !!rawRoom && rawRoom !== 'AUTO';
 
   if (token) {
-    const found = players.find(p => p.token === token);
+    // 토큰 재접속 — 방 코드가 오면 그 방에서, 없으면 모든 방에서 토큰을 찾는다
+    let r = null, found = null;
+    if (explicitRoom) {
+      r = getRoom(rawRoom);
+      found = r ? (Object.values(r.players).find(p => p.token === token) || null) : null;
+    } else {
+      for (const rr of Object.values(STATE.rooms || {})) {
+        const f = Object.values(rr.players || {}).find(p => p.token === token);
+        if (f) { found = f; r = rr; break; }
+      }
+    }
     if (!found) {
       return { ok: false, code: 'token-expired', error: '이전 입장 정보를 찾을 수 없어요. 다시 입장해 주세요.' };
     }
@@ -340,6 +374,12 @@ export function joinRoom({ room, nick, style, avatar, job, token }) {
     saveSoon();
     return { ok: true, player: found, room: r, resumed: true };
   }
+
+  /* 신규 입장:
+     - 방 코드를 직접 준 경우(테스트 호환·?room=CODE) → 그 방에 함께 입장 (기존 동작)
+     - 방 코드가 없으면 → 이 유저만의 고유 마을(방)을 자동으로 만들어 준다 */
+  const r = explicitRoom ? ensureRoom(rawRoom) : ensureRoom(newVillageCode(), '내 온실 마을');
+  const players = Object.values(r.players);
 
   if (players.length >= CONFIG.maxPlayers) {
     return { ok: false, code: 'room-full', error: `이 방은 정원(${CONFIG.maxPlayers}명)이 가득 찼어요.` };
@@ -364,10 +404,15 @@ export function joinRoom({ room, nick, style, avatar, job, token }) {
   });
   if (JOB_POOL.includes(job)) p.job = job;
   r.players[p.id] = p;
+  if (!explicitRoom) {
+    r.name = `${p.nick}의 온실 마을`;
+    r.personal = true;
+    r.ownerId = p.id;
+  }
   saveSoon();
 
   pushSysChat(r, `${p.nick} 님이 마을에 들어왔어요.`);
-  return { ok: true, player: p, room: r, resumed: false };
+  return { ok: true, player: p, room: r, resumed: false, personal: !explicitRoom };
 }
 
 /** 마을에서 나가기 — 입장 토큰을 가진 플레이어를 방에서 제거한다 */
@@ -396,8 +441,12 @@ export function findPlayer(roomCode, playerIdOrToken) {
 
 /* ---------- 뷰 ---------- */
 export function meView(p) {
+  const coopState = ensureCoopState(p);
   return {
     id: p.id, nick: p.nick, style: p.style, avatar: p.avatar, lang: p.lang,
+    tutorial: tutorialView(p),
+    guestbook: guestbookView(p),
+    coopDaily: { waterGiven: coopState.waterGiven, limit: COOP.waterDailyLimit, reward: COOP.waterReward },
     friendCode: p.friendCode || null,
     job: p.job || JOB_POOL[0],
     autoTranslate: p.autoTranslate,
@@ -487,7 +536,8 @@ export function villageView(r, ownerId) {
     npcs: npcPublicList(p),
     townhall: townhallView(p),
     scouts,
-    blocks: blockCount
+    blocks: blockCount,
+    coop: coopView(p)
   };
 }
 
@@ -501,7 +551,7 @@ export function chatView(r) {
 export function snapshotFor(r, p, place) {
   return {
     me: meView(p),
-    room: { code: r.code, name: r.name },
+    room: { code: r.code, name: r.name, personal: !!r.personal },
     players: publicPlayers(r),
     place: place || p.id,
     village: villageView(r, place || p.id),
@@ -627,18 +677,23 @@ function nearTile(pos, tx, ty, max = ADJ_TILES) {
   return Math.abs(pos.x - (tx + 0.5)) <= max && Math.abs(pos.y - (ty + 0.5)) <= max;
 }
 
-/** 목표 타일들까지 걸어갈 수 있는지 + 지금 가까이 있는지 검증 */
-function checkWalkHarvest(p, pos, targetTiles, standTiles) {
+/** 목표 타일들까지 걸어갈 수 있는지 + 지금 가까이 있는지 검증 (지도 지정 버전 — 놀러 온 친구 마을에서도) */
+function checkWalkHarvestOn(map, pos, targetTiles, standTiles) {
   if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)) {
     return { ok: false, code: 'no-pos', error: '위치를 확인할 수 없어요. 다시 시도해 주세요.' };
   }
   const sx = Math.floor(pos.x), sy = Math.floor(pos.y);
-  const reachableOk = (standTiles || targetTiles).some(([x, y]) => walkableTile(p.map, x, y) && canWalkTo(p.map, sx, sy, x, y));
+  const reachableOk = (standTiles || targetTiles).some(([x, y]) => walkableTile(map, x, y) && canWalkTo(map, sx, sy, x, y));
   if (!reachableOk) return { ok: false, code: 'blocked', error: BLOCKED_BY_WATER };
   if (!targetTiles.some(([x, y]) => nearTile(pos, x, y))) {
     return { ok: false, code: 'too-far', error: '가까이 걸어가야 수확할 수 있어요.' };
   }
   return { ok: true };
+}
+
+/** 목표 타일들까지 걸어갈 수 있는지 + 지금 가까이 있는지 검증 */
+function checkWalkHarvest(p, pos, targetTiles, standTiles) {
+  return checkWalkHarvestOn(p.map, pos, targetTiles, standTiles);
 }
 
 /** 노드·나무 타일 주변 4방향 + 타일 자신 (걸어가 설 자리) */
@@ -667,26 +722,27 @@ function liveTreeCd(p) {
   return out;
 }
 
-/* ---------- 채집/수확 ---------- */
-export function gather(p, r, idx, pos) {
+/* ---------- 채집/수확 (owner 를 주면 그 친구 마을의 자재·밭을 함께 거둔다 — 보상은 한 일꾼에게) ---------- */
+export function gather(p, r, idx, pos, owner) {
+  const o = owner || p;
   const key = String(idx);
-  if (!(key in p.map.nodes)) return { ok: false, error: '이미 채집했어요. 잠시 뒤 다시 자라요.' };
+  if (!(key in o.map.nodes)) return { ok: false, error: '이미 채집했어요. 잠시 뒤 다시 자라요.' };
   const x = idx % MAP_N, y = Math.floor(idx / MAP_N);
-  const chk = checkWalkHarvest(p, pos, [[x, y]], standNeighbors(x, y));
+  const chk = checkWalkHarvestOn(o.map, pos, [[x, y]], standNeighbors(x, y));
   if (!chk.ok) return chk;
-  const kind = p.map.nodes[key];
+  const kind = o.map.nodes[key];
   const n = 1 + crypto.randomInt(0, 3);
   addMats(p, kind, n);
   bumpMission(p, 'gather');
-  delete p.map.nodes[key];
-  r.respawns.push({ ownerId: p.id, idx: Number(idx), at: Date.now() + CONFIG.nodeRespawnMs });
+  delete o.map.nodes[key];
+  r.respawns.push({ ownerId: o.id, idx: Number(idx), at: Date.now() + CONFIG.nodeRespawnMs });
   saveSoon();
   return {
     ok: true,
     kind, count: n,
     events: [
-      { toPlace: p.id, msg: { t: 'fx', ownerId: p.id, kind: 'gather', idx: Number(idx), x, y, mat: kind, count: n, by: p.nick } },
-      { toPlace: p.id, msg: { t: 'nodes', ownerId: p.id, nodes: p.map.nodes } },
+      { toPlace: o.id, msg: { t: 'fx', ownerId: o.id, kind: 'gather', idx: Number(idx), x, y, mat: kind, count: n, by: p.nick } },
+      { toPlace: o.id, msg: { t: 'nodes', ownerId: o.id, nodes: o.map.nodes } },
       { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
       { toPlayer: p.id, msg: { t: 'toast', text: `${MAT_INFO[kind].icon} ${MAT_INFO[kind].name} +${n}`, kind: 'good' } }
     ]
@@ -694,18 +750,19 @@ export function gather(p, r, idx, pos) {
 }
 
 /** 나무(사과나무·참나무) 흔들기 수확 — 목재·코인(+사과나무는 꽃씨), 30초 쿨다운 */
-export function harvestTree(p, r, idx, pos) {
+export function harvestTree(p, r, idx, pos, owner) {
+  const o = owner || p;
   idx = Number(idx);
   if (!Number.isInteger(idx) || idx < 0 || idx >= MAP_TILES) return { ok: false, error: '나무를 찾을 수 없어요.' };
   const x = idx % MAP_N, y = Math.floor(idx / MAP_N);
-  if (!p.map.decs.some(d => d.x === x && d.y === y && d.type === 'tree')) return { ok: false, error: '여기에는 나무가 없어요.' };
+  if (!o.map.decs.some(d => d.x === x && d.y === y && d.type === 'tree')) return { ok: false, error: '여기에는 나무가 없어요.' };
   const now = Date.now();
-  p.treeCd = p.treeCd || {};
-  if ((p.treeCd[idx] || 0) > now) {
-    const left = Math.ceil((p.treeCd[idx] - now) / 1000);
+  o.treeCd = o.treeCd || {};
+  if ((o.treeCd[idx] || 0) > now) {
+    const left = Math.ceil((o.treeCd[idx] - now) / 1000);
     return { ok: false, code: 'cooldown', left, error: `이미 수확했어요 · ${left}초 뒤 다시 열려요` };
   }
-  const chk = checkWalkHarvest(p, pos, [[x, y]], standNeighbors(x, y));
+  const chk = checkWalkHarvestOn(o.map, pos, [[x, y]], standNeighbors(x, y));
   if (!chk.ok) return chk;
 
   const fruit = hash2(x, y, 91) > 0.5; // 클라이언트의 사과나무/참나무 판정과 같은 식
@@ -716,13 +773,13 @@ export function harvestTree(p, r, idx, pos) {
   p.coins += coins;
   if (seed) addMats(p, 'seed', seed);
   bumpMission(p, 'tree');
-  p.treeCd[idx] = now + CONFIG.treeCooldownMs;
+  o.treeCd[idx] = now + CONFIG.treeCooldownMs;
   saveSoon();
   const gain = `${fruit ? '🍎' : '🌳'} ${fruit ? '사과나무' : '나무'} 수확! 🪵+${wood} 🪙+${coins}${seed ? ` 🌸+${seed}` : ''}`;
   return {
     ok: true, fruit, wood, coins, seed,
     events: [
-      { toPlace: p.id, msg: { t: 'fx', ownerId: p.id, kind: 'tree', idx, x, y, fruit, wood, coins, seed, by: p.nick, until: p.treeCd[idx] } },
+      { toPlace: o.id, msg: { t: 'fx', ownerId: o.id, kind: 'tree', idx, x, y, fruit, wood, coins, seed, by: p.nick, until: o.treeCd[idx] } },
       { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
       { toPlayer: p.id, msg: { t: 'toast', text: gain, kind: 'good' } }
     ]
@@ -1109,10 +1166,11 @@ export function harvestCrop(p, r, plotIdx, pos) {
     return { ok: false, code: 'growing', error: `아직 자라는 중이에요 · ${left}초 뒤 수확할 수 있어요` };
   }
   const c = plantInfoOf(pl.crop) || CROPS.basil;
-  /* 수확 보너스: 물 2회 → +1 · 어울리는 온실 프리셋 → +1 (작물이 죽지는 않는다 — 보너스만 달라진다) */
+  /* 수확 보너스: 물 2회 → +1 · 어울리는 온실 프리셋 → +1 · 친구의 품앗이 물주기 → +1 (작물이 죽지는 않는다 — 보너스만 달라진다) */
   const waterBonus = (pl.waters || 0) >= MAX_WATERS ? 1 : 0;
   const presetBonus = !!(c.preferred && g.preset === c.preferred);
-  const cropCount = 1 + waterBonus + (presetBonus ? 1 : 0);
+  const coopBonus = pl.helped ? 1 : 0;
+  const cropCount = 1 + waterBonus + (presetBonus ? 1 : 0) + coopBonus;
   g.plots[idx] = null;
   let rewardTextStr = '';
   if (c.rare) {
@@ -1127,7 +1185,7 @@ export function harvestCrop(p, r, plotIdx, pos) {
   bumpMission(p, 'gather');
   saveSoon();
   const pr = GH_PRESETS[c.preferred];
-  const bonusTxt = `${waterBonus ? ' · 물 2회 보너스 💧' : ''}${presetBonus ? ` · ${pr ? pr.emoji + ' ' + pr.name : '온실 환경'} 보너스 ✨` : ''}`;
+  const bonusTxt = `${waterBonus ? ' · 물 2회 보너스 💧' : ''}${presetBonus ? ` · ${pr ? pr.emoji + ' ' + pr.name : '온실 환경'} 보너스 ✨` : ''}${coopBonus ? ' · 품앗이 물 보너스 🤝' : ''}`;
   return {
     ok: true,
     crop: c.key,
@@ -1343,24 +1401,26 @@ export function farmPlant(p, r, idx, cropKey, pos) {
   };
 }
 
-export function farmHarvest(p, r, idx, pos, weather) {
+export function farmHarvest(p, r, idx, pos, weather, owner) {
+  const o = owner || p;
   idx = Number(idx);
   if (!Number.isInteger(idx) || idx < 0 || idx >= MAP_TILES) return { ok: false, error: '밭을 찾을 수 없어요.' };
-  const farm = farmOf(p);
+  const farm = farmOf(o);
   const f = farm[idx];
-  if (!f || !f.crop) return { ok: false, code: 'empty', error: p.map.tiles[idx] === 'd' ? '빈 밭이에요. 씨앗을 심어 보세요!' : '여기에는 밭 작물이 없어요.' };
+  if (!f || !f.crop) return { ok: false, code: 'empty', error: o.map.tiles[idx] === 'd' ? '빈 밭이에요. 씨앗을 심어 보세요!' : '여기에는 밭 작물이 없어요.' };
   const c = CROPS[f.crop] || CROPS.basil;
   const x = idx % MAP_N, y = Math.floor(idx / MAP_N);
-  const chk = checkWalkHarvest(p, pos, [[x, y]], standNeighbors(x, y));
+  const chk = checkWalkHarvestOn(o.map, pos, [[x, y]], standNeighbors(x, y));
   if (!chk.ok) return chk;
   const now = Date.now();
   if (f.readyAt > now) {
     const left = Math.ceil((f.readyAt - now) / 1000);
     return { ok: false, code: 'growing', error: `아직 자라는 중이에요 · ${left}초 뒤 수확할 수 있어요` };
   }
-  /* 야외 밭은 날씨 영향을 받는다 — 비 오는 날엔 물 보너스로 작물 +1 · 코인 +5 (가벼운 효과) */
+  /* 야외 밭은 날씨 영향을 받는다 — 비 오는 날엔 물 보너스로 작물 +1 · 코인 +5 (가벼운 효과) · 친구의 품앗이 물주기 → +1 */
   const rainBonus = weather === 'rain';
-  const count = rainBonus ? 2 : 1, coins = rainBonus ? 20 : 15, seed = 1;
+  const coopBonus = f.helped ? 1 : 0;
+  const count = (rainBonus ? 2 : 1) + coopBonus, coins = rainBonus ? 20 : 15, seed = 1;
   addCrop(p, c.key, count);
   p.coins += coins;
   addMats(p, 'seed', seed);
@@ -1369,12 +1429,12 @@ export function farmHarvest(p, r, idx, pos, weather) {
   farm[idx] = { crop: c.key, at: now, growMs: regrowMs, readyAt: now + regrowMs, planted: false, regrow: true };
   saveSoon();
   return {
-    ok: true, crop: c.key, count, coins, seed, rainBonus,
+    ok: true, crop: c.key, count, coins, seed, rainBonus, coopBonus: !!coopBonus, byOwner: o.id !== p.id,
     events: [
-      { toPlace: p.id, msg: { t: 'fx', ownerId: p.id, kind: 'farm', idx, x, y, crop: c.key, count, coins, seed, rainBonus, by: p.nick } },
-      { toPlace: p.id, msg: { t: 'farm', ownerId: p.id, farm } },
+      { toPlace: o.id, msg: { t: 'fx', ownerId: o.id, kind: 'farm', idx, x, y, crop: c.key, count, coins, seed, rainBonus, by: p.nick } },
+      { toPlace: o.id, msg: { t: 'farm', ownerId: o.id, farm } },
       { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
-      { toPlayer: p.id, msg: { t: 'toast', text: `${c.emoji} 밭 ${c.name} 수확! ${c.emoji}+${count} 🪙+${coins} 🌸+${seed}${rainBonus ? ' · 🌧️ 비 오는 날 물 보너스!' : ''} · 다시 자라요`, kind: 'good' } }
+      { toPlayer: p.id, msg: { t: 'toast', text: `${c.emoji} 밭 ${c.name} 수확! ${c.emoji}+${count} 🪙+${coins} 🌸+${seed}${rainBonus ? ' · 🌧️ 비 오는 날 물 보너스!' : ''}${coopBonus ? ' · 🤝 품앗이 물 보너스 +1!' : ''}${o.id !== p.id ? ` · 🤝 ${o.nick}님 마을 도와주기` : ''} · 다시 자라요`, kind: 'good' } }
     ]
   };
 }

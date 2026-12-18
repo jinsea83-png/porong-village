@@ -55,7 +55,7 @@ const GH_TILES = [[23, 23], [24, 23], [23, 24], [24, 24]];
 const GH_CX = 23.5, GH_CY = 23.5;
 const START = { x: 22.5, y: 25.5 };
 const ZOOM = { min: 0.2, max: 2.5, defMobile: 1.7 };
-const STORAGE = { token: 'porong_token', theme: 'porong_theme', room: 'porong_room', profile: 'porong_profile', uiTheme: 'porong_ui_theme' };
+const STORAGE = { token: 'porong_token', theme: 'porong_theme', room: 'porong_room', profile: 'porong_profile', uiTheme: 'porong_ui_theme', tutorial: 'porong_tutorial_done' };
 const STYLE_GLYPH = { gardener: '🌿', florist: '🌸', traveler: '🧢', leaf: '🍃', slime: '💚', mushroom: '🍄', fox: '🦊' };
 const STYLE_SPRITE = { gardener: 'char_gardener', florist: 'char_florist', traveler: 'char_traveler', leaf: 'char_leaf', slime: 'char_slime', mushroom: 'char_mushroom', fox: 'char_fox' };
 const STYLE_LABEL = { gardener: '정원사', florist: '꽃지기', traveler: '나그네', leaf: '잎새', slime: '새싹 슬라임', mushroom: '버섯 요정', fox: '아기 여우' };
@@ -76,9 +76,42 @@ const S = {
   npcs: [], townhall: null, mailbox: [], gifts: {},
   npcRoam: new Map(), npcBubbles: new Map(), npcModal: null,
   terrainDirty: true, partyUntil: 0, visitCode: null, visitFrom: null,
+  npcApproach: new Map(), npcAsk: null, pendingAsk: null, npcGuideId: null,
+  lastPhoto: null, lastGiftIn: null,
   lastTs: 0, raf: 0
 };
 const MAT_ICON = { wood: { icon: '🪵', name: '목재' }, seed: { icon: '🌸', name: '꽃씨' }, stone: { icon: '🪨', name: '돌' } };
+
+/* ---------- 마을(village) 키 — 같은 방은 playerId, 다른 방에서 놀러 왔으면 "방코드:playerId" ----------
+   presence/place/ownerId 를 같은 마을 기준으로 비교해 개인 마을 간 방문에서도 함께 있는 사람을 안다. */
+function villageKeyOf(place, roomCode) {
+  const s = String(place == null ? '' : place);
+  const i = s.indexOf(':');
+  if (i > 0) return `${s.slice(0, i).toUpperCase()}:${s.slice(i + 1)}`;
+  return `${String(roomCode || '').toUpperCase()}:${s}`;
+}
+function curVillageKey() { return villageKeyOf(S.place, S.room?.code); }
+function presenceKey(pr) { return villageKeyOf(pr.place, pr.room || S.room?.code); }
+function msgOwnerIsHere(ownerId) { return villageKeyOf(ownerId, S.village?.roomCode || S.room?.code) === curVillageKey(); }
+function isMyVillage() {
+  if (!S.me) return true;
+  return curVillageKey() === villageKeyOf(S.me.id, S.room?.code);
+}
+/** 지금 이 마을에 함께 접속해 있는 다른 사람들 */
+function coopPeers() {
+  if (!S.me) return [];
+  const k = curVillageKey();
+  return (S.presence || []).filter(pr => pr.id !== S.me.id && presenceKey(pr) === k);
+}
+function coopOccupants() {
+  if (!S.me) return [];
+  const k = curVillageKey();
+  const meP = { id: S.me.id, nick: S.me.nick, style: S.me.style, avatar: S.me.avatar, job: S.me.job, mine: true };
+  const others = (S.presence || []).filter(pr => pr.id !== S.me.id && presenceKey(pr) === k)
+    .map(pr => ({ id: pr.id, nick: pr.nick || '친구', style: pr.style || 'traveler', avatar: pr.avatar, job: pr.job || '' }));
+  return [meP, ...others];
+}
+function coopViewNow() { return S.village?.coop || null; }
 
 /* ---------- 테마 팔레트 ----------
    기본 팔레트는 시안(downloads/porong-landscape-mockup-1-clean.png)에서 직접 뽑은 색:
@@ -608,7 +641,21 @@ const ART_SIZE = {
   crop_lavender: { w: 30 },
   crop_goldapple: { w: 32 }
 };
+/* 💎 보물찾기 상자 — UI 아이콘(ui_chest.png)을 월드에 그린다 (ART 고해상도 스프라이트 목록과 분리) */
+const CHEST_ART = { img: new Image(), ready: false };
+function loadChestArt() {
+  CHEST_ART.img.onload = () => { CHEST_ART.ready = true; };
+  CHEST_ART.img.src = '/assets/ui_chest.png';
+}
+function drawChestArt(sx, sy, lift = 0, scale = 1) {
+  if (!CHEST_ART.ready) return false;
+  const w = 46 * scale;
+  const h = w * (CHEST_ART.img.height / CHEST_ART.img.width);
+  ctx.drawImage(CHEST_ART.img, sx - w / 2, sy - h + lift, w, h);
+  return true;
+}
 function loadArt() {
+  loadChestArt();
   for (const [key, file] of Object.entries(ART_DEF)) {
     const img = new Image();
     img.decoding = 'async';
@@ -984,9 +1031,11 @@ function applyVillage(v) {
     }
   }
   if (S.npcModal && !S.npcs.some(n => n.id === S.npcModal.npc?.id)) { /* modal 은 서버 메시지로 닫힘 */ }
+  for (const id of [...S.npcApproach.keys()]) if (!S.npcs.some(n => n.id === id)) S.npcApproach.delete(id);
   S.terrainDirty = true;
   updateMapInfo();
   updateVisitBar();
+  if (typeof renderCoopBar === 'function') { renderCoopBar(); renderCoopHere(); renderGuestbook(); }
 }
 
 const tileScreen = (x, y, z) => ({ sx: OX + (x - y) * 16, sy: OY + (x + y) * 8 - (z || 0) * ZS });
@@ -1606,6 +1655,38 @@ function updateNpcs(dt, ts) {
       rp = { x: ax, y: ay, tx: ax, ty: ay, nextAt: ts + 1200 + Math.random() * 2600 };
       S.npcRoam.set(n.id, rp);
     }
+    // 주민이 먼저 다가오기 (플레이어 쪽으로 직접 걸어와 말을 건다)
+    const ap = S.npcApproach.get(n.id);
+    if (ap && ts < ap.until) {
+      const txx = ap.mode === 'player' ? S.pos.x : ap.x;
+      const tyy = ap.mode === 'player' ? S.pos.y : ap.y;
+      const ddx = txx - rp.x, ddy = tyy - rp.y;
+      const dd = Math.hypot(ddx, ddy);
+      const stopDist = ap.mode === 'player' ? 1.5 : 0.35;
+      if (dd > stopDist) {
+        rp.tx = Math.max(0.5, Math.min(MAP_N - 0.5, txx - (ddx / dd) * (stopDist - 0.15)));
+        rp.ty = Math.max(0.5, Math.min(MAP_N - 0.5, tyy - (ddy / dd) * (stopDist - 0.15)));
+      } else {
+        rp.tx = rp.x; rp.ty = rp.y;
+        if (!ap.arrived) { ap.arrived = true; onNpcArrived(n, ap); }
+      }
+      const dx = rp.tx - rp.x, dy = rp.ty - rp.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 0.02) {
+        const step = Math.min(dist, 3.0 * Math.min(0.05, dt / 1000));
+        rp.x += (dx / dist) * step;
+        rp.y += (dy / dist) * step;
+        rp.moving = true;
+        const pb = rp.phase || 0;
+        rp.phase = pb + step * 5.2;
+        const scrDx = dx - dy;
+        if (Math.abs(scrDx) > 1e-4) rp.facing = scrDx < 0 ? -1 : 1;
+      } else {
+        rp.moving = false;
+      }
+      continue;
+    }
+    if (ap && ts >= ap.until) S.npcApproach.delete(n.id);
     if (ts >= rp.nextAt) {
       rp.nextAt = ts + 3600 + Math.random() * 4200;
       const cands = [];
@@ -1726,13 +1807,22 @@ function drawScene(ts) {
     const moving = Math.hypot(rp.tx - rp.x, rp.ty - rp.y) > 0.03;
     objs.push({ kind: 'npc', npc: n, sx, sy, d: rp.x + rp.y, z: 0, moving });
   }
+  // 💎 광장 보물찾기 상자
+  const treasure = S.village?.coop?.treasure;
+  if (treasure && treasure.status === 'active' && Array.isArray(treasure.chests)) {
+    for (const ch of treasure.chests) {
+      const z = T.heights[idxOf(ch.x, ch.y)] || 0;
+      const { sx, sy } = tileScreen(ch.x, ch.y, z);
+      if (!inView(sx, sy)) continue;
+      objs.push({ kind: 'chest', chest: ch, x: ch.x, y: ch.y, sx, sy, d: ch.x + ch.y + 0.15, z });
+    }
+  }
   const people = [];
   if (S.me) people.push({ id: S.me.id, nick: S.me.nick, style: S.me.style, avatar: S.me.avatar, x: S.pos.x, y: S.pos.y, mine: true, dir: S.dir, moving: S.moving, phase: S.anim.phase, facing: S.anim.facing, idle: S.anim.idle });
   for (const pr of S.presence) {
     if (!S.me || pr.id === S.me.id) continue;
-    if (pr.place !== S.place) continue;
-    const pl = S.players.find(p => p.id === pr.id);
-    if (!pl) continue;
+    if (presenceKey(pr) !== curVillageKey()) continue;
+    const pl = S.players.find(p => p.id === pr.id) || pr;
     const rm = S.remotes.get(pr.id) || { x: pr.x, y: pr.y };
     people.push({ id: pr.id, nick: pl.nick, style: pl.style, avatar: pl.avatar, x: rm.x, y: rm.y, dir: pr.dir, moving: !!rm.moving, phase: rm.phase || 0, facing: rm.facing || 1, idle: (ts / 1000) + (pr.id.length % 7) });
   }
@@ -1951,6 +2041,36 @@ function drawScene(ts) {
       ctx.font = '11px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText('✉️', sx + 10, sy - h);
+    } else if (o.kind === 'chest') {
+      const ch = o.chest;
+      const gy = o.sy + 11;
+      if (ch.opened) {
+        groundShadow(o.sx, gy, 12, 4.5, 0.14);
+        ctx.save(); ctx.globalAlpha = 0.5;
+        drawChestArt(o.sx, gy, 0, 0.72);
+        ctx.restore();
+      } else {
+        const bob = Math.sin(ts / 380 + o.x * 1.3) * 1.6;
+        const ga = 0.34 + Math.sin(ts / 320 + o.y) * 0.14;
+        const glow = ctx.createRadialGradient(o.sx, gy - 14 + bob, 2, o.sx, gy - 14 + bob, 30);
+        glow.addColorStop(0, `rgba(255,240,150,${ga})`);
+        glow.addColorStop(1, 'rgba(255,240,150,0)');
+        ctx.save(); ctx.fillStyle = glow;
+        ctx.beginPath(); ctx.arc(o.sx, gy - 14 + bob, 30, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+        groundShadow(o.sx, gy, 14, 5, 0.25);
+        drawChestArt(o.sx, gy, bob, 1);
+        for (let i = 0; i < 3; i++) {
+          const ph = ((ts / 900) + i / 3 + o.x * 0.3) % 1;
+          const a = Math.sin(ph * Math.PI);
+          if (a <= 0.05) continue;
+          ctx.fillStyle = `rgba(255,252,220,${0.95 * a})`;
+          const gx = o.sx + Math.cos(i * 2.1 + ts / 700) * 15;
+          const gy2 = gy - 14 - ph * 14;
+          ctx.beginPath(); ctx.arc(gx, gy2, 1.4, 0, Math.PI * 2); ctx.fill();
+          ctx.fillRect(gx - 3, gy2 - 0.5, 6, 1);
+          ctx.fillRect(gx - 0.5, gy2 - 3, 1, 6);
+        }
+      }
     } else if (o.kind === 'avatar') {
       const p = o.person;
       const { sx, sy } = tileScreen(p.x, p.y, 0);
@@ -2130,9 +2250,8 @@ function updateLabels(ts) {
   if (S.me) people.push({ id: S.me.id, nick: S.me.nick + ' (나)', avatar: S.me.avatar, style: S.me.style, x: S.pos.x, y: S.pos.y, mine: true });
   for (const pr of S.presence) {
     if (!S.me || pr.id === S.me.id) continue;
-    if (pr.place !== S.place) continue;
-    const pl = S.players.find(p => p.id === pr.id);
-    if (!pl) continue;
+    if (presenceKey(pr) !== curVillageKey()) continue;
+    const pl = S.players.find(p => p.id === pr.id) || pr;
     const rm = S.remotes.get(pr.id) || { x: pr.x, y: pr.y };
     people.push({ id: pr.id, nick: pl.nick, style: pl.style, x: rm.x, y: rm.y });
   }
@@ -2240,7 +2359,10 @@ function updateLabels(ts) {
       el.addEventListener('click', (ev) => {
         ev.stopPropagation();
         const cur = S.npcs.find(x => x.id === npcId);
-        if (cur) tapNpc(cur);
+        if (!cur) return;
+        const bub = S.npcBubbles.get(npcId);
+        if (bub && bub.askId && S.npcAsk && S.npcAsk.id === bub.askId && !anyModalOpen()) { openNpcAsk(); return; }
+        tapNpc(cur);
       });
     }
     el.innerHTML = `<img src="/assets/${escapeHtml(n.sprite)}.png" alt=""><span>${escapeHtml(b.text)}</span>`;
@@ -2249,8 +2371,8 @@ function updateLabels(ts) {
     const [lx, ly] = toStage(sx, walkerHeadTop(artHeight(n.sprite), sy + 12, artTopTrim(n.sprite)));
     el.style.left = lx + 'px';
     el.style.top = (ly - LABEL_GAP_PX) + 'px';
-    el.style.fontSize = Math.max(9.5, Math.round(10.5 * sc)) + 'px';
-    el.style.maxWidth = Math.max(120, Math.round(190 * Math.min(1.6, Math.max(0.8, sc)))) + 'px';
+    el.style.fontSize = Math.max(9.5, Math.round(10.5 * Math.min(1.25, Math.max(0.8, sc)))) + 'px';
+    el.style.maxWidth = Math.max(120, Math.round(190 * Math.min(1.25, Math.max(0.8, sc)))) + 'px';
   }
   for (const [id, el] of bubbleEls) {
     if (!bubbleSeen.has(id)) { el.remove(); bubbleEls.delete(id); }
@@ -2288,9 +2410,8 @@ function labelGeometry() {
   const people = [];
   if (S.me) people.push({ id: S.me.id, style: S.me.style, x: S.pos.x, y: S.pos.y, mine: true });
   for (const pr of S.presence) {
-    if (!S.me || pr.id === S.me.id || pr.place !== S.place) continue;
-    const pl = S.players.find(p => p.id === pr.id);
-    if (!pl) continue;
+    if (!S.me || pr.id === S.me.id || presenceKey(pr) !== curVillageKey()) continue;
+    const pl = S.players.find(p => p.id === pr.id) || pr;
     const rm = S.remotes.get(pr.id) || { x: pr.x, y: pr.y };
     people.push({ id: pr.id, style: pl.style, x: rm.x, y: rm.y });
   }
@@ -2402,11 +2523,14 @@ function initSplash() {
   });
 }
 
-/* 로비 입력값 → 입장 payload */
+/* 로비 입력값 → 입장 payload
+   방 코드를 비워 두면 서버가 이 유저만의 고유 마을을 새로 만들어 준다. */
 function lobbyPayload() {
-  const room = ($('#roomCode').value || 'PORONG-HOME').trim().toUpperCase() || 'PORONG-HOME';
+  const room = ($('#roomCode').value || '').trim().toUpperCase();
   const nick = ($('#nickInput').value || '').trim();
-  return { room, nick, style: lobbyStyle, job: lobbyJob, avatar: { ...lobbyAvatar } };
+  const out = { nick, style: lobbyStyle, job: lobbyJob, avatar: { ...lobbyAvatar } };
+  if (room && room !== 'AUTO') out.room = room;
+  return out;
 }
 
 async function join(payload, opts = {}) {
@@ -2442,6 +2566,8 @@ function enterGame(out) {
   saveProfile({ ...S.me, room: S.room?.code });
   connect();
   startUiLoop();
+  // 새 마을 첫 입장이면 토토 할머니가 다가와 첫 시작 튜토리얼을 안내한다
+  setTimeout(() => maybeStartTutorial(), 450);
   // 위치 기반 실제 날씨 opt-in 안내 — 아직 정하지 않았을 때만 한 번 조용히 띄운다 (위치를 바로 묻지 않는다)
   setTimeout(() => { envApply(); envMaybePrompt(); }, 900);
 }
@@ -2496,6 +2622,8 @@ function sendMove(force) {
 
 function applyWelcome(w, presence) {
   S.npcBubbles.clear();
+  S.npcApproach.clear();
+  S.npcAsk = null; S.pendingAsk = null; S.npcGuideId = null;
   S.npcModal = null;
   S.room = w.room;
   S.serverOffset = (w.serverTime || Date.now()) - Date.now();
@@ -2564,6 +2692,8 @@ function handle(m) {
       renderPlayers();
       renderPlaces();
       updatePeopleCount();
+      renderCoopHere();
+      if ($('#mGift')?.classList.contains('open')) renderGiftModal();
       break;
     case 'move': {
       if (!S.me || m.id === S.me.id) break;
@@ -2575,6 +2705,7 @@ function handle(m) {
     case 'place': {
       const prevPlace = S.place;
       S.place = m.place;
+      S.npcApproach.clear(); S.npcBubbles.clear(); S.npcAsk = null; S.pendingAsk = null;
       applyVillage(m.village);
       if (m.presence) S.presence = m.presence;
       S.pos = { x: START.x, y: START.y };
@@ -2585,19 +2716,20 @@ function handle(m) {
       renderPlayers();
       updateMapInfo();
       updateVisitBar();
+      renderCoopBar(); renderCoopHere(); renderGuestbook();
       closeModal('#mTownhall');
-      if (S.me && S.place !== S.me.id) {
-        toast(`🚪 ${S.village?.ownerNick || '친구'}님의 마을에 놀러 왔어요! 주민에게 인사해 보세요.`, 'good');
+      if (S.me && !isMyVillage()) {
+        toast(`🚪 ${S.village?.ownerNick || '친구'}님의 마을에 놀러 왔어요! 🤝 함께 놀아요 · 주민에게 인사해 보세요.`, 'good');
       } else if (prevPlace && prevPlace !== S.place) {
         toast('🏠 내 마을로 돌아왔어요.', 'good');
       }
       break;
     }
     case 'village':
-      if (m.village && m.village.ownerId === S.place) applyVillage(m.village);
+      if (m.village && msgOwnerIsHere(m.village.ownerId)) applyVillage(m.village);
       break;
     case 'terra': {
-      if (m.ownerId !== S.place) break;
+      if (!msgOwnerIsHere(m.ownerId)) break;
       for (const t of m.tiles) T.tiles[t.i] = t.t;
       if (m.heights) T.heights = m.heights.slice();
       if (S.village) S.village.water = m.water;
@@ -2608,14 +2740,14 @@ function handle(m) {
       break;
     }
     case 'mapmeta':
-      if (m.ownerId !== S.place) break;
+      if (!msgOwnerIsHere(m.ownerId)) break;
       if (m.nodes) T.nodes = Object.assign({}, m.nodes);
       if (m.decs) T.decs = m.decs.map(d => Array.isArray(d) ? { x: d[0], y: d[1], type: d[2] } : d);
       if (m.farm) T.farm = Object.assign({}, m.farm);
       S.terrainDirty = true;
       break;
     case 'nodes':
-      if (m.ownerId !== S.place) break;
+      if (!msgOwnerIsHere(m.ownerId)) break;
       T.nodes = Object.assign({}, m.nodes);
       break;
     case 'you':
@@ -2635,7 +2767,7 @@ function handle(m) {
       break;
     }
     case 'fx':
-      if (m.ownerId !== S.place) break;
+      if (!msgOwnerIsHere(m.ownerId)) break;
       if (m.kind === 'harvest') {
         toast(`🌾 ${m.by} 님이 온실을 수확했어요`, 'good');
         if (S.me && m.by === S.me.nick) { sfxPlay('harvest'); sfxPlay('coin'); }
@@ -2719,7 +2851,7 @@ function handle(m) {
       ghLetterOpen = m.templateId || ghLetterOpen;
       closeModal('#mMailbox');
       closeModal('#mRequests');
-      if (S.place === S.me.id) {
+      if (isMyVillage()) {
         ghTab = 'letters'; ghSeedPick = -1;
         renderGreenhouse();
         openModal('#mGreenhouse');
@@ -2746,7 +2878,7 @@ function handle(m) {
       if ($('#mGreenhouse')?.classList.contains('open')) renderGreenhouse();
       break;
     case 'farm':
-      if (m.ownerId !== S.place) break;
+      if (!msgOwnerIsHere(m.ownerId)) break;
       T.farm = Object.assign({}, m.farm || {});
       break;
     case 'npc-dialogue': {
@@ -2790,6 +2922,97 @@ function handle(m) {
     case 'npc-party':
       S.partyUntil = performance.now() + 2600;
       break;
+    /* ---------- Phase 8: 협동 5종 · 튜토리얼 · NPC 선제 상호작용 ---------- */
+    case 'coop': {
+      if (S.village && m.coop) {
+        S.village.coop = Object.assign({}, S.village.coop || {}, m.coop);
+        renderCoopBar(); renderCoopHere(); renderGuestbook();
+        if ($('#mCoopWater')?.classList.contains('open')) renderCoopWater();
+      }
+      break;
+    }
+    case 'coop-mission': {
+      if (!S.village) break;
+      if (!S.village.coop) S.village.coop = {};
+      S.village.coop.mission = m.mission;
+      renderCoopBar();
+      if ($('#mTownhall')?.classList.contains('open')) renderTownhall();
+      if (m.completed) sfxPlay('fanfare');
+      else if (m.started) sfxPlay('stamp');
+      break;
+    }
+    case 'coop-treasure': {
+      if (!S.village) break;
+      if (!S.village.coop) S.village.coop = {};
+      S.village.coop.treasure = m.treasure;
+      if (m.started) sfxPlay('fanfare');
+      if (m.opened) sfxPlay('claim');
+      break;
+    }
+    case 'coop-guestbook': {
+      if (S.village) {
+        if (!S.village.coop) S.village.coop = {};
+        S.village.coop.guestbook = m.guestbook;
+      }
+      renderGuestbook();
+      sfxPlay('stamp');
+      break;
+    }
+    case 'coop-gift-in': {
+      S.lastGiftIn = m;
+      sfxPlay('claim');
+      setTimeout(() => sfxPlay('fanfare'), 220);
+      const { sx, sy } = tileScreen(S.pos.x, S.pos.y, 0);
+      addFloat(sx, sy - 34, `🎁 ${m.fromNick} → ${m.emoji} ${m.label} +${m.amount}`, '#fff1b8');
+      spawnDust(S.pos.x, S.pos.y, 0, -1, 1.0);
+      break;
+    }
+    case 'coop-fx': {
+      if (m.kind === 'coopwater') {
+        const z = T.heights[idxOf(m.x || 23, m.y || 23)] || 0;
+        const { sx, sy } = tileScreen(m.x || 23, m.y || 23, z);
+        addFloat(sx, sy - 26, `💧 ${m.byNick} 품앗이 물! ${m.label || ''}`, '#d8f3ff');
+        if (S.me && m.fromId === S.me.id) sfxPlay('water');
+        else if (S.me) sfxPlay('toastGood');
+      } else if (m.kind === 'coopchest') {
+        const z = T.heights[idxOf(m.x, m.y)] || 0;
+        const { sx, sy } = tileScreen(m.x, m.y, z);
+        addFloat(sx, sy - 24, `💎 ${m.byNick} 발견!`, '#fff1b8');
+      }
+      break;
+    }
+    case 'npc-approach': {
+      if (!m.ask) break;
+      S.npcAsk = m.ask;
+      if (anyModalOpen()) { S.pendingAsk = m.ask; break; }  // 대화 중·모달 열려 있으면 방해하지 않는다
+      startNpcApproach(m.ask);
+      break;
+    }
+    case 'npc-ask-expire': {
+      const ask = S.npcAsk;
+      S.npcAsk = null; S.pendingAsk = null;
+      if (ask) { S.npcApproach.delete(ask.npcId); S.npcBubbles.delete(ask.npcId); }
+      break;
+    }
+    case 'npc-ask-result': {
+      S.lastAskResult = m;
+      if (m.granted) sfxPlay('fanfare'); else sfxPlay('fail');
+      break;
+    }
+    case 'npc-bubble': {
+      if (!m.npcId) break;
+      const txt = String(m.text || '').replace(/^[^:]+:\s*/, '');
+      S.npcBubbles.set(m.npcId, { text: txt, until: performance.now() + (m.ms || 5000) });
+      break;
+    }
+    case 'tutorial': {
+      if (S.me && m.tutorial) S.me.tutorial = m.tutorial;
+      if (m.tutorial && m.tutorial.done) {
+        setTutorialDoneLocal();
+        if (isTutorialOpen()) closeTutorial();
+      } else if (m.skipped) closeTutorial();
+      break;
+    }
     case 'toast':
       toast(m.text, m.kind || '');
       break;
@@ -2806,10 +3029,12 @@ function handle(m) {
 function handleSessionEnd(left) {
   S.token = null;
   localStorage.removeItem(STORAGE.token);
+  try { localStorage.removeItem(STORAGE.room); } catch (e) { /* ignore */ }
   try { if (S.ws) S.ws.close(); } catch (e) { /* ignore */ }
   S.ws = null;
   S.connected = false;
   S.me = null;
+  closeTutorial();
   closeAllPanels();
   prefillLobbyFromProfile();
   showJoinScreen();
@@ -2831,7 +3056,9 @@ function setConn(on) {
 }
 
 function updatePeopleCount() {
-  const online = new Set(S.presence.map(p => p.id));
+  const myRoom = S.room?.code || '';
+  const myKey = curVillageKey();
+  const online = new Set(S.presence.filter(p => p.room === myRoom || presenceKey(p) === myKey).map(p => p.id));
   const n = S.players.length || (S.me ? 1 : 0);
   if ($('#peopleCount')) $('#peopleCount').textContent = n || 1;
   if ($('#peopleCount2')) $('#peopleCount2').textContent = `${n || 1}/${S.maxPlayers || 8}`;
@@ -2867,12 +3094,13 @@ function renderPlaces() {
   if (parts.length < 2) return;
   for (const part of parts) {
     const b = document.createElement('button');
-    b.className = 'place-btn' + (S.place === part.id ? ' on' : '');
-    const who = S.presence.filter(pr => pr.place === part.id).length;
+    const partKey = villageKeyOf(part.id, S.room?.code);
+    b.className = 'place-btn' + (curVillageKey() === partKey ? ' on' : '');
+    const who = S.presence.filter(pr => presenceKey(pr) === partKey).length;
     b.innerHTML = `${part.emoji} ${escapeHtml(part.label)}${who > 1 ? '<span class="on-dot"></span>' : ''}`;
     b.dataset.place = part.id;
     b.addEventListener('click', () => {
-      if (S.place === part.id) return;
+      if (curVillageKey() === partKey) return;
       send({ t: 'goto', place: part.id });
     });
     bar.appendChild(b);
@@ -2886,8 +3114,9 @@ function renderPlayers() {
   const onlineIds = new Set(S.presence.map(p => p.id));
   for (const p of S.players) {
     const on = onlineIds.has(p.id);
+    const isHere = villageKeyOf(p.id, S.room?.code) === curVillageKey();
     const row = document.createElement('div');
-    row.className = 'fam-row' + (on ? '' : ' off') + (S.place === p.id ? ' here' : '');
+    row.className = 'fam-row' + (on ? '' : ' off') + (isHere ? ' here' : '');
     row.innerHTML = `
       <span class="fi">${styleGlyph(p.style)}</span>
       <div>
@@ -2897,7 +3126,7 @@ function renderPlayers() {
       <span class="go"></span>`;
     if (p.id !== S.me?.id) {
       const btn = document.createElement('button');
-      btn.textContent = S.place === p.id ? '여기' : '방문';
+      btn.textContent = isHere ? '여기' : '방문';
       btn.addEventListener('click', () => send({ t: 'goto', place: p.id }));
       row.querySelector('.go').appendChild(btn);
     }
@@ -2919,13 +3148,13 @@ function updateMapInfo() {
   }
   const num = $('#mapWaterNum');
   if (num) num.textContent = `${Math.round((v.water || 0) * MAP_TILES)}/${MAP_TILES}`;
-  $('#placeOwner').textContent = v.ownerId === S.me?.id ? '내 마을' : `${v.ownerNick} 마을`;
+  $('#placeOwner').textContent = isMyVillage() ? '내 마을' : `${v.ownerNick} 마을`;
   $('#villageMeta').textContent = `${S.room?.code || ''} · ${S.me?.nick || ''} · ${v.villageName}`;
   updateUndoState();
 }
 
 function updateUndoState() {
-  const can = !!(S.me && S.me.canUndo && S.village && S.village.ownerId === S.me.id);
+  const can = !!(S.me && S.me.canUndo && S.village && isMyVillage());
   $('#btnUndo').disabled = !can;
 }
 
@@ -3327,18 +3556,17 @@ function walkToTarget(targetTiles, standTiles, cb) {
 
 function harvestGreenhouse() {
   if (!S.me) return;
-  if (S.place !== S.me.id) { toast('내 마을 온실에서만 가꿀 수 있어요.', 'bad'); return; }
+  if (!isMyVillage()) { toast('내 마을 온실에서만 가꿀 수 있어요.', 'bad'); return; }
   walkToTarget(GH_TILES, greenhouseStands(), () => openGreenhouse());
 }
 
 function tapNode(idx) {
-  if (S.place !== S.me.id) { toast('남의 마을 자재는 채집할 수 없어요. 내 마을에서 채집해 보세요.', 'bad'); return; }
+  // 놀러 간 친구 마을에서도 자재를 함께 거둰다 (보상은 거둔 나에게)
   const nx = idx % MAP_N, ny = Math.floor(idx / MAP_N);
   walkToTarget([[nx, ny]], standTilesAround(nx, ny), () => send({ t: 'gather', idx }));
 }
 
 function tapTree(idx) {
-  if (S.place !== S.me.id) { toast('남의 마을 나무는 수확할 수 없어요. 내 마을에서 해 보세요.', 'bad'); return; }
   const tx = idx % MAP_N, ty = Math.floor(idx / MAP_N);
   const until = (S.treeCd && S.treeCd[idx]) || 0;
   const left = until - serverNow();
@@ -3393,7 +3621,7 @@ function selectBlockAt(t) {
   $('#btnApply').textContent = `${cost.icon} ${cost.name} 실행`;
   $('#tbHint').textContent = `블록 (${bx}, ${by}) 선택 · ${cost.name} 🪙${cost.coins} + ${cost.matName} ${cost.matN}`;
   updateBuildPill();
-  if (S.place !== S.me.id) { toast('남의 마을은 공사할 수 없어요. 내 마을에서 해 보세요.', 'bad'); }
+  if (!isMyVillage()) { toast('남의 마을은 공사할 수 없어요. 내 마을에서 해 보세요.', 'bad'); }
 }
 
 function handleTap(clientX, clientY) {
@@ -3412,7 +3640,7 @@ function handleTap(clientX, clientY) {
     const p = scoutPosition(sc.fromId);
     const { sx, sy } = tileScreen(p.x, p.y, 0);
     if (Math.hypot(x - sx, y - (sy - 10)) < 26) {
-      if (S.place !== S.me.id) { toast('소식꾼은 내 마을에서 만날 수 있어요.', 'bad'); return; }
+      if (!isMyVillage()) { toast('소식꾼은 내 마을에서 만날 수 있어요.', 'bad'); return; }
       walkNear(p.x, p.y, () => { send({ t: 'greet', fromId: sc.fromId }); });
       return;
     }
@@ -3488,6 +3716,19 @@ function buildingHitAt(px, py) {
   return best;
 }
 function tapObjectAt(x, y) {
+  // 0) 같은 마을 친구 캐릭터를 톡 → 즉석 선물·재료 팝업
+  const rh = remoteHitAt(x, y);
+  if (rh) { openGiftModal(rh.pr.id); return true; }
+  // 0-1) 💎 광장 보물찾기 상자
+  const treasure = S.village?.coop?.treasure;
+  if (treasure && treasure.status === 'active' && Array.isArray(treasure.chests)) {
+    for (const ch of treasure.chests) {
+      if (ch.opened) continue;
+      const z = T.heights[idxOf(ch.x, ch.y)] || 0;
+      const { sx, sy } = tileScreen(ch.x, ch.y, z);
+      if (Math.hypot(x - sx, y - (sy + 2)) < 26) { tapChest(ch); return true; }
+    }
+  }
   // 1) 주민 NPC (작은 스프라이트·문 앞) 우선
   const nh = npcHitAt(x, y);
   if (nh) { tapNpc(nh.npc); return true; }
@@ -3554,10 +3795,10 @@ function farmHitAt(px, py) {
 
 function tapFarm(idx) {
   if (!S.me) return;
-  if (S.place !== S.me.id) { toast('남의 마을 밭은 수확할 수 없어요. 내 마을 밭에서 해 보세요.', 'bad'); return; }
   const x = idx % MAP_N, y = Math.floor(idx / MAP_N);
   const f = (T.farm || {})[idx];
   if (!f || !f.crop) {
+    if (!isMyVillage()) { toast('친구 마을의 빈 밭에는 씨앗을 심을 수 없어요. 다 자란 작물을 함께 수확해 보세요!', 'bad'); return; }
     walkToTarget([[x, y]], standTilesAround(x, y), () => openFarmPick(idx));
     return;
   }
@@ -3603,19 +3844,19 @@ function openFarmPick(idx) {
 }
 
 function tapNpc(n) {
-  if (!S.me) return;
+  if (!S.me || !n) return;
   const rp = npcVisualPos(n);
   walkNear(Math.floor(rp.x), Math.floor(rp.y), () => send({ t: 'npc_talk', npcId: n.id }));
 }
 function tapBuilding(b) {
   if (!S.me) return;
   if (b.kind === 'shop') {
-    if (S.place !== S.me.id) { toast('상점은 내 마을에서 이용할 수 있어요.', 'bad'); return; }
+    if (!isMyVillage()) { toast('상점은 내 마을에서 이용할 수 있어요.', 'bad'); return; }
     walkNear(b.door.x, b.door.y, () => openShopModal('gift'));
     return;
   }
   if (b.kind === 'townhall') {
-    if (S.place !== S.me.id) { toast('마을회관은 내 마을에서 이용할 수 있어요.', 'bad'); return; }
+    // 놀러 간 마을에서도 마을회관을 열어 그 마을의 방명록·소식을 볼 수 있다
     walkNear(b.door.x, b.door.y, () => openTownHall());
     return;
   }
@@ -3755,7 +3996,7 @@ function hideBuildPill() {
 
 function applyTerra() {
   if (!S.tool || !S.blockSel) { toast('공사할 블록과 종류를 먼저 골라 주세요.', 'bad'); return; }
-  if (S.place !== S.me.id) { toast('내 마을에서만 공사할 수 있어요.', 'bad'); return; }
+  if (!isMyVillage()) { toast('내 마을에서만 공사할 수 있어요.', 'bad'); return; }
   send({ t: 'terra', op: S.tool, bx: S.blockSel.bx, by: S.blockSel.by });
   clearBuildTool();
 }
@@ -3776,10 +4017,11 @@ function closeModal(id) {
   const was = el.classList.contains('open');
   el.classList.remove('open');
   if (was) sfxPlay('modalClose');
+  if (was) setTimeout(() => flushPendingAsk(), 60);
 }
 $$('.modal').forEach(m => {
   m.addEventListener('click', e => {
-    if (e.target === m || e.target.hasAttribute('data-close')) m.classList.remove('open');
+    if (e.target === m || e.target.hasAttribute('data-close')) { m.classList.remove('open'); setTimeout(() => flushPendingAsk(), 60); }
   });
 });
 
@@ -3988,7 +4230,7 @@ function setGhTab(tab) {
 
 function openGreenhouse(tab) {
   if (!S.me) return;
-  if (S.place !== S.me.id) { toast('내 마을 온실에서만 가꿀 수 있어요.', 'bad'); return; }
+  if (!isMyVillage()) { toast('내 마을 온실에서만 가꿀 수 있어요.', 'bad'); return; }
   ghTab = ['beds', 'breed', 'craft', 'letters'].includes(tab) ? tab : 'beds';
   ghSeedPick = -1;
   ghSlots = { a: null, b: null };
@@ -4629,6 +4871,8 @@ function startUiLoop() {
   startUiLoop._t = setInterval(() => {
     updateHarvest();
     updateScoutPanel();
+    tickCoopUi();
+    flushPendingAsk();
     if ($('#mGreenhouse')?.classList.contains('open') && ghSeedPick < 0) renderGreenhouse();
   }, 1000);
 }
@@ -4713,7 +4957,7 @@ function initOrientation() {
 let lobbyStyle = 'gardener';
 let lobbyJob = JOBS[0];
 const lobbyAvatar = { skin: 0, outfit: 0, hat: 0 };
-const lobbyProfile = { nick: '', room: 'PORONG-HOME' };
+const lobbyProfile = { nick: '', room: '' };
 
 function saveLobbyProfile() {
   try {
@@ -4724,7 +4968,7 @@ function saveLobbyProfile() {
       style: lobbyStyle,
       job: lobbyJob,
       avatar: { ...lobbyAvatar },
-      room: lobbyProfile.room || 'PORONG-HOME'
+      room: lobbyProfile.room || ''
     }));
   } catch (e) { /* ignore */ }
 }
@@ -4762,10 +5006,9 @@ function rollLobbyCharacter(save) {
 function prefillLobbyFromProfile() {
   const p = loadProfile() || null;
   if (!p) return;
-  if (p.room) $('#roomCode').value = p.room;
   $('#nickInput').value = p.nick || '';
   lobbyProfile.nick = $('#nickInput').value;
-  lobbyProfile.room = $('#roomCode').value;
+  lobbyProfile.room = ($('#roomCode').value || '').trim().toUpperCase();
   if (p.style && STYLE_GLYPH[p.style]) lobbyStyle = p.style;
   if (p.job && JOBS.includes(p.job)) lobbyJob = p.job;
   const jobEl = $('#lobbyJob'); if (jobEl) jobEl.textContent = lobbyJob;
@@ -4802,7 +5045,7 @@ function initJoinScreen() {
     saveLobbyProfile();
   });
   $('#nickInput').addEventListener('input', () => { lobbyProfile.nick = $('#nickInput').value; saveLobbyProfile(); });
-  $('#roomCode').addEventListener('input', () => { lobbyProfile.room = $('#roomCode').value; saveLobbyProfile(); });
+  $('#roomCode').addEventListener('input', () => { lobbyProfile.room = $('#roomCode').value.trim().toUpperCase(); saveLobbyProfile(); });
 
   $$('#styleGrid .style-card').forEach(b => {
     b.addEventListener('click', () => setLobbyStyle(b.dataset.style, true));
@@ -4813,8 +5056,8 @@ function initJoinScreen() {
 
   $('#joinBtn').addEventListener('click', async () => {
     const payload = lobbyPayload();
-    lobbyProfile.nick = payload.nick;
-    lobbyProfile.room = payload.room;
+    lobbyProfile.nick = payload.nick || '';
+    lobbyProfile.room = payload.room || '';
     saveLobbyProfile();
     enterFullscreenLandscape(); // 첫 사용자 동작에서 전체화면 가로 전환 시도
     await join(payload);
@@ -4918,6 +5161,7 @@ function initGame() {
   $$('#uiThemeGrid .ui-theme-card').forEach(b => {
     b.onclick = () => setUiTheme(b.dataset.uiTheme, true);
   });
+  initCoopUi();
 
   document.addEventListener('pointerdown', e => {
     if (!S.panel) return;
@@ -5229,7 +5473,7 @@ async function copyInvite() {
 function updateVisitBar() {
   const bar = $('#visitBar');
   if (!bar) return;
-  const visiting = !!(S.me && S.place && S.place !== S.me.id);
+  const visiting = !!(S.me && S.place && !isMyVillage());
   bar.classList.toggle('hidden', !visiting);
   if (visiting) {
     const who = S.village?.ownerNick || '친구';
@@ -5258,11 +5502,13 @@ function initVisitParam() {
   }
 }
 function setThTab(tab) {
-  const t = tab === 'visit' ? 'visit' : 'news';
+  const t = ['visit', 'guestbook'].includes(tab) ? tab : 'news';
   $$('#thTabs .tab').forEach(b => b.classList.toggle('on', b.dataset.thtab === t));
   $('#thNewsPane')?.classList.toggle('hidden', t !== 'news');
   $('#thVisitPane')?.classList.toggle('hidden', t !== 'visit');
+  $('#thGuestPane')?.classList.toggle('hidden', t !== 'guestbook');
   if (t === 'visit') { renderVisitPane(); const inp = $('#visitCodeInput'); if (inp && !inp.value) inp.value = ''; }
+  if (t === 'guestbook') renderGuestbook();
 }
 function renderVisitPane() {
   const msg = $('#visitMsg');
@@ -5289,7 +5535,447 @@ function renderVisitPane() {
     wrap.appendChild(row);
   }
 }
-function openTownHall() { renderTownhall(); setThTab('news'); openModal('#mTownhall'); send({ t: 'townhall' }); }
+function openTownHall() { renderTownhall(); setThTab('news'); openModal('#mTownhall'); if (isMyVillage()) send({ t: 'townhall' }); else if (S.village?.townhall) S.townhall = S.village.townhall; }
+
+/* =========================================================
+   🤝 Phase 8 — 개인 마을 · 협동 5종 · 첫 시작 튜토리얼 · NPC 선제 상호작용
+   ========================================================= */
+const TUTORIAL_FALLBACK_STEPS = [
+  { icon: '🌾', title: '야외 밭 수확 · 걷기', text: '화면을 톡 누르면 그곳으로 걸어가요. 다 자란 밭 작물을 톡 누르면 바로 수확!' },
+  { icon: '🌿', title: '온실 화단 · 교배', text: '온실을 톡 누르면 화단에 씨앗을 심고 물을 줄 수 있어요.' },
+  { icon: '💬', title: '주민 대화 · 선물 · 의뢰판', text: '주민을 톡 누르면 대화와 선물을 나눠요.' },
+  { icon: '🚪', title: '친구 코드로 놀러가기', text: '마을회관의 🚪 놀러가기에 친구 코드를 넣어 친구 마을에 놀러 가요!' }
+];
+function tutorialDoneLocally() { try { return localStorage.getItem(STORAGE.tutorial) === '1'; } catch (e) { return false; } }
+function setTutorialDoneLocal() { try { localStorage.setItem(STORAGE.tutorial, '1'); } catch (e) { /* ignore */ } }
+function isTutorialOpen() { const el = $('#tutorial'); return !!el && !el.classList.contains('hidden'); }
+function tutorialSteps() { return (S.me?.tutorial?.steps && S.me.tutorial.steps.length) ? S.me.tutorial.steps : TUTORIAL_FALLBACK_STEPS; }
+function maybeStartTutorial() {
+  const t = S.me?.tutorial;
+  if (!t || t.done || tutorialDoneLocally()) return;
+  if (isTutorialOpen()) return;
+  S.tutorialStep = Math.max(0, Math.min(tutorialSteps().length - 1, Number(t.step) || 0));
+  renderTutorial();
+  $('#tutorial').classList.remove('hidden');
+  send({ t: 'tutorial_step', step: S.tutorialStep });
+  // 안내 NPC 토토 할머니가 플레이어 쪽으로 걸어온다
+  const guide = S.npcs.find(n => n.templateId === 'rabbit') || S.npcs[0];
+  if (guide) {
+    S.npcGuideId = guide.id;
+    S.npcApproach.set(guide.id, { mode: 'player', until: performance.now() + 15000, arrived: false, guide: true });
+  }
+}
+function renderTutorial() {
+  const steps = tutorialSteps();
+  const i = Math.max(0, Math.min(steps.length - 1, Number(S.tutorialStep) || 0));
+  S.tutorialStep = i;
+  const st = steps[i] || { icon: '🌱', title: '환영해요!', text: '포롱 온실 마을에 온 것을 환영해요!' };
+  const setT = (sel, v) => { const el = $(sel); if (el) el.textContent = v; };
+  setT('#tutStep', `${i + 1} / ${steps.length}`);
+  setT('#tutTitle', `${st.icon || '🌱'} ${st.title || ''}`);
+  setT('#tutText', st.text || '');
+  const last = i >= steps.length - 1;
+  setT('#tutNext', last ? '🎁 보상 받고 시작!' : '다음 →');
+  $('#tutReward')?.classList.toggle('hidden', !last);
+  const dots = $('#tutDots');
+  if (dots) dots.innerHTML = steps.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('');
+}
+function closeTutorial() {
+  const el = $('#tutorial'); if (el) el.classList.add('hidden');
+  if (S.npcGuideId) { S.npcApproach.delete(S.npcGuideId); S.npcGuideId = null; }
+}
+function tutorialNext() {
+  if (!isTutorialOpen()) return;
+  const total = tutorialSteps().length;
+  if (S.tutorialStep < total - 1) {
+    S.tutorialStep += 1;
+    renderTutorial();
+    send({ t: 'tutorial_step', step: S.tutorialStep });
+    sfxPlay('click');
+    return;
+  }
+  send({ t: 'tutorial_complete' });
+  setTutorialDoneLocal();
+  sfxPlay('fanfare');
+  closeTutorial();
+}
+function tutorialSkip() {
+  send({ t: 'tutorial_skip' });
+  setTutorialDoneLocal();
+  closeTutorial();
+  toast('튜토리얼을 건너뛰었어요. 언제든 천천히 둘러보세요!', '');
+}
+
+/* ---------- 🎯 반짝 협동 미션 바 · 🤝 참여자 ---------- */
+function fmtCoopTime(ms) {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+function renderCoopBar() {
+  const bar = $('#coopMissionBar');
+  if (!bar) return;
+  const m = coopViewNow()?.mission;
+  if (!m || !m.active) { bar.classList.add('hidden'); return; }
+  bar.classList.remove('hidden');
+  const t = $('#coopMissionTitle'); if (t) t.textContent = m.title || '반짝 협동 미션';
+  const pr = $('#coopMissionProg'); if (pr) pr.textContent = `${m.progress}/${m.goal}`;
+  const tm = $('#coopMissionTime'); if (tm) tm.textContent = fmtCoopTime(m.endsAt - serverNow());
+  bar.classList.toggle('done', m.progress >= m.goal);
+}
+function tickCoopUi() {
+  const bar = $('#coopMissionBar');
+  if (!bar || bar.classList.contains('hidden')) return;
+  const m = coopViewNow()?.mission;
+  if (!m || !m.active) { renderCoopBar(); return; }
+  const pr = $('#coopMissionProg'); if (pr) pr.textContent = `${m.progress}/${m.goal}`;
+  const tm = $('#coopMissionTime'); if (tm) tm.textContent = fmtCoopTime(m.endsAt - serverNow());
+}
+function renderCoopHere() {
+  const box = $('#coopHere');
+  if (!box || !S.me) return;
+  const occ = coopOccupants();
+  const cnt = $('#coopPeerCount');
+  if (cnt) cnt.textContent = occ.length > 1 ? `${occ.length}명 함께` : '혼자';
+  box.innerHTML = '';
+  for (const o of occ) {
+    const row = document.createElement('div');
+    row.className = 'coop-row' + (o.mine ? ' me' : '');
+    const role = isMyVillage()
+      ? (o.mine ? '집주인 · 나' : '손님')
+      : (o.id === S.village?.ownerPlayerId ? '집주인' : (o.mine ? '놀러 온 나' : '함께 온 친구'));
+    row.innerHTML = `<img class="coop-av" src="/assets/${escapeHtml(STYLE_SPRITE[o.style] || 'char_gardener')}.png" alt=""><b>${escapeHtml(o.nick)}</b><small>${role}</small>`;
+    if (!o.mine) {
+      const btns = document.createElement('span'); btns.className = 'coop-row-btns';
+      const bw = document.createElement('button'); bw.type = 'button'; bw.className = 'btn tiny green'; bw.textContent = '🎁 선물'; bw.dataset.giftTo = o.id;
+      bw.onclick = () => openGiftModal(o.id);
+      const bp = document.createElement('button'); bp.type = 'button'; bp.className = 'btn tiny'; bp.textContent = '📸'; bp.title = '나란히 기념사진'; bp.dataset.photoWith = o.id;
+      bp.onclick = () => takeGroupPhoto();
+      btns.append(bw, bp);
+      row.appendChild(btns);
+    }
+    box.appendChild(row);
+  }
+  if (occ.length <= 1) {
+    const hint = document.createElement('p');
+    hint.className = 'muted coop-hint';
+    hint.textContent = isMyVillage()
+      ? '친구가 친구 코드로 놀러 오면 함께 물을 주고, 선물하고, 협동 미션·보물찾기·기념사진을 즐겨요!'
+      : '집주인·친구와 함께 협동 미션·보물찾기·기념사진을 즐겨요!';
+    box.appendChild(hint);
+  }
+}
+
+/* ---------- 🎁 즉석 선물·재료 보내기 ---------- */
+const giftState = { toId: null, cat: 'crop', key: null, kind: null, itemKey: null, label: '', emoji: '', amount: 1 };
+function giftCropList() {
+  const crops = S.me?.garden?.crops || {};
+  const meta = new Map();
+  for (const c of CROP_LIST) meta.set(c.key, { name: c.name, emoji: c.emoji });
+  for (const r of (S.me?.garden?.rareOptions || [])) meta.set(r.key, { name: r.name, emoji: r.emoji });
+  const out = [];
+  for (const [k, info] of meta) {
+    const have = crops[k] || 0;
+    if (have > 0) out.push({ kind: 'crop', key: k, name: info.name, emoji: info.emoji, have });
+  }
+  return out;
+}
+function openGiftModal(toId) {
+  const peers = coopPeers();
+  if (!peers.length) { toast('같은 마을에 친구가 있어야 선물을 보낼 수 있어요! 친구 코드로 놀러 와 달라고 해 보세요.', 'bad'); return; }
+  giftState.toId = (toId && peers.some(p => p.id === toId)) ? toId : peers[0].id;
+  giftState.cat = ['crop', 'mat', 'gem'].includes(giftState.cat) ? giftState.cat : 'crop';
+  giftState.key = null; giftState.kind = null; giftState.itemKey = null; giftState.label = ''; giftState.emoji = '';
+  giftState.amount = 1;
+  renderGiftModal();
+  openModal('#mGift');
+}
+function renderGiftModal() {
+  const peers = coopPeers();
+  const tBox = $('#giftTargets');
+  if (!tBox) return;
+  tBox.innerHTML = '';
+  if (giftState.toId && !peers.some(p => p.id === giftState.toId)) giftState.toId = peers[0]?.id || null;
+  for (const p of peers) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'gift-target' + (p.id === giftState.toId ? ' on' : '');
+    b.dataset.giftTarget = p.id;
+    b.innerHTML = `<img src="/assets/${escapeHtml(STYLE_SPRITE[p.style] || 'char_gardener')}.png" alt=""><b>${escapeHtml(p.nick)}</b>`;
+    b.onclick = () => { giftState.toId = p.id; renderGiftModal(); };
+    tBox.appendChild(b);
+  }
+  const sub = $('#giftSub');
+  const target = peers.find(p => p.id === giftState.toId);
+  if (sub) sub.textContent = target ? `${target.nick} 님에게 바로 건네요` : '같은 마을 친구에게 바로 건네요';
+  $$('#giftCats .tab').forEach(b => b.classList.toggle('on', b.dataset.gcat === giftState.cat));
+  const grid = $('#giftGrid');
+  grid.innerHTML = '';
+  let items = [];
+  if (giftState.cat === 'crop') items = giftCropList();
+  else if (giftState.cat === 'mat') items = [
+    { kind: 'mat', key: 'wood', name: '목재', emoji: '🪵', have: S.me?.mats?.wood || 0 },
+    { kind: 'mat', key: 'stone', name: '돌', emoji: '🪨', have: S.me?.mats?.stone || 0 },
+    { kind: 'mat', key: 'seed', name: '꽃씨', emoji: '🌸', have: S.me?.mats?.seed || 0 }
+  ];
+  else items = [
+    { kind: 'gem', key: 'gem', name: '별빛 보석', emoji: '✦', have: S.me?.gems || 0 },
+    { kind: 'rareSeed', key: 'rareSeed', name: '희귀 씨앗', emoji: '🌰', have: S.me?.rareSeeds || 0 }
+  ];
+  if (!items.length) grid.innerHTML = '<p class="muted">보낼 수 있는 아이템이 없어요.</p>';
+  for (const it of items) {
+    const idKey = it.kind + ':' + it.key;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'gift-item' + (giftState.key === idKey ? ' on' : '') + (it.have <= 0 ? ' off' : '');
+    b.dataset.giftKey = idKey;
+    b.disabled = it.have <= 0;
+    b.innerHTML = `<span class="gi-emoji">${it.emoji}</span><b>${escapeHtml(it.name)}</b><small>${it.have}개</small>`;
+    b.onclick = () => {
+      giftState.key = idKey; giftState.kind = it.kind; giftState.itemKey = it.key; giftState.label = it.name; giftState.emoji = it.emoji;
+      renderGiftModal();
+    };
+    grid.appendChild(b);
+  }
+  $$('#mGift .amt-chip').forEach(b => b.classList.toggle('on', Number(b.dataset.amt) === giftState.amount));
+  const picked = $('#giftPicked');
+  if (picked) picked.textContent = giftState.key ? `${giftState.emoji} ${giftState.label} ×${giftState.amount}` : '보낼 아이템을 골라 주세요';
+  const sendBtn = $('#giftSendBtn');
+  if (sendBtn) sendBtn.disabled = !giftState.key || !giftState.toId;
+}
+function sendGift() {
+  if (!giftState.key || !giftState.toId) return;
+  send({ t: 'coop_gift', toId: giftState.toId, kind: giftState.kind, key: giftState.itemKey, amount: giftState.amount });
+  sfxPlay('click');
+  closeModal('#mGift');
+}
+
+/* ---------- 🌿 품앗이 물주기 ---------- */
+function openCoopWater() {
+  if (!S.me) return;
+  if (isMyVillage()) {
+    toast('품앗이 물주기는 친구 마을의 화분·밭에 물을 줄 수 있어요! 마을회관 🚪 놀러가기로 친구 마을에 가 보세요.', 'bad');
+    return;
+  }
+  renderCoopWater();
+  openModal('#mCoopWater');
+}
+function renderCoopWater() {
+  const box = $('#coopWaterList');
+  if (!box) return;
+  const wt = coopViewNow()?.waterTargets || { garden: [], farm: [] };
+  const owner = S.village?.ownerNick || '친구';
+  const daily = S.me?.coopDaily || { waterGiven: 0, limit: 5 };
+  const sub = $('#coopWaterSub');
+  if (sub) sub.textContent = `${owner}님의 화분·밭에 물을 줘요 · 오늘 보상 ${daily.waterGiven}/${daily.limit}`;
+  box.innerHTML = '';
+  const rows = [...(wt.garden || []), ...(wt.farm || [])];
+  if (!rows.length) { box.innerHTML = '<p class="muted">지금은 물을 줄 수 있는 자라는 작물이 없어요. 다 자란 작물은 수확을 기다리고 있어요!</p>'; return; }
+  for (const t of rows) {
+    const row = document.createElement('div');
+    row.className = 'water-row' + (t.helped ? ' helped' : '');
+    const sec = Math.ceil((t.leftMs || 0) / 1000);
+    const leftTxt = sec > 60 ? `${Math.ceil(sec / 60)}분` : `${sec}초`;
+    row.innerHTML = `<span class="wr-emoji">${t.emoji}</span><div class="wr-txt"><b>${escapeHtml(t.name)}</b><small>${t.kind === 'garden' ? `온실 화분 ${Number(t.idx) + 1}` : `야외 밭 (${t.x}, ${t.y})`} · ${leftTxt} 남음${t.helped ? ' · ✅ 품앗이 물 줬어요' : ''}</small></div>`;
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'btn tiny green';
+    b.textContent = t.helped ? '완료 ✓' : '💧 물 주기';
+    b.disabled = !!t.helped;
+    b.dataset.waterKey = `${t.kind}:${t.idx}`;
+    b.onclick = () => waterPlot(t);
+    row.appendChild(b);
+    box.appendChild(row);
+  }
+}
+function waterPlot(t) {
+  if (!t) return;
+  const go = () => send({ t: 'coop_water', plotKind: t.kind, idx: t.idx });
+  if (t.kind === 'garden') walkToTarget(GH_TILES, greenhouseStands(), go);
+  else walkToTarget([[t.x, t.y]], standTilesAround(t.x, t.y), go);
+  closeModal('#mCoopWater');
+  toast('💧 품앗이 물을 주러 걸어가요…', '');
+}
+
+/* ---------- 💎 광장 보물찾기 · 📸 기념사진 ---------- */
+function startCoopTreasure() {
+  if (coopOccupants().length < 2) { toast('💎 보물찾기는 같은 마을에 2명 이상 모였을 때 시작할 수 있어요! 친구 코드로 놀러 와 보세요.', 'bad'); return; }
+  send({ t: 'coop_treasure_start' });
+}
+function buildPhotoPostcard() {
+  const w = 900, h = 660;
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  const rr = (x, y, ww, hh, r) => { g.beginPath(); if (g.roundRect) g.roundRect(x, y, ww, hh, r); else g.rect(x, y, ww, hh); };
+  g.fillStyle = '#fdf6e6'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#8a5a36'; rr(18, 18, w - 36, h - 36, 30); g.fill();
+  g.fillStyle = '#c08851'; rr(24, 24, w - 48, h - 48, 26); g.fill();
+  g.fillStyle = '#fffbf0'; rr(36, 36, w - 72, h - 72, 22); g.fill();
+  g.strokeStyle = '#d9b98a'; g.lineWidth = 3; g.setLineDash([9, 7]); rr(46, 46, w - 92, h - 92, 16); g.stroke(); g.setLineDash([]);
+  const px = 60, py = 60, pw = w - 120, ph = 442;
+  g.save(); rr(px, py, pw, ph, 12); g.clip();
+  const cw = canvas.width, chh = canvas.height;
+  if (cw && chh) {
+    const targetAspect = pw / ph;
+    let sw = cw, sh = Math.round(cw / targetAspect);
+    if (sh > chh) { sh = chh; sw = Math.round(chh * targetAspect); }
+    const sx = Math.round((cw - sw) / 2), sy = Math.round((chh - sh) / 2);
+    g.drawImage(canvas, sx, sy, sw, sh, px, py, pw, ph);
+  } else { g.fillStyle = '#a2ae4e'; g.fillRect(px, py, pw, ph); }
+  g.restore();
+  g.strokeStyle = '#7a4f28'; g.lineWidth = 5; rr(px, py, pw, ph, 12); g.stroke();
+  const names = coopOccupants().map(o => o.nick);
+  const d = new Date(); const pad = n => String(n).padStart(2, '0');
+  const dateStr = `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  g.fillStyle = '#4a2f18'; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  g.font = '900 34px "Pretendard","Noto Sans KR",system-ui,sans-serif';
+  g.fillText('포롱 온실 마을 · 기념사진', 66, 558);
+  g.font = '700 20px "Pretendard","Noto Sans KR",system-ui,sans-serif';
+  g.fillStyle = '#6a4a2e';
+  g.fillText(`함께: ${names.join(' · ')}`, 66, 594);
+  g.fillText(dateStr, 66, 623);
+  g.save(); g.translate(w - 112, 588); g.rotate(-0.18);
+  g.fillStyle = 'rgba(247,167,194,0.9)'; g.beginPath(); g.arc(0, 0, 46, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = '#7a3b55'; g.lineWidth = 4; g.beginPath(); g.arc(0, 0, 46, 0, Math.PI * 2); g.stroke();
+  g.beginPath(); g.arc(0, 0, 36, 0, Math.PI * 2); g.lineWidth = 2; g.stroke();
+  g.font = '40px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.fillText('🌿', 0, 2);
+  g.restore();
+  return c;
+}
+function takeGroupPhoto() {
+  if (!S.me) return;
+  const c = buildPhotoPostcard();
+  try { S.lastPhoto = c.toDataURL('image/png'); } catch (e) { S.lastPhoto = null; }
+  const img = $('#photoImg'); if (img && S.lastPhoto) img.src = S.lastPhoto;
+  const names = coopOccupants().map(o => o.nick);
+  const sub = $('#photoSub'); if (sub) sub.textContent = `${names.length}명이 나란히 · ${names.join(' · ')}`;
+  const foot = $('#photoFoot'); if (foot) foot.textContent = '폴라로이드 엽서 완성! PNG로 저장하고, 방명록에 날짜·닉네임·스탬프가 찍혔어요.';
+  openModal('#mPhoto');
+  sfxPlay('fanfare');
+  send({ t: 'coop_photo' });
+}
+function downloadPhoto() {
+  if (!S.lastPhoto) return;
+  const a = document.createElement('a');
+  const d = new Date(); const pad = n => String(n).padStart(2, '0');
+  a.href = S.lastPhoto;
+  a.download = `porong-postcard-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.png`;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  toast('📥 폴라로이드 엽서 PNG를 저장했어요!', 'good');
+}
+
+/* ---------- 📖 방명록 (마을회관 탭) ---------- */
+function renderGuestbook() {
+  const sum = $('#thGuestSummary');
+  const list = $('#thGuestList');
+  if (!sum || !list) return;
+  const gb = S.village?.coop?.guestbook || { total: 0, entries: [] };
+  const who = S.village?.ownerNick || S.me?.nick || '';
+  sum.innerHTML = `📖 <b>${escapeHtml(who)}</b> 마을 방명록 · <b>${gb.total || 0}개</b> 스탬프 <span class="muted">기념사진을 찍으면 날짜·닉네임·스탬프가 자동으로 찍혀요</span>`;
+  list.innerHTML = '';
+  const entries = gb.entries || [];
+  if (!entries.length) { list.innerHTML = '<p class="muted">아직 방명록이 비어 있어요. 👥 참여자 탭의 📸 기념사진을 찍어 보세요!</p>'; return; }
+  for (const e of entries) {
+    const row = document.createElement('div');
+    row.className = 'gb-row';
+    row.innerHTML = `<span class="gb-stamp">${e.stamp || '🌿'}</span><div class="gb-txt"><b>${escapeHtml(e.nick)}</b><small>${escapeHtml(e.msg || '')}</small></div><time>${escapeHtml(e.date || '')}</time>`;
+    list.appendChild(row);
+  }
+}
+
+/* ---------- 🗣 주민 NPC 선제 접근 ---------- */
+function anyModalOpen() { return !!document.querySelector('.modal.open') || isTutorialOpen(); }
+function stripSpeaker(text) { return String(text || '').replace(/^[^:]+:\s*/, ''); }
+function startNpcApproach(ask) {
+  if (!ask) return;
+  S.npcApproach.set(ask.npcId, { mode: 'player', until: performance.now() + 22000, arrived: false, askId: ask.id });
+  // 다가오는 주민이 화면 밖에서 걸어와 말풍선이 잘리지 않도록, 플레이어를 화면 가운데보다 살짝 아래로 맞춘다
+  // (위쪽 상단 HUD·액션 바와 말풍선이 겹치지 않게 위쪽 여유를 둔다)
+  const pl = tileScreen(S.pos.x, S.pos.y, 0);
+  S.cam.x = pl.sx;
+  S.cam.y = pl.sy - 22;
+  clampCamera();
+}
+function flushPendingAsk() {
+  if (!S.pendingAsk) return;
+  if (anyModalOpen()) return;
+  const ask = S.pendingAsk;
+  if (S.npcAsk && (S.npcAsk.id !== ask.id || (ask.expiresAt && serverNow() > ask.expiresAt))) { S.pendingAsk = null; return; }
+  S.pendingAsk = null;
+  startNpcApproach(ask);
+}
+function askBubbleText(ask) {
+  if (!ask) return '';
+  if (ask.kind === 'quiz') return '❓ 잠깐 퀴즈 하나! (탭)';
+  if (ask.kind === 'cheer') return '💛 응원의 선물이란다! (탭)';
+  if (ask.kind === 'favor') return '🙏 잠깐 부탁이 있어! (탭)';
+  return '👋 안녕! 잠깐 인사해요 (탭)';
+}
+function onNpcArrived(n, ap) {
+  const ask = S.npcAsk;
+  if (ask && ask.npcId === n.id && (!ap.askId || ap.askId === ask.id)) {
+    S.npcBubbles.set(n.id, { text: askBubbleText(ask), askId: ask.id, until: performance.now() + 18000 });
+    sfxPlay('dialogue');
+  } else if (ap.guide) {
+    S.npcBubbles.set(n.id, { text: '어서 오렴! 마을 구경을 도와줄게~', until: performance.now() + 9000 });
+  }
+}
+function openNpcAsk() {
+  const ask = S.npcAsk;
+  if (!ask) return;
+  const title = $('#askTitle'); if (title) title.textContent = `${ask.npcName || '주민'}의 말 걸기`;
+  const sub = $('#askSub'); if (sub) sub.textContent = ask.kind === 'quiz' ? '소소한 퀴즈 · 맞히면 선물 🪙+10' : '먼저 다가와 말을 걸었어요 · 🪙+10';
+  const port = $('#askPortrait'); if (port) port.src = `/assets/${ask.npcSprite || 'npc_rabbit'}.png`;
+  const line = $('#askLine'); if (line) line.textContent = stripSpeaker(ask.line || ask.question || '');
+  const box = $('#askOptions');
+  if (!box) return;
+  box.innerHTML = '';
+  if (ask.kind === 'quiz' && Array.isArray(ask.options)) {
+    ask.options.forEach((opt, i) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'btn small ask-opt'; b.dataset.choice = i; b.textContent = opt;
+      b.onclick = () => { send({ t: 'npc_ask_respond', id: ask.id, choice: i }); closeModal('#mNpcAsk'); };
+      box.appendChild(b);
+    });
+  } else {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'btn small green ask-opt'; b.dataset.choice = 'accept';
+    b.textContent = ask.kind === 'cheer' ? '🎁 응원 선물 받기 (🪙+10)' : ask.kind === 'favor' ? '🙌 도와줄게요! (🪙+10)' : '👋 반가워요! (🪙+10)';
+    b.onclick = () => { send({ t: 'npc_ask_respond', id: ask.id, choice: 'accept' }); closeModal('#mNpcAsk'); };
+    box.appendChild(b);
+  }
+  openModal('#mNpcAsk');
+}
+function remoteHitAt(px, py) {
+  let best = null;
+  for (const pr of S.presence) {
+    if (!S.me || pr.id === S.me.id || presenceKey(pr) !== curVillageKey()) continue;
+    const rm = S.remotes.get(pr.id) || { x: pr.x, y: pr.y };
+    const { sx, sy } = tileScreen(rm.x, rm.y, 0);
+    const d = Math.hypot(px - sx, py - (sy + 2));
+    if (d < 17 && (!best || d < best.dist)) best = { pr, dist: d };
+  }
+  return best;
+}
+function tapChest(ch) {
+  if (!ch || ch.opened) return;
+  walkToTarget([[ch.x, ch.y]], standTilesAround(ch.x, ch.y), () => send({ t: 'coop_treasure_open', chestId: ch.id }));
+}
+function initCoopUi() {
+  const on = (sel, ev, fn) => { const el = $(sel); if (el) el.addEventListener(ev, fn); };
+  on('#btnCoopWater', 'click', openCoopWater);
+  on('#btnCoopGift', 'click', () => openGiftModal(null));
+  on('#btnCoopPhoto', 'click', takeGroupPhoto);
+  on('#btnCoopTreasure', 'click', startCoopTreasure);
+  on('#giftSendBtn', 'click', sendGift);
+  $$('#giftCats .tab').forEach(b => b.addEventListener('click', () => {
+    giftState.cat = b.dataset.gcat;
+    giftState.key = null; giftState.kind = null; giftState.itemKey = null; giftState.label = ''; giftState.emoji = '';
+    renderGiftModal();
+  }));
+  $$('#mGift .amt-chip').forEach(b => b.addEventListener('click', () => { giftState.amount = Number(b.dataset.amt) || 1; renderGiftModal(); }));
+  on('#photoDownload', 'click', downloadPhoto);
+  on('#tutNext', 'click', tutorialNext);
+  on('#tutSkip', 'click', tutorialSkip);
+}
 
 /* =========================================================
    🌦️ 환경 — 시간대 · 계절 · 위치 기반 실제 날씨(옵트인)
@@ -6403,6 +7089,20 @@ function audioInit() {
   on('#setSfxVol', 'input', e => setSfxVol(Number(e.target.value) / 100));
 }
 
+/* ?room=CODE — 테스트용 방 코드 입장 호환 (로비 고급 옵션에 채워 두고 펼쳐 둔다) */
+function initRoomParam() {
+  try {
+    const params = new URLSearchParams(location.search);
+    const room = String(params.get('room') || '').trim().toUpperCase();
+    if (!room) return;
+    const inp = $('#roomCode');
+    if (inp) inp.value = room;
+    const det = $('#roomAdv');
+    if (det) det.open = true;
+    lobbyProfile.room = room;
+  } catch (e) { /* ignore */ }
+}
+
 /* ---------- 부팅 ---------- */
 function boot() {
   loadArt();
@@ -6414,6 +7114,7 @@ function boot() {
   dockCloseButtons();
   buildToolbar();
   initOrientation();
+  initRoomParam();
   initVisitParam();
   initJoinScreen();
   initSplash();
@@ -6438,7 +7139,7 @@ function boot() {
     $('#roomCode').value = room || 'PORONG-HOME';
     const saved = loadProfile() || {};
     api('/api/join', {
-      room: room || 'PORONG-HOME',
+      room: room || undefined,
       token,
       nick: saved.nick || undefined,
       style: saved.style || undefined,
@@ -6595,6 +7296,22 @@ window.__porong = {
   rollLobbyCharacter, get lobbyJob() { return lobbyJob; },
   get lobbyStyle() { return lobbyStyle; },
   invitePayload, copyInvite, updateVisitBar, setThTab, renderVisitPane, normalizeFriendCode,
+  /* 🤝 Phase 8 검수 훅 — 협동 · 튜토리얼 · NPC 선제 접근 */
+  get coop() { return coopViewNow(); },
+  get coopPeers() { return coopPeers(); },
+  get coopOccupants() { return coopOccupants(); },
+  get tutorialOpen() { return isTutorialOpen(); },
+  get tutorialStep() { return S.tutorialStep; },
+  get npcAsk() { return S.npcAsk; },
+  get npcApproach() { return S.npcApproach; },
+  get lastGiftIn() { return S.lastGiftIn; },
+  get lastPhoto() { return S.lastPhoto; },
+  get tutorialDoneLocal() { return tutorialDoneLocally(); },
+  villageKeyOf, curVillageKey, isMyVillage, presenceKey, msgOwnerIsHere,
+  maybeStartTutorial, tutorialNext, tutorialSkip, renderCoopBar, renderCoopHere, renderGuestbook,
+  openGiftModal, renderGiftModal, sendGift, openCoopWater, renderCoopWater, waterPlot,
+  startCoopTreasure, takeGroupPhoto, buildPhotoPostcard, downloadPhoto, openNpcAsk, renderTutorial,
+  buildPhotoPostcardUrl() { try { return buildPhotoPostcard().toDataURL('image/png'); } catch (e) { return null; } },
   /* 🌦️ 날씨·시간대 & 🎵 오디오 검수 훅 */
   get fences() { return FENCE_INFO; },
   drawWalkSprite, charSprite, drawCharAt, groundShadow,

@@ -964,6 +964,13 @@ export function initNpcState(map, seed, now = Date.now()) {
   })();
   const pool = NPC_TEMPLATES.map(t => t.id);
   for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+  // 안내 NPC '토토 할머니'(rabbit)와 키 큰 NPC '피오나'(painter → char_florist)는 첫 마을 주민 8명에 항상 포함한다
+  const putInFirst8 = (id, slot) => {
+    const at = pool.indexOf(id);
+    if (at > 7) { const j = Math.min(slot, 7); [pool[j], pool[at]] = [pool[at], pool[j]]; }
+  };
+  putInFirst8('rabbit', 0);
+  putInFirst8('painter', 1);
   const houses = (map.buildings || []).filter(b => b.kind === 'house');
   const npcs = [];
   houses.forEach((h, i) => {

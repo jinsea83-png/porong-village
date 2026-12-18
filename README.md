@@ -91,18 +91,29 @@ curl localhost:4173/api/health
 | `NODE_RESPAWN_SEC` | `30` | 채집 노드 리스폰 |
 | `TREE_COOLDOWN_SEC` | `30` | 나무 흔들기 수확 쿨다운 |
 | `NPC_PROACTIVE_SEC` | `120` | 호감도 +50 이상 이웃이 먼저 말 걸고 선물하는 주기(초) |
-| `NPC_TEST_HOOKS` | (꺼짐) | `1` 이면 E2E 용 `npc_day`(KST 날짜 넘기기) 훅 허용 — 운영 환경에선 켜지 않음 |
+| `NPC_TEST_HOOKS` | (꺼짐) | `1` 이면 E2E·UI 검수용 `npc_day`(KST 날짜 넘기기)·`npc_approach_now`(즉시 선제 접근) 훅 허용 — 운영 환경에선 켜지 않음 |
+| `COOP_MISSION_SEC` | `300` | 반짝 협동 미션 제한 시간(초) |
+| `COOP_MISSION_COOLDOWN_SEC` | `8` | 협동 미션 종료 후 다음 자동 시작까지 쿨다운(초) |
+| `COOP_TREASURE_SEC` | `120` | 광장 보물찾기 한 판 시간(초) |
+| `COOP_TREASURE_COOLDOWN_SEC` | `3` | 보물찾기 종료 후 재시작 쿨다운(초) |
+| `NPC_APPROACH_SEC` | `75` | 주민 NPC가 먼저 다가와 말 거는 주기(초) |
+| `NPC_FIRST_APPROACH_SEC` | `6` | 접속(튜토리얼 완료) 후 첫 선제 접근까지(초) |
+| `NPC_ASK_TTL_SEC` | `30` | 선제 접근 제안(인사·퀴즈·부탁·응원 선물) 유효 시간(초) |
 
 ## 테스트
 
 ```bash
-npm test                       # Node E2E (입장·토큰만료·48×48 지형·건물 10채·주민 NPC 8명·대화 호감도 상승/하락·선물·+50 먼저 말 걸기/우편함 선물·파티·−100 이사/빈집·다음 날 새 이웃·채팅·테라포밍·채집/수확·온실 화단·미션/출석·소식꾼·나가기)
-python3 test/ui_test.py        # Playwright (뷰포트 6종·48×48 전체 보기 핏·건물/주민 NPC 탭→모달·상점 선물 탭·마을회관·미션/출석 모달 넘침 없음·온실 안·공사 pill·강제 가로 회전·줌/팬/핀치·접이식 메뉴·PWA manifest·3인 실시간)
-python3 test/ui_flow.py        # Playwright (스플래시→로비·상점 선물 구매·마을회관·NPC 대화/선물·우편함·공사 pill·미션 보상·출석 체크·채팅·설정·재접속·만료 토큰 로비 복귀·나가기, 412×915 세로 폰)
+npm test                       # Node E2E (입장·토큰만료·48×48 지형·건물 10채·주민 NPC 8명·대화 호감도·선물·파티·채팅·테라포밍·채집/수확·온실·밭·미션/출석·소식꾼·나가기 + Phase 8 개인 마을·협동 5종·NPC 선제 접근·튜토리얼)
+python3 test/ui_test.py        # Playwright (뷰포트 6종·48×48 전체 보기 핏·건물/NPC 탭→모달·상점·마을회관·미션·온실·공사·강제 가로 회전·줌/팬/핀치·PWA·3인 실시간 + Phase 8 로비/튜토리얼/협동 패널·물주기·선물·보물찾기·기념사진·방명록·NPC 선제 접근)
+python3 test/ui_flow.py        # Playwright (스플래시→로비·상점·마을회관·NPC 대화·우편함·공사·미션·출석·채팅·설정·재접속·만료 토큰·나가기 + Phase 8 개인 마을 시작·튜토리얼·협동 패널·기념사진·방명록·NPC 접근, 412×915 세로 폰)
 python3 test/remote_smoke.py   # 배포 서버 HTTPS/WSS 스모크 (실행 전 서버가 떠 있어야 함: BASE 환경변수)
 ```
 `ui_test.py`·`ui_flow.py`는 서버가 떠 있는 상태에서 실행합니다(`BASE` 환경변수로 주소 지정).
-로컬 검수 결과: **E2E 301/301 · UI 944/944(뷰포트 781(기본 767 + 데스크톱 14) + 나머지 163) · 플로우 85/85 · 원격 스모크 109/109 통과** (2026-12-18 · Phase 7 + UI 겹침 핫픽스). 긴 검수를 나눌 때는 `UI_PART=viewports` 와 함께 `UI_VPS=phone360,phone412,tablet768` 처럼 뷰포트를 골라 나눠 돌릴 수 있음 (`UI_VPS=desktop` 이면 1024×600·1440×900 데스크톱 검사만 실행)
+Phase 8 의 NPC 선제 접근 검사는 즉시 훅(`npc_approach_now`)을 쓰므로 `NPC_TEST_HOOKS=1` 로 서버를 띄워 주세요. 기존 NPC 대화 검사와 겹치지 않게 배경 접근 타이머는 길게 두는 걸 권장합니다:
+```bash
+NPC_TEST_HOOKS=1 NPC_APPROACH_SEC=99999 NPC_FIRST_APPROACH_SEC=99999 NPC_PROACTIVE_SEC=99999 PORT=4322 node server.js
+```
+로컬 검수 결과: **E2E 352/352 · UI 994/994(뷰포트 781 + 나머지 213) · 플로우 100/100 · 원격 스모크 135/135 통과** (2026-12-18 · Phase 8: 개인 고유 마을·협동 5종·NPC 선제 접근·첫 시작 튜토리얼). 긴 검수를 나눌 때는 `UI_PART=viewports` 와 함께 `UI_VPS=phone360,phone412,tablet768` 처럼 뷰포트를 골라 나눠 돌릴 수 있음 (`UI_VPS=desktop` 이면 1024×600·1440×900 데스크톱 검사만 실행)
 
 ## API
 
@@ -113,10 +124,10 @@ python3 test/remote_smoke.py   # 배포 서버 HTTPS/WSS 스모크 (실행 전 �
 | `GET /api/room/:code` | 방의 참가자 목록 (`id, nick, style, relationship, presetName`) |
 | `GET /api/friend/:code` | 친구 코드(`PRG-XXXX`) → 친구 닉네임·방·마을 이름 (없으면 404 `no-friend`) |
 | `GET /?visit=PRG-XXXX` | 동적 OpenGraph 메타(친구 코드 초대 제목·설명·`og:image` `/assets/og-share.png`·`twitter:card`)가 들어간 첫 화면 |
-| `POST /api/join` | `{room, nick, style, avatar, token?}` → 토큰 + 초기 스냅샷. 모르는 `token` 이면 `404 {code:'token-expired'}` (손님 생성 안 함) |
+| `POST /api/join` | `{room, nick, style, avatar, token?}` → 토큰 + 초기 스냅샷. **`room` 을 비우면 이 유저만의 고유 마을(`V-XXXXXX` · `personal:true`)이 자동 생성**되고, `room` 을 직접 주면(테스트 호환·`?room=CODE`) 그 방으로 입장. 모르는 `token` 이면 `404 {code:'token-expired'}` (손님 생성 안 함) |
 | `POST /api/leave` | `{room, token}` → 방에서 참가자 제거 |
 | `GET /manifest.json` | PWA 매니페스트 (`orientation: landscape`, `display: fullscreen`) |
-| `WS /ws?token=…&room=…` | 실시간 동기화 (`move`·`chat`·`terra`·`gather`·`tree`·`harvest`·`dispatch`·`greet`·`profile`·`claim`·`checkin`·`plant`·`tend`·`crop`·`npc_talk`·`npc_choice`·`npc_gift`·`npc_claim`·`party`·`townhall`·**`visit_code`**·**`gh_preset`**·**`gh_upgrade`**·**`requests`**·**`request_deliver`**·**`request_claim`**·**`letters`**) — `gather`·`tree`·`harvest`·`plant`·`crop`·`gh_upgrade` 은 서버가 현재 위치의 인접(≤1.6타일)과 물을 피한 도달 가능성을 검증, `npc_talk`·`npc_gift` 는 NPC 문 앞 2.8타일 이내 검증. `breed`·`farm_harvest` 는 클라이언트가 알린 날씨·시간대(허용값만)로 프리셋/분위기 보너스를 계산. `npc_talk`·`npc_choice` 응답에는 `dailyGain·dailyRemaining·capped·capNotice` 가 포함되고, 호감도 +200 달성 시 `letter-achieved` 이벤트와 우편함 `letter` 알림 → `npc_claim` 이 `letter-open` 이벤트로 편지를 도감에 보관·열람. `visit_code` 는 친구 코드로 같은 방·다른 방(`방코드:playerId`) 친구 마을에 놀러 가고, 그곳 주민과도 대화할 수 있다 |
+| `WS /ws?token=…&room=…` | 실시간 동기화 (`move`·`chat`·`terra`·`gather`·`tree`·`harvest`·`dispatch`·`greet`·`profile`·`claim`·`checkin`·`plant`·`tend`·`crop`·`npc_talk`·`npc_choice`·`npc_gift`·`npc_claim`·`party`·`townhall`·**`visit_code`**·**`gh_preset`**·**`gh_upgrade`**·**`requests`**·**`request_deliver`**·**`request_claim`**·**`letters`**) — `gather`·`tree`·`harvest`·`plant`·`crop`·`gh_upgrade` 은 서버가 현재 위치의 인접(≤1.6타일)과 물을 피한 도달 가능성을 검증, `npc_talk`·`npc_gift` 는 NPC 문 앞 2.8타일 이내 검증. `breed`·`farm_harvest` 는 클라이언트가 알린 날씨·시간대(허용값만)로 프리셋/분위기 보너스를 계산. `npc_talk`·`npc_choice` 응답에는 `dailyGain·dailyRemaining·capped·capNotice` 가 포함되고, 호감도 +200 달성 시 `letter-achieved` 이벤트와 우편함 `letter` 알림 → `npc_claim` 이 `letter-open` 이벤트로 편지를 도감에 보관·열람. `visit_code` 는 친구 코드로 같은 방·다른 방(`방코드:playerId`) 친구 마을에 놀러 가고, 그곳 주민과도 대화할 수 있다. **Phase 8 협동 메시지**: `coop_water`(품앗이 물주기, 하루 5회 🪙+10 🌸+2) · `coop_gift`(즉석 선물·재료) · `coop_mission_start`(반짝 협동 미션, 2명 이상 자동 시작) · `coop_treasure_start`/`coop_treasure_open`(광장 보물찾기 상자 3개) · `coop_photo`(나란히 기념사진 → 방명록 스탬프) · `tutorial_step`/`tutorial_complete`/`tutorial_skip`(첫 시작 튜토리얼·환영 보상 🪙+100 🪵+20 🌸+15 🌰+1) · `npc_ask_respond`(주민 선제 제안 응답 🪙+10). 놀러 간 친구 마을에서도 집주인의 밭·나무·자재를 함께 거둘 수 있다(보상은 일한 사람에게). |
 
 ## 알려진 MVP 한계
 

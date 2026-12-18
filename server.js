@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  loadState, saveNow, getState, getRoom, joinRoom, leaveRoom, findPlayer, snapshotFor, villageView,
+  loadState, saveNow, saveSoon, getState, getRoom, joinRoom, leaveRoom, findPlayer, snapshotFor, villageView,
   meView, say, gather, harvestTree, harvest, terraform, undo, shop, dispatch, greet, tick,
   profile, publicPlayers, CONFIG, PRESETS, PRESET_ORDER, OPS, MAT_INFO,
   STYLE_INFO, STYLE_ORDER, NICK_SUGGESTIONS, JOB_POOL,
@@ -21,6 +21,11 @@ import {
   visitByCode, findPlayerByFriendCode, normalizeFriendCode, resolvePlace
 } from './src/world.js';
 import { START_POS, MAP_N, MAP_TILES, blockCount } from './src/terrain.js';
+import {
+  COOP, coopMeta, coopView, missionNote, missionStart, missionTick, missionView, treasureOpen, treasureStart, treasureTick,
+  waterApply, giftApply, guestbookView, photoStamp, npcAskCreate, npcAskAnswer,
+  tutorialSetStep, tutorialComplete, tutorialSkip, tutorialView, TUTORIAL_REWARD_TEXT
+} from './src/coop.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -72,6 +77,7 @@ app.get('/api/meta', (req, res) => {
     attendDays: ATTEND_DAYS,
     nickSuggestions: NICK_SUGGESTIONS,
     npcs: npcMeta(),
+    coop: coopMeta(),
     config: {
       dispatchCost: CONFIG.dispatchCost,
       dispatchDurationMs: CONFIG.dispatchDurationMs,
@@ -99,7 +105,8 @@ app.get('/api/room/:code', (req, res) => {
 
 app.post('/api/join', (req, res) => {
   const { room, nick, style, avatar, job, token } = req.body || {};
-  const out = joinRoom({ room: room || CONFIG.defaultRoom, nick, style, avatar, job, token });
+  // 방 코드를 주지 않으면 이 유저만의 고유 마을이 자동으로 만들어진다. 방 코드를 직접 주면(테스트 호환·?room=CODE) 그 방으로.
+  const out = joinRoom({ room, nick, style, avatar, job, token });
   if (!out.ok) {
     const status = out.code === 'token-expired' ? 404 : out.code === 'room-full' ? 409 : 400;
     return res.status(status).json(out);
@@ -110,7 +117,8 @@ app.post('/api/join', (req, res) => {
     ok: true,
     token: out.player.token,
     playerId: out.player.id,
-    room: { code: r.code, name: r.name },
+    room: { code: r.code, name: r.name, personal: !!r.personal },
+    personal: !!out.personal,
     resumed: out.resumed,
     snapshot: snapshotFor(r, out.player, out.player.id)
   });
@@ -134,7 +142,7 @@ app.post('/api/leave', (req, res) => {
   }
   const r = getRoom(code);
   if (r) {
-    broadcastRoom(r.code, { t: 'presence', presence: roomPresences(r.code), players: publicPlayers(r) });
+    pushPresence();
     broadcastRoom(r.code, { t: 'toast', text: `${out.nick} 님이 마을을 나갔어요.` });
   }
   saveNow();
@@ -227,13 +235,21 @@ const roomOf = new Map(); // playerId -> roomCode
 function presenceView(pid) {
   const pr = presence.get(pid);
   if (!pr) return null;
-  return { id: pid, place: pr.place, x: +pr.x.toFixed(2), y: +pr.y.toFixed(2), dir: pr.dir, emote: pr.emote || null, moving: !!pr.moving };
+  const rc = roomOf.get(pid) || null;
+  const rm = rc ? getRoom(rc) : null;
+  const pl = rm && rm.players ? rm.players[pid] : null;
+  return {
+    id: pid, place: pr.place, room: rc,
+    nick: pl ? pl.nick : '', style: pl ? pl.style : 'traveler', avatar: pl ? pl.avatar : null, job: pl ? (pl.job || '') : '',
+    x: +pr.x.toFixed(2), y: +pr.y.toFixed(2), dir: pr.dir, emote: pr.emote || null, moving: !!pr.moving
+  };
 }
 
-function roomPresences(code) {
+/** 지금 접속 중인 모든 사람의 위치(마을 단위로 클라이언트가 걸러 쓴다 — 개인 마을 간 방문 협동용) */
+function roomPresences() {
   const out = [];
   for (const [pid, pr] of presence) {
-    if (roomOf.get(pid) === code && pr.sockets.size > 0) out.push(presenceView(pid));
+    if (pr.sockets.size > 0) out.push(presenceView(pid));
   }
   return out;
 }
@@ -260,16 +276,97 @@ function broadcastRoom(roomCode, obj, exceptWs) {
   }
 }
 
+/* 마을(village) = "방코드:주인 playerId". 같은 방이면 place 가 그냥 playerId, 다른 방에서 놀러 왔으면 "방코드:playerId" */
+function placeVkey(roomCode, placeId) {
+  const s = String(placeId == null ? '' : placeId);
+  const i = s.indexOf(':');
+  if (i > 0) return `${s.slice(0, i).toUpperCase()}:${s.slice(i + 1)}`;
+  return `${String(roomCode || '').toUpperCase()}:${s}`;
+}
+function canonicalPlaceOf(pid) {
+  const pr = presence.get(pid);
+  if (!pr) return null;
+  const rc = roomOf.get(pid);
+  if (!rc) return null;
+  return placeVkey(rc, pr.place || pid);
+}
+
+/** 같은 마을에 있는 모든 접속 소켓에 보낸다 (같은 방 + 다른 방에서 놀러 온 사람 모두) */
 function broadcastPlace(roomCode, placeId, obj, exceptWs) {
+  const vkey = placeVkey(roomCode, placeId);
   for (const ws of wss.clients) {
     if (ws.readyState !== 1) continue;
-    if (ws.roomCode !== roomCode) continue;
     if (exceptWs && ws === exceptWs) continue;
-    const pr = presence.get(ws.playerId);
-    if (!pr) continue;
-    if (pr.place !== placeId) continue;
-    send(ws, obj);
+    if (canonicalPlaceOf(ws.playerId) === vkey) send(ws, obj);
   }
+}
+
+function sendToVillage(vkey, obj) {
+  for (const ws of wss.clients) {
+    if (ws.readyState !== 1) continue;
+    if (canonicalPlaceOf(ws.playerId) === vkey) send(ws, obj);
+  }
+}
+
+/** 접속 중인 모두에게 각자의 홈 방 기준 players 와 함께 presence 를 보낸다 */
+function pushPresence() {
+  const pres = roomPresences();
+  for (const ws of wss.clients) {
+    if (ws.readyState !== 1) continue;
+    const r = getRoom(ws.roomCode);
+    if (!r) continue;
+    send(ws, { t: 'presence', presence: pres, players: publicPlayers(r) });
+  }
+}
+
+/** 그 소켓이 지금 서 있는 마을 해석 — { homeRoom, room, owner, key, vkey, prs } */
+function resolveSocketVillage(ws) {
+  const pid = ws.playerId;
+  const prs = presence.get(pid);
+  const rc = roomOf.get(pid);
+  const homeRoom = rc ? getRoom(rc) : null;
+  if (!prs || !homeRoom) return null;
+  const res = resolvePlace(homeRoom, prs.place || pid);
+  if (!res || !res.owner) return null;
+  return { homeRoom, homeRoomCode: homeRoom.code, prs, room: res.room, owner: res.owner, key: res.key, vkey: `${res.room.code}:${res.owner.id}` };
+}
+
+/** 한 마을(vkey)에 지금 접속해 있는 사람들 */
+function occupantsOfVkey(vkey) {
+  const out = [];
+  for (const [pid, pr] of presence) {
+    if (!pr || pr.sockets.size === 0) continue;
+    if (canonicalPlaceOf(pid) !== vkey) continue;
+    const rc = roomOf.get(pid);
+    const hr = rc ? getRoom(rc) : null;
+    const player = hr && hr.players ? hr.players[pid] : null;
+    if (!player) continue;
+    out.push({ id: pid, nick: player.nick, player, homeRoom: hr, homeRoomCode: hr.code, prs: pr, place: pr.place });
+  }
+  return out;
+}
+
+/** 마을 점유자 모두에게 각자의 화면 기준으로 village 뷰를 보낸다 */
+function pushVillageToOccupants(vkey) {
+  for (const o of occupantsOfVkey(vkey)) {
+    const res = resolvePlace(o.homeRoom, o.place);
+    if (!res) continue;
+    sendToPlayer(o.homeRoomCode, o.id, { t: 'village', village: villageView(o.homeRoom, o.place) });
+  }
+}
+
+/** 가벼운 협동 뷰(coop)만 다시 보내기 — 품앗이 물주기 대상·방명록·미션/보물 상태를 기존 점유자 화면에 맞춘다 */
+function pushCoopToOccupants(vkey) {
+  if (!vkey) return;
+  for (const o of occupantsOfVkey(vkey)) {
+    const res = resolvePlace(o.homeRoom, o.place);
+    if (!res || !res.owner) continue;
+    sendToPlayer(o.homeRoomCode, o.id, { t: 'coop', coop: coopView(res.owner) });
+  }
+}
+function pushCoopForSocket(ws) {
+  const v = resolveSocketVillage(ws);
+  if (v) pushCoopToOccupants(v.vkey);
 }
 
 function dispatchEvents(events, roomCode) {
@@ -280,6 +377,150 @@ function dispatchEvents(events, roomCode) {
     else if (ev.room || ev.toAll) broadcastRoom(code, ev.msg);
   }
 }
+
+/** 채팅은 같은 방 전체 + 다른 방에서 같은 마을에 놀러 온 사람에게도 전달 */
+function broadcastRoomAndVillage(roomCode, senderPid, obj, exceptWs) {
+  const vkey = canonicalPlaceOf(senderPid);
+  for (const ws of wss.clients) {
+    if (ws.readyState !== 1) continue;
+    if (exceptWs && ws === exceptWs) continue;
+    if (ws.roomCode === roomCode || (vkey && canonicalPlaceOf(ws.playerId) === vkey)) send(ws, obj);
+  }
+}
+
+/** 성공한 행동이 지금 있는 마을의 반짝 협동 미션에 기여한다 *//* 다른 방 친구 마을에 놀러 가 있을 때 — 그 마을 주인의 밭·나무·자재를 함께 거둔다 */
+function visitOwnerOf(ws) {
+  const v = resolveSocketVillage(ws);
+  if (!v || !v.owner || v.owner.id === ws.playerId) return null;
+  return { owner: v.owner, ownerRoomCode: v.room.code, vkey: v.vkey };
+}
+function fixVisitEventRooms(events, w) {
+  if (!w) return events;
+  for (const ev of events || []) {
+    if (!ev.toPlayer && ev.toPlace && ev.room === undefined) ev.room = w.ownerRoomCode;
+  }
+  return events;
+}
+
+/** 성공한 행동이 지금 있는 마을의 반짝 협동 미션에 기여한다 */
+function noteVillageAction(ws, actor, type, amount = 1) {
+  try {
+    const v = resolveSocketVillage(ws);
+    if (!v) return;
+    const res = missionNote(v.owner, actor, type, amount);
+    if (!res.changed) return;
+    if (res.completed) {
+      const def = res.def;
+      const occ = occupantsOfVkey(v.vkey);
+      for (const o of occ) {
+        o.player.coins = (o.player.coins || 0) + (def.reward.coins || 0);
+        o.player.rareSeeds = (o.player.rareSeeds || 0) + (def.reward.rareSeeds || 0);
+        sendToPlayer(o.homeRoomCode, o.id, { t: 'you', me: meView(o.player) });
+        sendToPlayer(o.homeRoomCode, o.id, { t: 'toast', text: `🎯 반짝 협동 미션 완료! 전원 보상 ${res.view.rewardText}`, kind: 'good' });
+      }
+      sendToVillage(v.vkey, { t: 'coop-mission', mission: res.view, villageKey: v.vkey, completed: true });
+      saveSoon();
+    } else {
+      sendToVillage(v.vkey, { t: 'coop-mission', mission: res.view, villageKey: v.vkey, completed: false });
+    }
+  } catch (e) {
+    console.error('[porong] coop note error:', e);
+  }
+}
+
+/* 1초마다: 협동 미션 자동 시작/종료 · 보물찾기 종료 · 주민 NPC 먼저 다가오기 */
+function coopTick() {
+  const now = Date.now();
+  const groups = new Map();
+  for (const [pid, pr] of presence) {
+    if (!pr || pr.sockets.size === 0) continue;
+    const vkey = canonicalPlaceOf(pid);
+    if (!vkey) continue;
+    if (!groups.has(vkey)) groups.set(vkey, []);
+    groups.get(vkey).push(pid);
+  }
+  for (const [vkey, pids] of groups) {
+    const i = vkey.indexOf(':');
+    const ownerRoom = getRoom(vkey.slice(0, i));
+    const owner = ownerRoom && ownerRoom.players ? ownerRoom.players[vkey.slice(i + 1)] : null;
+    if (!owner) continue;
+    const occupants = [];
+    for (const pid of pids) {
+      const rc = roomOf.get(pid);
+      const hr = rc ? getRoom(rc) : null;
+      const player = hr && hr.players ? hr.players[pid] : null;
+      if (player) occupants.push({ id: pid, nick: player.nick, player, homeRoom: hr, homeRoomCode: hr.code });
+    }
+    // 🎯 반짝 협동 미션
+    const mres = missionTick(owner, occupants, now);
+    if (mres.expired) {
+      sendToVillage(vkey, { t: 'coop-mission', mission: mres.view, villageKey: vkey, expired: true });
+      sendToVillage(vkey, { t: 'toast', text: '⌛ 반짝 협동 미션 시간이 끝났어요. 잠시 뒤 새 미션이 열려요!', kind: '' });
+      saveSoon();
+    } else if (mres.started) {
+      sendToVillage(vkey, { t: 'coop-mission', mission: mres.view, villageKey: vkey, started: true });
+      sendToVillage(vkey, { t: 'toast', text: `🎯 반짝 협동 미션 시작! ${mres.def.title} — 함께 힘을 모아요!`, kind: 'good' });
+      saveSoon();
+    }
+    // 💎 보물찾기 시간 종료
+    const tres = treasureTick(owner, now);
+    if (tres.expired) {
+      sendToVillage(vkey, { t: 'coop-treasure', treasure: tres.view, villageKey: vkey, expired: true });
+      sendToVillage(vkey, { t: 'toast', text: '⌛ 보물찾기 시간이 끝났어요! 남은 상자는 사라졌어요.', kind: '' });
+      saveSoon();
+    }
+    // 🗣 주민 NPC 선제 접근 — 다가올 사람에게 하나씩
+    for (const o of occupants) {
+      const tp = o.player;
+      if (tp.npcAsk && now > (tp.npcAsk.expiresAt || 0)) {
+        tp.npcAsk = null;
+        sendToPlayer(o.homeRoomCode, o.id, { t: 'npc-ask-expire' });
+      }
+      if (tp.npcAsk) continue;
+      if (tp.tutorial && !tp.tutorial.done) continue;      // 첫 시작 튜토리얼 중에는 토토 할머니가 먼저 안내
+      if (!owner.npcs || !owner.npcs.length) continue;
+      const ppr = presence.get(o.id);
+      if (!ppr) continue;
+      const lastAsk = (tp.coop && tp.coop.lastNpcAskAt) || 0;
+      const ref = lastAsk || ppr.since || now;
+      const waitMs = lastAsk ? COOP.npcApproachMs : COOP.npcFirstApproachMs;
+      if (now - ref < waitMs) continue;
+      let best = null, bd = 1e9;
+      for (const npc of owner.npcs) {
+        const d = Math.hypot((npc.x + 0.5) - ppr.x, (npc.y + 0.5) - ppr.y);
+        if (d < bd) { bd = d; best = npc; }
+      }
+      if (!best) continue;
+      forceNpcApproach(o, tp, owner, best, vkey, now);
+      saveSoon();
+    }
+  }
+}
+
+function forceNpcApproach(o, tp, owner, npc, vkey, now) {
+  const ask = npcAskCreate(tp, owner, npc, now);
+  const { correct, ...pub } = ask;
+  sendToPlayer(o.homeRoomCode, o.id, { t: 'npc-approach', ask: pub, villageKey: vkey });
+  return ask;
+}
+
+/** 테스트 훅: 지금 바로 가장 가까운 주민이 다가와 말 걸게 한다 (NPC_TEST_HOOKS=1) */
+function npcApproachNow(ws) {
+  const v = resolveSocketVillage(ws);
+  if (!v) return;
+  const ppr = presence.get(ws.playerId);
+  if (!ppr || !v.owner.npcs || !v.owner.npcs.length) return;
+  let best = null, bd = 1e9;
+  for (const npc of v.owner.npcs) {
+    const d = Math.hypot((npc.x + 0.5) - ppr.x, (npc.y + 0.5) - ppr.y);
+    if (d < bd) { bd = d; best = npc; }
+  }
+  if (!best) return;
+  const tp = v.homeRoom.players[ws.playerId];
+  forceNpcApproach({ id: ws.playerId, homeRoomCode: v.homeRoomCode }, tp, v.owner, best, v.vkey, Date.now());
+  saveSoon();
+}
+
 
 /** 방문 중 주민 호감도가 바뀌면 방문객·호스트 화면의 마을 정보를 새로 보낸다 */
 function refreshVisitedVillage(r, ws, place) {
@@ -314,7 +555,7 @@ wss.on('connection', (ws, req) => {
 
   let pr = presence.get(player.id);
   if (!pr) {
-    pr = { place: player.id, x: START_POS.x, y: START_POS.y, dir: 'down', emote: null, moving: false, sockets: new Set() };
+    pr = { place: player.id, x: START_POS.x, y: START_POS.y, dir: 'down', emote: null, moving: false, sockets: new Set(), since: Date.now() };
     presence.set(player.id, pr);
   }
   pr.sockets.add(ws);
@@ -324,11 +565,11 @@ wss.on('connection', (ws, req) => {
   send(ws, {
     t: 'welcome',
     welcome: snapshotFor(room, player, pr.place),
-    presence: roomPresences(room.code),
+    presence: roomPresences(),
     serverTime: Date.now()
   });
 
-  broadcastRoom(room.code, { t: 'presence', presence: roomPresences(room.code), players: publicPlayers(room) }, ws);
+  pushPresence();
   broadcastRoom(room.code, { t: 'toast', text: `${player.nick} 님이 접속했어요.`, kind: 'good' }, ws);
   saveNow();
 
@@ -369,12 +610,22 @@ wss.on('connection', (ws, req) => {
         }
 
         case 'goto': {
-          const target = r.players[String(msg.place || '')];
-          const place = target ? target.id : p.id;
-          if (target && place !== p.id) bumpMission(p, 'visit');
+          const rawKey = String(msg.place || '');
+          let place;
+          if (rawKey.includes(':')) {
+            // "방코드:playerId" — 다른 방 친구 마을로도 갈 수 있다
+            const res = resolvePlace(r, rawKey);
+            place = res ? (res.room.code === r.code ? res.owner.id : `${res.room.code}:${res.owner.id}`) : p.id;
+          } else {
+            const target = r.players[rawKey];
+            place = target ? target.id : p.id;
+          }
+          if (place !== p.id) bumpMission(p, 'visit');
           if (prs) { prs.place = place; prs.x = START_POS.x; prs.y = START_POS.y; prs.moving = false; }
-          send(ws, { t: 'place', place, village: villageView(r, place), presence: roomPresences(r.code) });
-          return broadcastRoom(r.code, { t: 'presence', presence: roomPresences(r.code), players: publicPlayers(r) });
+          const vv = villageView(r, place);
+          send(ws, { t: 'place', place, village: vv, presence: roomPresences(), visit: place !== p.id });
+          pushPresence();
+          return;
         }
 
         case 'visit_code': {
@@ -384,8 +635,8 @@ wss.on('connection', (ws, req) => {
           const key = out.room.code === r.code ? out.player.id : `${out.room.code}:${out.player.id}`;
           if (out.player.id !== p.id) bumpMission(p, 'visit');
           if (prs) { prs.place = key; prs.x = START_POS.x; prs.y = START_POS.y; prs.moving = false; }
-          send(ws, { t: 'place', place: key, village: villageView(r, key), presence: roomPresences(r.code), visit: true });
-          broadcastRoom(r.code, { t: 'presence', presence: roomPresences(r.code), players: publicPlayers(r) });
+          send(ws, { t: 'place', place: key, village: villageView(r, key), presence: roomPresences(), visit: true });
+          pushPresence();
           return;
         }
 
@@ -393,7 +644,7 @@ wss.on('connection', (ws, req) => {
           const out = say(p, r, msg.text, msg.lang || p.lang);
           if (!out.ok) return send(ws, { t: 'chat-error', code: out.code, error: out.error });
           bumpMission(p, 'social');
-          broadcastRoom(r.code, { t: 'chat', msg: out.msg });
+          broadcastRoomAndVillage(r.code, p.id, { t: 'chat', msg: out.msg });
           if (out.masked) return send(ws, { t: 'toast', text: '비속어는 **로 가려서 보내요. (마스킹)', kind: 'bad' });
           return;
         }
@@ -407,21 +658,32 @@ wss.on('connection', (ws, req) => {
         }
 
         case 'gather': {
-          const out = gather(p, r, Number(msg.idx), prs ? { x: prs.x, y: prs.y } : null);
+          const w = visitOwnerOf(ws);
+          const out = gather(p, r, Number(msg.idx), prs ? { x: prs.x, y: prs.y } : null, w ? w.owner : undefined);
           if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
-          return dispatchEvents(out.events, r.code);
+          dispatchEvents(fixVisitEventRooms(out.events, w), r.code);
+          noteVillageAction(ws, p, 'gather', 1);
+          pushCoopForSocket(ws);
+          return;
         }
 
         case 'tree': {
-          const out = harvestTree(p, r, Number(msg.idx), prs ? { x: prs.x, y: prs.y } : null);
+          const w = visitOwnerOf(ws);
+          const out = harvestTree(p, r, Number(msg.idx), prs ? { x: prs.x, y: prs.y } : null, w ? w.owner : undefined);
           if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code, left: out.left });
-          return dispatchEvents(out.events, r.code);
+          dispatchEvents(fixVisitEventRooms(out.events, w), r.code);
+          noteVillageAction(ws, p, 'tree', 1);
+          pushCoopForSocket(ws);
+          return;
         }
 
         case 'harvest': {
           const out = harvest(p, r, prs ? { x: prs.x, y: prs.y } : null);
           if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
-          return dispatchEvents(out.events, r.code);
+          dispatchEvents(out.events, r.code);
+          noteVillageAction(ws, p, 'harvest', 1);
+          pushCoopForSocket(ws);
+          return;
         }
 
         case 'terra': {
@@ -469,19 +731,26 @@ wss.on('connection', (ws, req) => {
         case 'plant': {
           const out = plantCrop(p, r, msg.plot, msg.crop, prs ? { x: prs.x, y: prs.y } : null);
           if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
-          return dispatchEvents(out.events, r.code);
+          dispatchEvents(out.events, r.code);
+          pushCoopForSocket(ws);
+          return;
         }
 
         case 'tend': {
           const out = tendCrop(p, r, msg.plot, prs ? { x: prs.x, y: prs.y } : null);
           if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
-          return dispatchEvents(out.events, r.code);
+          dispatchEvents(out.events, r.code);
+          pushCoopForSocket(ws);
+          return;
         }
 
         case 'crop': {
           const out = harvestCrop(p, r, msg.plot, prs ? { x: prs.x, y: prs.y } : null);
           if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
-          return dispatchEvents(out.events, r.code);
+          dispatchEvents(out.events, r.code);
+          noteVillageAction(ws, p, 'crop', 1);
+          pushCoopForSocket(ws);
+          return;
         }
 
         case 'garden': {
@@ -535,13 +804,19 @@ wss.on('connection', (ws, req) => {
         case 'farm_plant': {
           const out = farmPlant(p, r, Number(msg.idx), msg.crop, prs ? { x: prs.x, y: prs.y } : null);
           if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
-          return dispatchEvents(out.events, r.code);
+          dispatchEvents(out.events, r.code);
+          pushCoopForSocket(ws);
+          return;
         }
 
         case 'farm_harvest': {
-          const out = farmHarvest(p, r, Number(msg.idx), prs ? { x: prs.x, y: prs.y } : null, msg.weather);
+          const w = visitOwnerOf(ws);
+          const out = farmHarvest(p, r, Number(msg.idx), prs ? { x: prs.x, y: prs.y } : null, msg.weather, w ? w.owner : undefined);
           if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
-          return dispatchEvents(out.events, r.code);
+          dispatchEvents(fixVisitEventRooms(out.events, w), r.code);
+          noteVillageAction(ws, p, 'farm', 1);
+          pushCoopForSocket(ws);
+          return;
         }
 
         case 'npc_talk': {
@@ -597,15 +872,164 @@ wss.on('connection', (ws, req) => {
           return dispatchEvents(out.events, r.code);
         }
 
+        case 'npc_approach_now': {
+          // 테스트 훅: NPC_TEST_HOOKS=1 일 때만 — 지금 바로 주민이 다가와 말 걸게 한다
+          if (!CONFIG.npcTestHooks) return send(ws, { t: 'error', error: '알 수 없는 요청이에요.' });
+          npcApproachNow(ws);
+          return;
+        }
+
         case 'missions': {
           return send(ws, { t: 'missions', missions: missionsView(p) });
+        }
+
+        /* ---------- Phase 8: 개인 마을 협동 5종 · 튜토리얼 · NPC 선제 상호작용 ---------- */
+        case 'coop_water': {
+          const v = resolveSocketVillage(ws);
+          if (!v) return send(ws, { t: 'toast', text: '지금 마을을 확인할 수 없어요.', kind: 'bad' });
+          const pos = prs ? { x: prs.x, y: prs.y } : null;
+          const out = waterApply(p, v.owner, String(msg.plotKind || msg.kind || ''), Number(msg.idx), pos);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          const fxX = out.kind === 'farm' ? out.idx % MAP_N : 23;
+          const fxY = out.kind === 'farm' ? Math.floor(out.idx / MAP_N) : 23;
+          sendToVillage(v.vkey, { t: 'coop-fx', kind: 'coopwater', ownerId: v.owner.id, byNick: p.nick, fromId: p.id, plotKind: out.kind, idx: out.idx, x: fxX, y: fxY, label: out.label });
+          pushVillageToOccupants(v.vkey);
+          sendToPlayer(v.homeRoomCode, p.id, { t: 'you', me: meView(p) });
+          sendToPlayer(v.homeRoomCode, p.id, { t: 'toast', text: out.rewarded
+            ? `🌿 품앗이 물주기! ${out.label} 성장 25% 단축 · 수확 +1 보너스 · 보상 ${out.rewardText} (오늘 ${out.waterGiven}/${out.dailyLimit})`
+            : `🌿 품앗이 물주기! ${out.label} 성장 25% 단축 · 수확 +1 보너스 (오늘 품앗이 보상은 다 받았어요)`, kind: 'good' });
+          if (v.owner.id !== p.id) sendToPlayer(v.room.code, v.owner.id, { t: 'toast', text: `🤝 ${p.nick} 님이 ${out.label}에 품앗이 물을 줬어요! 성장 25% 단축 · 수확 +1 보너스`, kind: 'good' });
+          saveSoon();
+          return;
+        }
+
+        case 'coop_gift': {
+          const v = resolveSocketVillage(ws);
+          if (!v) return send(ws, { t: 'toast', text: '지금 마을을 확인할 수 없어요.', kind: 'bad' });
+          const toId = String(msg.toId || '');
+          if (!toId || toId === p.id) return send(ws, { t: 'toast', text: '나 자신에게는 선물할 수 없어요.', kind: 'bad' });
+          const tl = occupantsOfVkey(v.vkey).find(o => o.id === toId);
+          if (!tl) return send(ws, { t: 'toast', text: '같은 마을에 있는 친구에게만 선물을 보낼 수 있어요.', kind: 'bad', code: 'not-here' });
+          const out = giftApply(p, tl.player, msg);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          const label = `${out.emoji} ${out.label} ×${out.amount}`;
+          sendToPlayer(v.homeRoomCode, p.id, { t: 'you', me: meView(p) });
+          sendToPlayer(v.homeRoomCode, p.id, { t: 'toast', text: `🎁 ${tl.nick} 님에게 ${label} 선물을 보냈어요!`, kind: 'good' });
+          sendToPlayer(tl.homeRoomCode, tl.id, {
+            t: 'coop-gift-in', fromId: p.id, fromNick: p.nick, kind: out.kind, key: out.key,
+            label: out.label, emoji: out.emoji, amount: out.amount
+          });
+          sendToPlayer(tl.homeRoomCode, tl.id, { t: 'you', me: meView(tl.player) });
+          sendToPlayer(tl.homeRoomCode, tl.id, { t: 'toast', text: `🎁 ${p.nick} 님이 ${label} 선물을 보냈어요!`, kind: 'good' });
+          for (const o of occupantsOfVkey(v.vkey)) {
+            if (o.id === p.id || o.id === tl.id) continue;
+            sendToPlayer(o.homeRoomCode, o.id, { t: 'toast', text: `🎁 ${p.nick} 님이 ${tl.nick} 님에게 ${label} 선물!`, kind: 'good' });
+          }
+          saveSoon();
+          return;
+        }
+
+        case 'coop_mission_start': {
+          const v = resolveSocketVillage(ws);
+          if (!v) return send(ws, { t: 'toast', text: '지금 마을을 확인할 수 없어요.', kind: 'bad' });
+          const res = missionStart(v.owner, occupantsOfVkey(v.vkey), Date.now(), { force: false });
+          if (!res.ok) return send(ws, { t: 'toast', text: res.error, kind: 'bad', code: res.code });
+          sendToVillage(v.vkey, { t: 'coop-mission', mission: res.view, villageKey: v.vkey, started: true });
+          sendToVillage(v.vkey, { t: 'toast', text: `🎯 반짝 협동 미션 시작! ${res.def.title} — 함께 힘을 모아요!`, kind: 'good' });
+          saveSoon();
+          return;
+        }
+
+        case 'coop_treasure_start': {
+          const v = resolveSocketVillage(ws);
+          if (!v) return send(ws, { t: 'toast', text: '지금 마을을 확인할 수 없어요.', kind: 'bad' });
+          const res = treasureStart(v.owner, occupantsOfVkey(v.vkey), Date.now());
+          if (!res.ok) return send(ws, { t: 'toast', text: res.error, kind: 'bad', code: res.code });
+          sendToVillage(v.vkey, { t: 'coop-treasure', treasure: res.view, villageKey: v.vkey, started: true });
+          sendToVillage(v.vkey, { t: 'toast', text: `💎 광장 보물찾기 시작! 반짝이는 보물상자 ${res.view.chests.length}개를 찾아 열어 보세요!`, kind: 'good' });
+          saveSoon();
+          return;
+        }
+
+        case 'coop_treasure_open': {
+          const v = resolveSocketVillage(ws);
+          if (!v) return send(ws, { t: 'toast', text: '지금 마을을 확인할 수 없어요.', kind: 'bad' });
+          const pos = prs ? { x: prs.x, y: prs.y } : null;
+          const res = treasureOpen(v.owner, p, msg.chestId, pos);
+          if (!res.ok) return send(ws, { t: 'toast', text: res.error, kind: 'bad', code: res.code });
+          const occ = occupantsOfVkey(v.vkey);
+          const FINDER_COINS = 30, EACH_COINS = 15;
+          for (const o of occ) {
+            if (o.id === p.id) {
+              o.player.coins = (o.player.coins || 0) + FINDER_COINS;
+              o.player.rareSeeds = (o.player.rareSeeds || 0) + 1;
+            } else o.player.coins = (o.player.coins || 0) + EACH_COINS;
+            sendToPlayer(o.homeRoomCode, o.id, { t: 'you', me: meView(o.player) });
+          }
+          sendToPlayer(v.homeRoomCode, p.id, { t: 'toast', text: `💎 보물상자를 열었어요! 🪙+${FINDER_COINS} 🌰+1${res.allOpened ? ' — 모두 찾았어요!' : ` (남은 상자 ${res.remaining}개)`}`, kind: 'good' });
+          for (const o of occ) {
+            if (o.id === p.id) continue;
+            sendToPlayer(o.homeRoomCode, o.id, { t: 'toast', text: `💎 ${p.nick} 님이 보물상자를 찾았어요! 모두 🪙+${EACH_COINS}`, kind: 'good' });
+          }
+          sendToVillage(v.vkey, { t: 'coop-treasure', treasure: res.view, villageKey: v.vkey, opened: { chestId: res.chest.id, byNick: p.nick } });
+          sendToVillage(v.vkey, { t: 'coop-fx', kind: 'coopchest', ownerId: v.owner.id, chestId: res.chest.id, x: res.chest.x, y: res.chest.y, byNick: p.nick });
+          if (res.allOpened) sendToVillage(v.vkey, { t: 'toast', text: '🎉 보물상자를 모두 찾았어요! 멋진 팀워크였어요!', kind: 'good' });
+          saveSoon();
+          return;
+        }
+
+        case 'coop_photo': {
+          const v = resolveSocketVillage(ws);
+          if (!v) return send(ws, { t: 'toast', text: '지금 마을을 확인할 수 없어요.', kind: 'bad' });
+          const occ = occupantsOfVkey(v.vkey);
+          const res = photoStamp(v.owner, occ.map(o => ({ id: o.id, nick: o.nick, player: o.player })), p);
+          for (const o of occ) sendToPlayer(o.homeRoomCode, o.id, { t: 'you', me: meView(o.player) });
+          sendToVillage(v.vkey, { t: 'coop-guestbook', villageKey: v.vkey, guestbook: guestbookView(v.owner), entries: res.entries, date: res.date, names: res.names });
+          sendToVillage(v.vkey, { t: 'toast', text: `📸 나란히 기념사진! ${res.names.join(' · ')} — 방명록에 스탬프를 찍었어요!`, kind: 'good' });
+          saveSoon();
+          return;
+        }
+
+        case 'tutorial_step': {
+          tutorialSetStep(p, msg.step);
+          send(ws, { t: 'tutorial', tutorial: tutorialView(p) });
+          return;
+        }
+
+        case 'tutorial_complete': {
+          const res = tutorialComplete(p);
+          send(ws, { t: 'you', me: meView(p) });
+          send(ws, { t: 'tutorial', tutorial: res.tutorial, completed: true, rewarded: !res.already, reward: res.reward, rewardText: TUTORIAL_REWARD_TEXT });
+          if (!res.already) send(ws, { t: 'toast', text: `🎉 튜토리얼 완료! 환영 보상 ${TUTORIAL_REWARD_TEXT}`, kind: 'good' });
+          saveSoon();
+          return;
+        }
+
+        case 'tutorial_skip': {
+          const res = tutorialSkip(p);
+          send(ws, { t: 'you', me: meView(p) });
+          send(ws, { t: 'tutorial', tutorial: res.tutorial, skipped: true });
+          saveSoon();
+          return;
+        }
+
+        case 'npc_ask_respond': {
+          const res = npcAskAnswer(p, msg.id, msg.choice);
+          if (!res.ok) return send(ws, { t: 'toast', text: res.error, kind: 'bad', code: res.code });
+          send(ws, { t: 'you', me: meView(p) });
+          send(ws, { t: 'npc-ask-result', ...res });
+          send(ws, { t: 'toast', text: res.granted ? `🎁 ${res.reply} ${res.rewardText}` : `💬 ${res.reply}`, kind: res.granted ? 'good' : '' });
+          const v = resolveSocketVillage(ws);
+          if (v) sendToVillage(v.vkey, { t: 'npc-bubble', npcId: res.npcId, text: res.reply, ms: 5000 });
+          saveSoon();
+          return;
         }
 
         case 'profile': {
           const out = profile(p, r, msg.patch || {});
           if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad' });
           send(ws, { t: 'you', me: out.me });
-          broadcastRoom(r.code, { t: 'presence', presence: roomPresences(r.code), players: publicPlayers(r) });
+          pushPresence();
           return;
         }
 
@@ -614,7 +1038,7 @@ wss.on('connection', (ws, req) => {
           send(ws, {
             t: 'welcome',
             welcome: snapshotFor(r, p, prs ? prs.place : p.id),
-            presence: roomPresences(r.code),
+            presence: roomPresences(),
             serverTime: Date.now()
           });
           return;
@@ -636,7 +1060,7 @@ wss.on('connection', (ws, req) => {
       if (prs.sockets.size === 0) {
         presence.delete(player.id);
         roomOf.delete(player.id);
-        broadcastRoom(room.code, { t: 'presence', presence: roomPresences(room.code), players: publicPlayers(room) });
+        pushPresence();
         broadcastRoom(room.code, { t: 'toast', text: `${player.nick} 님이 잠시 자리를 비웠어요.` });
       }
     }
@@ -655,11 +1079,12 @@ const hb = setInterval(() => {
   }
 }, 30000);
 
-/* 게임 틱 (소식꾼 도착·귀환, 자재 리스폰) */
+/* 게임 틱 (소식꾼 도착·귀환, 자재 리스폰) + 협동 틱 (미션 자동 시작/종료·보물찾기 종료·NPC 선제 접근) */
 const ticker = setInterval(() => {
   try {
     const events = tick();
     for (const ev of events) dispatchEvents([ev], ev.room);
+    coopTick();
   } catch (e) {
     console.error('[porong] tick error:', e);
   }

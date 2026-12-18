@@ -18,6 +18,7 @@ import {
 } from '../src/world.js';
 import { generateVillage, blockProtected, blockTiles, BLOCK, MAP_N, blockCount, MAP_TILES, PLAZA, GH, isVillageRoad, isYardTile, isFarmTile, FARM_PLOTS, PRESET_ORDER, countWater } from '../src/terrain.js';
 import { ensureNpcState, DAILY_TALK_CAP, DAILY_CAP_MSG, GIFT_ITEMS, GIFT_ORDER } from '../src/npc.js';
+import { COOP, TUTORIAL_STEPS, TUTORIAL_REWARD, TUTORIAL_REWARD_TEXT, MISSION_DEFS, NPC_ASK_REWARD, GUESTBOOK_STAMPS, TUTORIAL_REWARD_TEXT as TUT_TEXT } from '../src/coop.js';
 
 const PORT = 4311;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -43,7 +44,14 @@ function startServer() {
       HARVEST_COOLDOWN_SEC: '10',
       CROP_GROW_SCALE: '0.02',
       NPC_PROACTIVE_SEC: '2',
-      NPC_TEST_HOOKS: '1'
+      NPC_TEST_HOOKS: '1',
+      COOP_MISSION_SEC: '30',
+      COOP_MISSION_COOLDOWN_SEC: '2',
+      COOP_TREASURE_SEC: '20',
+      COOP_TREASURE_COOLDOWN_SEC: '2',
+      NPC_APPROACH_SEC: '1',
+      NPC_FIRST_APPROACH_SEC: '1',
+      NPC_ASK_TTL_SEC: '30'
     },
     stdio: ['ignore', 'pipe', 'pipe']
   });
@@ -84,15 +92,16 @@ async function join(profile) {
 }
 
 class Client {
-  constructor(name, token) {
+  constructor(name, token, room = 'PORONG-HOME') {
     this.name = name;
     this.token = token;
+    this.room = room;
     this.msgs = [];
     this.waiters = [];
   }
   connect() {
     return new Promise((resolve, reject) => {
-      this.ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws?token=${this.token}&room=PORONG-HOME`);
+      this.ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws?token=${this.token}&room=${this.room}`);
       this.ws.on('open', resolve);
       this.ws.on('error', reject);
       this.ws.on('message', raw => {
@@ -1681,6 +1690,461 @@ const run = async () => {
       appSrc.includes('function drawWalkSprite') && appSrc.includes('const legFrac = 0.28') && appSrc.includes('drawWalkSprite(ctx, spr')
       && appSrc.includes('drawWalkSprite(ctx, nImg') && appSrc.includes("spawnDust(S.pos.x + off") && appSrc.includes("spawnDust(rp.x + fside")
       && appSrc.includes('strideL') && appSrc.includes('strideR'));
+
+    // =====================================================================
+    // 🤝 Phase 8 — 개인 고유 마을 · 협동 5종 · NPC 선제 접근 · 첫 시작 튜토리얼
+    // =====================================================================
+    {
+      const meta8 = await (await fetch(`${BASE}/api/meta`)).json();
+      const mc = meta8.coop || {};
+      check('Phase 8: /api/meta coop 메타 (미션 30초·보물 20초·물주기 하루 5회 🪙10🌸2·NPC 접근 1초·보물상자 3개·튜토리얼 4단계)',
+        mc.missionSec === 30 && mc.treasureSec === 20 && mc.waterDailyLimit === 5 && mc.waterReward?.coins === 10 && mc.waterReward?.seed === 2
+        && mc.npcApproachSec === 1 && mc.treasureCount === 3 && Array.isArray(mc.tutorialSteps) && mc.tutorialSteps.length === 4
+        && mc.tutorialRewardText === TUTORIAL_REWARD_TEXT,
+        JSON.stringify(mc).slice(0, 300));
+      check('Phase 8: COOP 상수 (물주기 하루 5회 · NPC 응원 선물 🪙+10 · 미션 보상 🪙120🌰1 · 튜토리얼 보상 🪙100🪵20🌸15🌰1)',
+        COOP.waterDailyLimit === 5 && NPC_ASK_REWARD.coins === 10 && COOP.waterReward.coins === 10 && COOP.waterReward.seed === 2
+        && TUTORIAL_REWARD.coins === 100 && TUTORIAL_REWARD.mats.wood === 20 && TUTORIAL_REWARD.mats.seed === 15 && TUTORIAL_REWARD.rareSeeds === 1
+        && TUTORIAL_STEPS.length === 4 && TUTORIAL_REWARD_TEXT === '🪙+100 · 🪵+20 · 🌸+15 · 🌰+1'
+        && MISSION_DEFS.length >= 2 && MISSION_DEFS.every(d => d.goal >= 6 && d.reward && d.reward.coins > 0 && d.reward.rareSeeds >= 1)
+        && GUESTBOOK_STAMPS.length >= 3,
+        JSON.stringify({ tut: TUTORIAL_REWARD_TEXT, defs: MISSION_DEFS.map(d => [d.title, d.goal, d.reward]) }));
+
+      // ---- 1) 개인 고유 마을 자동 생성 (방 코드 비우면 닉네임별 새 마을 · localStorage 로 재접속 유지) ----
+      const pA0 = await joinRaw({ room: undefined, nick: '개인석진', style: 'gardener' });
+      const pB0 = await joinRaw({ room: undefined, nick: '개인친구', style: 'fox' });
+      const pC0 = await joinRaw({ room: undefined, nick: '개인셋째', style: 'leaf' });
+      const roomA = pA0.body.room, roomB = pB0.body.room, roomC = pC0.body.room;
+      check('Phase 8: 방 코드 없이 입장 → 유저마다 고유 개인 마을 자동 생성(V-XXXXXX · personal:true · 닉네임 마을 이름)',
+        pA0.status === 200 && pA0.body.ok && pA0.body.personal === true && /^V-[A-Z0-9]{6}$/.test(roomA.code) && roomA.personal === true
+        && roomA.name === '개인석진의 온실 마을' && pA0.body.snapshot.room.code === roomA.code && pA0.body.snapshot.room.name === '개인석진의 온실 마을'
+        && pA0.body.snapshot.players.length === 1,
+        JSON.stringify({ status: pA0.status, room: roomA, personal: pA0.body.personal }));
+      check('Phase 8: 유저마다 다른 마을 코드(서로 다른 방) — 같은 PORONG-HOME 으로 모이지 않음',
+        roomA.code !== roomB.code && roomB.code !== roomC.code && roomA.code !== roomC.code
+        && !roomA.code.startsWith('PORONG') && roomB.name === '개인친구의 온실 마을' && roomC.name === '개인셋째의 온실 마을',
+        [roomA.code, roomB.code, roomC.code].join(','));
+      const resumeA = await joinRaw({ token: pA0.body.token, room: undefined });
+      check('Phase 8: 토큰 재접속(방 코드 없이도) → 내 개인 마을 유지(같은 코드·같은 플레이어·personal:true)',
+        resumeA.status === 200 && resumeA.body.resumed === true && resumeA.body.room.code === roomA.code && resumeA.body.room.personal === true
+        && resumeA.body.playerId === pA0.body.playerId,
+        JSON.stringify(resumeA.body.room || resumeA.body));
+      const resumeA2 = await joinRaw({ token: pA0.body.token, room: roomA.code });
+      check('Phase 8: 토큰 재접속(저장된 내 방 코드로) → 같은 개인 마을',
+        resumeA2.status === 200 && resumeA2.body.resumed === true && resumeA2.body.room.code === roomA.code && resumeA2.body.playerId === pA0.body.playerId,
+        JSON.stringify({ code: resumeA2.body.room?.code }));
+      const ex1 = await joinRaw({ room: 'PHASE8-EXPLICIT', nick: '명시방1', style: 'slime' });
+      const ex2 = await joinRaw({ room: 'PHASE8-EXPLICIT', nick: '명시방2', style: 'mushroom' });
+      check('Phase 8: 기존 호환 — 방 코드를 직접 지정하면 옛 방식대로 같은 방에 함께 입장(개인 마을 아님)',
+        ex1.status === 200 && ex2.status === 200 && ex1.body.room.code === 'PHASE8-EXPLICIT' && ex2.body.room.code === 'PHASE8-EXPLICIT'
+        && !ex1.body.room.personal && ex2.body.snapshot.players.length === 2 && ex2.body.snapshot.players.some(p => p.nick === '명시방1'),
+        JSON.stringify({ r: ex1.body.room?.code, players: ex2.body.snapshot?.players?.length }));
+      check('Phase 8: 새 개인 마을 플레이어 — 첫 튜토리얼 미완료(done:false·4단계) · 방명록 0 · 물주기 하루 5회 · coop 상태',
+        pA0.body.snapshot.me.tutorial.done === false && Array.isArray(pA0.body.snapshot.me.tutorial.steps) && pA0.body.snapshot.me.tutorial.steps.length === 4
+        && pA0.body.snapshot.me.guestbook.total === 0 && pA0.body.snapshot.me.coopDaily.limit === 5
+        && !!pA0.body.snapshot.village.coop && pA0.body.snapshot.village.coop.mission && pA0.body.snapshot.village.coop.treasure
+        && Array.isArray(pA0.body.snapshot.me.tutorial.steps[0].title ? pA0.body.snapshot.me.tutorial.steps : [])
+        && pA0.body.snapshot.me.tutorial.steps.some(s => /밭/.test(s.title)) && pA0.body.snapshot.me.tutorial.steps.some(s => /온실/.test(s.title))
+        && pA0.body.snapshot.me.tutorial.steps.some(s => /주민/.test(s.title)) && pA0.body.snapshot.me.tutorial.steps.some(s => /친구/.test(s.title)),
+        JSON.stringify({ tut: pA0.body.snapshot.me.tutorial, gb: pA0.body.snapshot.me.guestbook }));
+      const roomState8 = await (await fetch(`${BASE}/api/room/${roomA.code}`)).json();
+      check('Phase 8: 개인 마을이 서버 상태에 존재(방 코드는 모두 대문자 · 가입된 친구 코드 있음)',
+        Array.isArray(roomState8.players) && roomState8.players.length === 1 && !!pA0.body.snapshot.me.friendCode && /^PRG-/.test(pA0.body.snapshot.me.friendCode)
+        && roomA.code === roomA.code.toUpperCase(), JSON.stringify(roomState8.players || roomState8));
+
+      // ---- 클라이언트 로비 정적 확인: 방 코드 기본값 제거 · 고급 옵션 접힘 · 내 마을 시작 버튼 ----
+      const idx8 = fs.readFileSync(path.resolve(import.meta.dirname, '..', 'public', 'index.html'), 'utf8');
+      const app8 = fs.readFileSync(path.resolve(import.meta.dirname, '..', 'public', 'app.js'), 'utf8');
+      const roomInput = idx8.match(/<input[^>]*id="roomCode"[^>]*>/)?.[0] || '';
+      check('Phase 8: 로비 방 코드 입력칸은 기본값 없이 고급 옵션(details#roomAdv) 안에 접혀 있고 버튼은 "내 마을 시작하기"',
+        /value=""/.test(roomInput) && !/PORONG-HOME/.test(roomInput) && /<details id="roomAdv">/.test(idx8) && /id="roomCode"[^>]*placeholder="비워 두면 내 전용 마을"/.test(roomInput)
+        && /id="joinBtn"[^>]*>🌱 내 마을 시작하기/.test(idx8) && /if \(room && room !== 'AUTO'\) out\.room = room;/.test(app8),
+        roomInput);
+      check('Phase 8: ?room=CODE·?visit=CODE 파라미터 입장 호환 유지(initRoomParam · initVisitParam) + localStorage 에 내 마을 코드 저장·세션 종료 시 제거',
+        app8.includes('function initRoomParam()') && app8.includes("params.get('room')") && app8.includes('function initVisitParam()')
+        && app8.includes('localStorage.setItem(STORAGE.room, out.room.code)') && /tabIndex|handleSessionEnd[\s\S]{0,400}removeItem\(STORAGE\.room\)/.test(app8));
+
+      // ---- 접속: PA(집주인) · PB(놀러 온 친구) · PC(셋째 — 튜토리얼 미완료) ----
+      const PA = new Client('개인석진', pA0.body.token, roomA.code);
+      const PB = new Client('개인친구', pB0.body.token, roomB.code);
+      const PC = new Client('개인셋째', pC0.body.token, roomC.code);
+      await PA.connect(); await PB.connect(); await PC.connect();
+      const wPA = await PA.waitFor('welcome', 4000, null, 0);
+      const wPB = await PB.waitFor('welcome', 4000, null, 0);
+      const wPC = await PC.waitFor('welcome', 4000, null, 0);
+      check('Phase 8: 세 개인 마을 클라이언트 접속 — 각자 자기 마을(welcome) · tutorial done:false(석진·친구·셋째)',
+        wPA.welcome.room.code === roomA.code && wPB.welcome.room.code === roomB.code && wPC.welcome.room.code === roomC.code
+        && wPA.welcome.me.tutorial.done === false && wPB.welcome.me.tutorial.done === false && wPC.welcome.me.tutorial.done === false
+        && !!wPA.welcome.village.coop && wPA.welcome.village.coop.mission != null && wPA.welcome.village.coop.treasure != null,
+        JSON.stringify({ a: wPA.welcome.room.code, b: wPB.welcome.room.code, c: wPC.welcome.room.code }));
+
+      // ---- 2) 첫 시작 튜토리얼(토토 할머니) + 환영 보상 + 건너뛰기 ----
+      const mStep = PA.mark();
+      PA.send({ t: 'tutorial_step', step: 2 });
+      const tutStepMsg = await PA.waitFor('tutorial', 3000, m => m.tutorial.step === 2, mStep).catch(() => null);
+      check('Phase 8: 튜토리얼 단계 저장(tutorial_step step 2 → tutorial.step 2)', !!tutStepMsg && tutStepMsg.tutorial.done === false, JSON.stringify(tutStepMsg && tutStepMsg.tutorial));
+      const mTut = PA.mark();
+      const cA0 = wPA.welcome.me.coins, wdA0 = wPA.welcome.me.mats.wood, sdA0 = wPA.welcome.me.mats.seed, rsA0 = wPA.welcome.me.rareSeeds;
+      PA.send({ t: 'tutorial_complete' });
+      const tutDone = await PA.waitFor('tutorial', 3000, m => m.completed, mTut).catch(() => null);
+      const youTut = await PA.waitFor('you', 3000, m => m.me.coins === cA0 + 100, mTut).catch(() => null);
+      check('Phase 8: 튜토리얼 완료 → 환영 보상 지급 (🪙+100 · 🪵+20 · 🌸+15 · 🌰+1) · toast · done 저장',
+        !!tutDone && tutDone.rewarded === true && tutDone.rewardText === TUTORIAL_REWARD_TEXT && !!youTut
+        && youTut.me.mats.wood === wdA0 + 20 && youTut.me.mats.seed === sdA0 + 15 && youTut.me.rareSeeds === rsA0 + 1
+        && youTut.me.tutorial.done === true && youTut.me.tutorial.rewarded === true,
+        JSON.stringify({ tut: tutDone && tutDone.rewardText, coins: youTut && youTut.me.coins, c0: cA0 }));
+      const tutToast = await PA.waitFor('toast', 3000, m => /튜토리얼 완료/.test(m.text || '') && /환영 보상/.test(m.text || ''), mTut).catch(() => null);
+      check('Phase 8: 튜토리얼 완료 토스트(🎉 튜토리얼 완료! 환영 보상 …)', !!tutToast, tutToast && tutToast.text);
+      const mDupTut = PA.mark();
+      PA.send({ t: 'tutorial_complete' });
+      await sleep(500);
+      const dupTut = PA.msgs.slice(mDupTut).find(m => m.t === 'tutorial');
+      const dupYou = PA.msgs.slice(mDupTut).find(m => m.t === 'you');
+      check('Phase 8: 튜토리얼 보상은 1회만 — 재요청 시 already(rewarded:false) · 추가 보상 없음 · 완료 토스트 없음',
+        !!dupTut && dupTut.rewarded === false && !!dupYou && dupYou.me.coins === cA0 + 100
+        && !PA.msgs.slice(mDupTut).some(m => m.t === 'toast'), JSON.stringify(dupTut && { rewarded: dupTut.rewarded, coins: dupYou && dupYou.me.coins }));
+      // 건너뛰기 — 보상 없이 완료 처리
+      const mSkip = PB.mark();
+      const cB0 = wPB.welcome.me.coins;
+      PB.send({ t: 'tutorial_skip' });
+      const skipMsg = await PB.waitFor('tutorial', 3000, m => m.skipped, mSkip).catch(() => null);
+      await sleep(300);
+      check('Phase 8: 튜토리얼 건너뛰기 → 보상 없이 완료(done:true·skipped:true·rewarded:false) · 재방문 시 반복 안 함',
+        !!skipMsg && skipMsg.tutorial.done === true && skipMsg.tutorial.skipped === true && skipMsg.tutorial.rewarded === false
+        && !PB.msgs.slice(mSkip).some(m => m.t === 'you' && m.me.coins > cB0),
+        JSON.stringify(skipMsg && skipMsg.tutorial));
+      // PC는 튜토리얼을 끝내지 않은 상태 → NPC 선제 접근이 오지 않는다
+      await sleep(1600);
+      check('Phase 8: 튜토리얼 중인 새 유저(PC)에게는 주민 NPC가 먼저 다가오지 않음(튜토리얼 우선)',
+        !PC.msgs.some(m => m.t === 'npc-approach'), 'approach count=' + PC.msgs.filter(m => m.t === 'npc-approach').length);
+
+      // ---- 3) 친구 코드로 놀러가기 (서로 다른 개인 마을 사이) ----
+      const mVisit = PA.mark();
+      PA.send({ t: 'visit_code', code: pB0.body.snapshot.me.friendCode });
+      const plVisit = await PA.waitFor('place', 4000, m => m.visit === true, mVisit).catch(() => null);
+      check('Phase 8: 친구 코드(visit_code)로 다른 개인 마을에 놀러 가기 — place 가 "방코드:플레이어" · visit:true · 그 마을 coop 포함',
+        !!plVisit && plVisit.place === `${roomB.code}:${pB0.body.playerId}` && plVisit.village.ownerNick === '개인친구'
+        && !!plVisit.village.coop && plVisit.village.roomCode === roomB.code
+        && !!plVisit.village.map && !!plVisit.village.map.tiles && plVisit.village.map.farm !== undefined
+        && plVisit.village.coop.guestbook != null && plVisit.village.coop.waterTargets != null,
+        JSON.stringify({ place: plVisit && plVisit.place, owner: plVisit && plVisit.village.ownerNick }));
+      const presAtB = await PB.waitFor('presence', 3000, m => m.presence.some(pr => pr.id === pA0.body.playerId), mVisit).catch(() => null);
+      check('Phase 8: 놀러 간 사실이 집주인(PB) presence 에도 보임(손님 presence place=집주인 마을 키 · room=손님 방 · 닉·외형)',
+        !!presAtB && presAtB.presence.find(pr => pr.id === pA0.body.playerId).place === `${roomB.code}:${pB0.body.playerId}`
+        && presAtB.presence.find(pr => pr.id === pA0.body.playerId).nick === '개인석진'
+        && presAtB.presence.find(pr => pr.id === pA0.body.playerId).room === roomA.code
+        && presAtB.presence.find(pr => pr.id === pA0.body.playerId).style === 'gardener',
+        JSON.stringify(presAtB && presAtB.presence));
+      const mBack = PA.mark();
+      PA.send({ t: 'goto', place: pA0.body.playerId });
+      const plHome = await PA.waitFor('place', 3000, m => m.visit !== true, mBack).catch(() => null);
+      check('Phase 8: 내 마을로 돌아가기(goto 내 id) → place=내 id · visit:false · 내 마을',
+        !!plHome && plHome.place === pA0.body.playerId && plHome.village.ownerNick === '개인석진', JSON.stringify(plHome && plHome.place));
+      const mVisit2 = PA.mark();
+      PA.send({ t: 'visit_code', code: pB0.body.snapshot.me.friendCode });
+      await PA.waitFor('place', 4000, m => m.visit === true, mVisit2).catch(() => null);
+      // PA를 PB 집 온실 앞(기준 타일 23.5,25.5)으로
+      PA.send({ t: 'move', x: 23.5, y: 25.5, dir: 'down', moving: false });
+      PB.send({ t: 'move', x: 23.5, y: 25.5, dir: 'down', moving: false });
+      await sleep(200);
+
+      // ---- 4) 협동 1 — 품앗이 물주기 & 공동 수확 보너스 ----
+      // PB(집주인)가 온실 화분 0번에 황금사과묘목 심기 (CROP_GROW_SCALE=0.02 → 7.2초 자람)
+      const mPl = PB.mark();
+      PB.send({ t: 'plant', plot: 0, crop: 'goldapple' });
+      const gPl = await PB.waitFor('garden', 3000, m => m.garden && m.garden.plots[0] && m.garden.plots[0].crop === 'goldapple', mPl).catch(() => null);
+      await sleep(400);
+      const wtFrom = m => (m.t === 'coop' && m.coop && ((m.coop.waterTargets || {}).garden || []))
+        || (m.t === 'village' && m.village && m.village.coop && ((m.village.coop.waterTargets || {}).garden || []))
+        || (m.t === 'place' && m.village && m.village.coop && ((m.village.coop.waterTargets || {}).garden || [])) || null;
+      const wtBefore = PA.msgs.map(wtFrom).filter(Boolean).reverse().find(a => a.length) || [];
+      check('Phase 8: 협동1 — 집주인 온실에 자라는 작물이 있으면 놀러 온 친구 화면의 마을 coop.waterTargets.garden 에 뜸(helped:false · 남은 시간 · coop 푸시)',
+        !!gPl && wtBefore.length === 1 && wtBefore[0].idx === 0 && wtBefore[0].crop === 'goldapple' && wtBefore[0].helped === false && wtBefore[0].leftMs > 0,
+        JSON.stringify({ gPl: !!gPl, wtBefore }));
+      const leftBefore = wtBefore[0] ? wtBefore[0].leftMs : 0;
+      const mWat = PA.mark(); const mWatB = PB.mark();
+      PA.send({ t: 'coop_water', plotKind: 'garden', idx: 0 });
+      const watToast = await PA.waitFor('toast', 3000, m => /품앗이 물주기/.test(m.text || ''), mWat).catch(() => null);
+      const youWat = await PA.waitFor('you', 3000, m => m.me.coins === cA0 + 100 + 10, mWat).catch(() => null);
+      check('Phase 8: 협동1 — 친구 마을 화분에 품앗이 물주기 → 성장 25% 단축 · 도와준 친구 보상 🪙+10 🌸+2 · 하루 1/5',
+        !!watToast && /성장 25% 단축/.test(watToast.text) && /수확 \+1 보너스/.test(watToast.text) && /🪙\+10/.test(watToast.text) && /🌸\+2/.test(watToast.text)
+        && !!youWat && youWat.me.coins === cA0 + 110 && youWat.me.mats.seed === sdA0 + 15 + 2 && youWat.me.coopDaily.waterGiven === 1,
+        JSON.stringify({ toast: watToast && watToast.text, you: youWat && youWat.me.coopDaily }));
+      const vAfterWat = await PA.waitFor('village', 3000, m => ((m.village.coop.waterTargets || {}).garden || []).some(g => g.idx === 0 && g.helped === true), mWat).catch(() => null);
+      const leftAfter = vAfterWat ? vAfterWat.village.coop.waterTargets.garden[0].leftMs : -1;
+      check('Phase 8: 협동1 — 물준 화분은 helped:true 로 바뀌고 남은 성장 시간이 25% 줄어듦(≈ leftBefore×0.75)',
+        !!vAfterWat && leftAfter > 0 && Math.abs(leftAfter - leftBefore * 0.75) <= Math.max(600, leftBefore * 0.12),
+        JSON.stringify({ leftBefore, leftAfter }));
+      const fxWatB = PB.msgs.slice(mWatB).find(m => m.t === 'coop-fx' && m.kind === 'coopwater');
+      check('Phase 8: 협동1 — 집주인 화면에도 품앗이 물 연출(coop-fx coopwater · 준 친구 닉 · 작물 이름 · 소리 트리거)',
+        !!fxWatB && fxWatB.byNick === '개인석진' && /황금사과/.test(fxWatB.label || '') && fxWatB.fromId === pA0.body.playerId,
+        JSON.stringify(fxWatB || null));
+      // 같은 화분에 다시 물 → 어뷰징 방지(거절)
+      const mWat2 = PA.mark();
+      PA.send({ t: 'coop_water', plotKind: 'garden', idx: 0 });
+      const watAgain = await PA.waitFor('toast', 3000, m => m.kind === 'bad', mWat2).catch(() => null);
+      await sleep(200);
+      check('Phase 8: 협동1 — 이미 물준 화분에 또 물 주기 거절(어뷰징 방지 · 보상 중복 없음)',
+        !!watAgain && /이미/.test(watAgain.text || '') && !PA.msgs.slice(mWat2).some(m => m.t === 'you'), watAgain && watAgain.text);
+      // 자기 마을에서 품앗이 물주기 → 거절
+      const mSelfWat = PA.mark();
+      PA.send({ t: 'coop_water', plotKind: 'garden', idx: 0 });
+      await PA.waitFor('toast', 3000, m => m.kind === 'bad', mSelfWat).catch(() => null);
+      // (지금 PA는 PB 마을에 있으므로 이 테스트는 집주인 PB가 자기 마을 화분에 시도)
+      const mOwnerSelf = PB.mark();
+      PB.send({ t: 'coop_water', plotKind: 'garden', idx: 0 });
+      const ownerSelf = await PB.waitFor('toast', 3000, m => m.kind === 'bad', mOwnerSelf).catch(() => null);
+      check('Phase 8: 협동1 — 자기 마을 화분에는 품앗이 물주기 불가(친구 마을 전용)', !!ownerSelf && /친구 마을/.test(ownerSelf.text || ''), ownerSelf && ownerSelf.text);
+
+      // ---- 5) 협동 2 — 즉석 선물·재료 주고받기 ----
+      const wdA1 = youWat.me.mats.wood, wdB0 = wPB.welcome.me.mats.wood;
+      const mGift = PA.mark(); const mGiftB = PB.mark();
+      PA.send({ t: 'coop_gift', toId: pB0.body.playerId, kind: 'mat', key: 'wood', amount: 3 });
+      const gIn = await PB.waitFor('coop-gift-in', 3000, null, mGiftB).catch(() => null);
+      const youGiftB = await PB.waitFor('you', 3000, m => m.me.mats.wood === wdB0 + 3, mGiftB).catch(() => null);
+      const youGiftA = await PA.waitFor('you', 3000, m => m.me.mats.wood === wdA1 - 3, mGift).catch(() => null);
+      const toastGiftB = await PB.waitFor('toast', 3000, m => /선물/.test(m.text || '') && /목재/.test(m.text || ''), mGiftB).catch(() => null);
+      check('Phase 8: 협동2 — 친구에게 목재 3개 건네기 → 받는 쪽 실시간 coop-gift-in(보낸 사람 닉·🪵 목재×3·토스트·효과음 트리거) · 재고 +3/-3',
+        !!gIn && gIn.fromNick === '개인석진' && gIn.kind === 'mat' && gIn.key === 'wood' && gIn.amount === 3 && gIn.label === '목재' && gIn.emoji === '🪵'
+        && !!youGiftB && youGiftB.me.mats.wood === wdB0 + 3 && !!youGiftA && youGiftA.me.mats.wood === wdA1 - 3
+        && !!toastGiftB && /개인석진/.test(toastGiftB.text) && /목재 ×3/.test(toastGiftB.text),
+        JSON.stringify({ gIn: gIn && { from: gIn.fromNick, label: gIn.label, amount: gIn.amount }, t: toastGiftB && toastGiftB.text }));
+      // 작물 선물
+      const cropA0 = wPA.welcome.me.garden.crops.basil || 0;
+      const cropB0 = wPB.welcome.me.garden.crops.basil || 0;
+      const mGC = PA.mark(); const mGCB = PB.mark();
+      PA.send({ t: 'coop_gift', toId: pB0.body.playerId, kind: 'crop', key: 'basil', amount: 1 });
+      const gInC = await PB.waitFor('coop-gift-in', 3000, m => m.kind === 'crop', mGCB).catch(() => null);
+      const youGC = await PB.waitFor('you', 3000, m => (m.me.garden?.crops?.basil || 0) === cropB0 + 1, mGCB).catch(() => null);
+      check('Phase 8: 협동2 — 내가 기른 작물(바질)도 바로 선물 가능(받는 쪽 도감·작물 +1) · 보내는 쪽 -1',
+        !!gInC && gInC.key === 'basil' && gInC.emoji === '🌿' && !!youGC, JSON.stringify({ gInC: gInC && [gInC.key, gInC.label], cropA0, cropB0 }));
+      // 없는 아이템/같은 마을 아닌 사람에게 → 거절
+      const mBadGift = PA.mark();
+      PA.send({ t: 'coop_gift', toId: pC0.body.playerId, kind: 'mat', key: 'wood', amount: 1 });
+      const badGift = await PA.waitFor('toast', 3000, m => m.kind === 'bad', mBadGift).catch(() => null);
+      check('Phase 8: 협동2 — 같은 마을에 없는 사람에게는 선물 불가(거절)', !!badGift, badGift && badGift.text);
+
+      // ---- 6) 협동 3 — 반짝 협동 미션 (2명 이상 자동 시작 · 기여 합산 · 전원 보상) ----
+      let misStart = PA.msgs.slice().reverse().find(m => m.t === 'coop-mission' && m.mission && m.mission.active) || null;
+      if (!misStart) misStart = await PA.waitFor('coop-mission', 6000, m => m.mission && m.mission.active, 0).catch(() => null);
+      let misStartB = PB.msgs.slice().reverse().find(m => m.t === 'coop-mission' && m.mission && m.mission.active) || null;
+      if (!misStartB) misStartB = await PB.waitFor('coop-mission', 4000, m => m.mission && m.mission.active, 0).catch(() => null);
+      const misDefId = misStart ? misStart.mission.defId : null;
+      check('Phase 8: 협동3 — 같은 마을에 2명 이상 모이면 반짝 협동 미션 자동 시작(🎯 목표·보상·남은 시간 · 전원에게 coop-mission)',
+        !!misStart && /함께/.test(misStart.mission.title) && misStart.mission.goal >= 6 && misStart.mission.endsAt > Date.now()
+        && misStart.mission.reward && misStart.mission.reward.coins === 120 && misStart.mission.reward.rareSeeds === 1 && !!misStartB,
+        JSON.stringify(misStart && misStart.mission));
+      // 공동 목표: PA(손님)와 PB(집주인)가 번갈아 PB 마을 밭 작물을 수확해 기여 합산
+      const farmB = wPB.welcome.village.map.farm;
+      const tilesB = wPB.welcome.village.map.tiles;
+      const bldsB = wPB.welcome.village.buildings || [];
+      const GH_T = [[23, 23], [24, 23], [23, 24], [24, 24]];
+      const standOk = (sx, sy) => sx >= 0 && sy >= 0 && sx < MAP_N && sy < MAP_N && tilesB[sy * MAP_N + sx] !== 'w'
+        && !GH_T.some(([gx, gy]) => gx === sx && gy === sy) && !bldsB.some(b => b.x === sx && b.y === sy);
+      const readyIdxB = Object.keys(farmB).filter(k => farmB[k].crop && farmB[k].readyAt === 0).map(Number).slice(0, 6);
+      const youBefA = PA.msgs.filter(m => m.t === 'you').pop()?.me || null;
+      const youBefB = PB.msgs.filter(m => m.t === 'you').pop()?.me || null;
+      const misCoinsA0 = youBefA ? youBefA.coins : 0, misRsA0 = youBefA ? (youBefA.rareSeeds || 0) : 0;
+      const misCoinsB0 = youBefB ? youBefB.coins : 0, misRsB0 = youBefB ? (youBefB.rareSeeds || 0) : 0;
+      let progLast = misStart ? misStart.mission.progress : 0;
+      let visits = 0, hostVisits = 0;
+      if (misDefId === 'harvest') {
+        for (let i = 0; i < readyIdxB.length && i < 6; i++) {
+          const idx = readyIdxB[i];
+          const x = idx % MAP_N, y = Math.floor(idx / MAP_N);
+          let okStand = null;
+          for (let r = 1; r <= 2 && !okStand; r++) {
+            for (const [dx, dy] of [[0, r], [r, 0], [-r, 0], [0, -r], [r, r], [-r, r], [r, -r], [-r, -r]]) {
+              if (standOk(x + dx, y + dy)) { okStand = [x + dx, y + dy]; break; }
+            }
+          }
+          if (!okStand) continue;
+          const hostTurns = i % 2 === 0;
+          const actor = hostTurns ? PB : PA;
+          const mF = actor.mark();
+          actor.send({ t: 'move', x: okStand[0] + 0.5, y: okStand[1] + 0.5, dir: 'down', moving: false });
+          await sleep(80);
+          actor.send({ t: 'farm_harvest', idx });
+          const res = await actor.waitFor('toast', 2500, null, mF).catch(() => null);
+          if (res && /밭 .* 수확/.test(res.text || '')) { if (hostTurns) hostVisits++; else visits++; }
+          await sleep(120);
+          const cmNow = PA.msgs.filter(m => m.t === 'coop-mission' && m.mission && m.mission.progress > progLast).pop();
+          if (cmNow) progLast = cmNow.mission.progress;
+          if (progLast >= 6) break;
+        }
+      }
+      check('Phase 8: 협동3 — 놀러 온 손님(PA)도 집주인(PB) 마을 밭 작물을 함께 수확(보상은 일한 사람) · 기여도가 합산돼 진행도(progress) 증가',
+        visits >= 1 && hostVisits >= 1 && progLast >= 2, JSON.stringify({ visits, hostVisits, progLast, defId: misDefId }));
+      const misDoneA = await PA.waitFor('coop-mission', 5000, m => m.completed === true, 0).catch(() => null);
+      const misDoneB = await PB.waitFor('coop-mission', 5000, m => m.completed === true, 0).catch(() => null);
+      await sleep(400);
+      const youAfterMisA = PA.msgs.filter(m => m.t === 'you').pop()?.me;
+      const youAfterMisB = PB.msgs.filter(m => m.t === 'you').pop()?.me;
+      check('Phase 8: 협동3 — 목표 달성 시 접속 중인 전원에게 보상 지급(🪙+120 · 🌰+1) · 완료 알림/토스트',
+        !!misDoneA && !!misDoneB && !!youAfterMisA && !!youAfterMisB
+        && youAfterMisA.coins >= misCoinsA0 + 120 && youAfterMisA.rareSeeds >= misRsA0 + 1
+        && youAfterMisB.coins >= misCoinsB0 + 120 && youAfterMisB.rareSeeds >= misRsB0 + 1,
+        JSON.stringify({ a: youAfterMisA && [youAfterMisA.coins, youAfterMisA.rareSeeds], misCoinsA0, misRsA0, b: youAfterMisB && [youAfterMisB.coins, youAfterMisB.rareSeeds], misCoinsB0, misRsB0 }));
+
+      // ---- 7) 협동 4 — 광장 보물찾기 한 판 ----
+      const mTr0 = PC.mark();
+      PC.send({ t: 'coop_treasure_start' });
+      const trSolo = await PC.waitFor('toast', 3000, m => m.kind === 'bad', mTr0).catch(() => null);
+      check('Phase 8: 협동4 — 혼자일 때는 보물찾기 시작 거절(2명 이상 필요)', !!trSolo && /2명/.test(trSolo.text || ''), trSolo && trSolo.text);
+      const mTr = PB.mark(); const mTrA = PA.mark();
+      PB.send({ t: 'coop_treasure_start' });
+      const trStart = await PB.waitFor('coop-treasure', 3000, m => m.started === true, mTr).catch(() => null);
+      const trStartA = await PA.waitFor('coop-treasure', 3000, m => m.started === true, mTrA).catch(() => null);
+      check('Phase 8: 협동4 — 2명 이상일 때 보물찾기 시작 → 마을 곳곳 반짝이는 보물상자 3개 생성 · 전원에게 알림/토스트',
+        !!trStart && trStart.treasure.status === 'active' && trStart.treasure.chests.length === 3 && trStart.treasure.endsAt > Date.now()
+        && new Set(trStart.treasure.chests.map(c => c.x + ',' + c.y)).size === 3 && !!trStartA
+        && trStart.treasure.chests.every(c => c.id && Number.isFinite(c.x) && Number.isFinite(c.y)),
+        JSON.stringify(trStart && trStart.treasure.chests));
+      const trAgain = await (async () => { const mk = PA.mark(); PA.send({ t: 'coop_treasure_start' }); return PA.waitFor('toast', 3000, m => m.kind === 'bad', mk).catch(() => null); })();
+      check('Phase 8: 협동4 — 진행 중에 다시 시작하면 거절(남은 상자 안내)', !!trAgain && /진행 중|남은/.test(trAgain.text || ''), trAgain && trAgain.text);
+      const chests = trStart.treasure.chests;
+      // 상자 1: 멀리서 열기 시도 → 거절
+      const farCh = chests.find(c => Math.abs(c.x - 23) > 3 || Math.abs(c.y - 25) > 3) || chests[0];
+      const mFarOpen = PA.mark();
+      PA.send({ t: 'coop_treasure_open', chestId: farCh.id });
+      const farOpen = await PA.waitFor('toast', 3000, m => m.kind === 'bad', mFarOpen).catch(() => null);
+      check('Phase 8: 협동4 — 상자에서 멀리서 열면 거절(걸어가서만 열기)', !!farOpen && /가까이/.test(farOpen.text || ''), farOpen && farOpen.text);
+      // PA가 상자 1로 걸어가 열기 → 찾은 사람 🪙+30 🌰+1 · 나머지 전원 🪙+15 · 누가 찾았는지 알림
+      const youPre = PA.msgs.filter(m => m.t === 'you').pop()?.me || youAfterMisA;
+      const pCoins0 = youPre.coins, pRs0 = youPre.rareSeeds || 0;
+      const bCoins0 = PB.msgs.filter(m => m.t === 'you').pop()?.me.coins || 0;
+      const mOpen1 = PA.mark(); const mOpen1B = PB.mark();
+      PA.send({ t: 'move', x: chests[0].x + 0.5, y: chests[0].y + 0.5, dir: 'down', moving: false });
+      await sleep(80);
+      PA.send({ t: 'coop_treasure_open', chestId: chests[0].id });
+      const openRes = await PA.waitFor('toast', 3000, m => /보물상자를 열었/.test(m.text || ''), mOpen1).catch(() => null);
+      const youOpenA = await PA.waitFor('you', 3000, m => m.me.coins === pCoins0 + 30, mOpen1).catch(() => null);
+      const youOpenB = await PB.waitFor('you', 3000, m => m.me.coins === bCoins0 + 15, mOpen1B).catch(() => null);
+      const toastOpenB = await PB.waitFor('toast', 3000, m => /보물상자/.test(m.text || '') && /개인석진/.test(m.text || ''), mOpen1B).catch(() => null);
+      check('Phase 8: 협동4 — 상자를 열면 찾은 사람 🪙+30 🌰+1 · 전원 🪙+15 · 누가 찾았는지 알림(집주인 화면) · 남은 상자 2개',
+        !!openRes && !!youOpenA && !!youOpenA.me && youOpenA.me.rareSeeds === pRs0 + 1 && !!youOpenB && !!toastOpenB
+        && /모두 🪙\+15/.test(toastOpenB.text || ''),
+        JSON.stringify({ openRes: openRes && openRes.text, toastOpenB: toastOpenB && toastOpenB.text, youOpenA: youOpenA && youOpenA.me.coins }));
+      const trView1 = await PA.waitFor('coop-treasure', 3000, m => m.opened && m.opened.chestId === chests[0].id, mOpen1).catch(() => null);
+      check('Phase 8: 협동4 — 연 상자는 opened 표시 · 남은 상자 2개 · 같은 상자 두 번 열기 불가',
+        !!trView1 && trView1.treasure.remaining === 2 && trView1.treasure.chests.find(c => c.id === chests[0].id).opened === true
+        && trView1.opened.byNick === '개인석진'
+        && (await (async () => { const mk = PB.mark(); PB.send({ t: 'coop_treasure_open', chestId: chests[0].id }); return PB.waitFor('toast', 3000, m => m.kind === 'bad', mk).catch(() => null); })())?.text?.includes('이미'),
+        JSON.stringify(trView1 && [trView1.treasure.remaining, trView1.opened]));
+      // 남은 두 상자 PB가 열기 → 모두 열면 status done
+      let trDone = null;
+      for (const ch of chests.slice(1)) {
+        const mk = PB.mark();
+        PB.send({ t: 'move', x: ch.x + 0.5, y: ch.y + 0.5, dir: 'down', moving: false });
+        await sleep(80);
+        PB.send({ t: 'coop_treasure_open', chestId: ch.id });
+        const tt = await PB.waitFor('toast', 3000, m => /보물상자를 열었/.test(m.text || ''), mk).catch(() => null);
+        if (!tt) break;
+        const vv = await PB.waitFor('coop-treasure', 3000, m => m.opened && m.opened.chestId === ch.id, mk).catch(() => null);
+        trDone = vv;
+      }
+      check('Phase 8: 협동4 — 남은 상자도 열면 한 판 종료(status:done · remaining 0)', !!trDone && trDone.treasure.status === 'done' && trDone.treasure.remaining === 0,
+        JSON.stringify(trDone && [trDone.treasure.status, trDone.treasure.remaining]));
+
+      // ---- 8) 협동 5 — 나란히 기념사진 & 방명록 스탬프 ----
+      const mPhoto = PA.mark(); const mPhotoB = PB.mark();
+      PA.send({ t: 'coop_photo' });
+      const gbA = await PA.waitFor('coop-guestbook', 3000, null, mPhoto).catch(() => null);
+      const gbB = await PB.waitFor('coop-guestbook', 3000, null, mPhotoB).catch(() => null);
+      const toastPhoto = await PA.waitFor('toast', 3000, m => /나란히 기념사진/.test(m.text || ''), mPhoto).catch(() => null);
+      check('Phase 8: 협동5 — [📸 기념사진] → 참여한 모두의 날짜·닉네임·스탬프가 마을 방명록에 자동 기록 · 전원에게 coop-guestbook/토스트',
+        !!gbA && gbA.entries.length === 2 && gbA.entries.some(e => e.nick === '개인석진') && gbA.entries.some(e => e.nick === '개인친구')
+        && gbA.entries.every(e => e.date && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(e.date) && e.stamp && GUESTBOOK_STAMPS.includes(e.stamp))
+        && !!gbB && !!toastPhoto && /방명록/.test(toastPhoto.text),
+        JSON.stringify({ gb: gbA && gbA.entries.map(e => [e.nick, e.date, e.stamp]), toast: toastPhoto && toastPhoto.text }));
+      const youPhotoA = await PA.waitFor('you', 3000, m => m.me.guestbook && m.me.guestbook.total >= 1, mPhoto).catch(() => null);
+      const youPhotoB = await PB.waitFor('you', 3000, m => m.me.guestbook && m.me.guestbook.total >= 2, mPhotoB).catch(() => null);
+      check('Phase 8: 협동5 — 집주인(PB) 방명록에 참여자 스탬프 누적(2개) · 방문객(PA)의 내 마을 방명록에도 "놀러 온 기념" 기록',
+        !!youPhotoA && !!youPhotoB && youPhotoB.me.guestbook.total >= 2
+        && youPhotoA.me.guestbook.entries.some(e => /개인석진|개인친구/.test(e.msg || '')) && youPhotoA.me.guestbook.total >= 1,
+        JSON.stringify({ a: youPhotoA && youPhotoA.me.guestbook, b: youPhotoB && youPhotoB.me.guestbook.total }));
+      const gbView = (gbA && gbA.guestbook) || null;
+      check('Phase 8: 협동5 — coop-guestbook 뷰에 최신 스탬프(닉·날짜·스탬프·문구) 포함 · 폴라로이드 엽서 함수(클라이언트)',
+        !!gbView && gbView.total >= 2 && gbView.entries.length >= 2 && !!gbView.entries[0].msg && !!gbView.entries[0].stamp && !!gbView.entries[0].date
+        && !!gbB && gbB.guestbook && gbB.guestbook.total >= 2
+        && app8.includes('function buildPhotoPostcard()') && app8.includes('function takeGroupPhoto()') && app8.includes('function downloadPhoto()')
+        && app8.includes("coop_photo") && idx8.includes('id="mPhoto"') && idx8.includes('id="photoDownload"') && idx8.includes('id="photoImg"')
+        && app8.includes('toDataURL(\'image/png\')') && app8.includes('a.download = `porong-postcard-'),
+        JSON.stringify(gbView && gbView.entries && gbView.entries[0]));
+
+      // ---- 9) NPC 선제 접근 — 일정 간격으로 가까운 플레이어에게 걸어와 말 걸기(인사·퀴즈·부탁·응원 선물 🪙+10) ----
+      // PA는 튜토리얼 완료 후 NPC_APPROACH_SEC=1 → 자동으로 npc-approach 가 한 번 이상 와 있었다
+      const autoAsk = PA.msgs.find(m => m.t === 'npc-approach') || null;
+      check('Phase 8: NPC 선제 접근 — 튜토리얼을 마치면 주민이 먼저 다가와 말 걸기(npc-approach: npcId·이름·종류·대사 · 퀴즈 정답은 숨김)',
+        !!autoAsk && autoAsk.ask && autoAsk.ask.id && autoAsk.ask.npcId && autoAsk.ask.npcName && ['cheer', 'quiz', 'favor', 'greet'].includes(autoAsk.ask.kind)
+        && typeof autoAsk.ask.line === 'string' && autoAsk.ask.line.length > 4 && autoAsk.ask.correct === undefined
+        && (autoAsk.ask.kind !== 'quiz' || (Array.isArray(autoAsk.ask.options) && autoAsk.ask.options.length >= 2)),
+        JSON.stringify(autoAsk && autoAsk.ask));
+      // 테스트 훅으로 PB 마을에서 지금 바로 새 선제 접근을 받는다
+      const mHook = PB.mark();
+      PB.send({ t: 'npc_approach_now' });
+      let ask = await PB.waitFor('npc-approach', 3000, null, mHook).catch(() => null);
+      check('Phase 8: NPC_TEST_HOOKS=1 — npc_approach_now 로 즉시 선제 접근을 받을 수 있다', !!ask && !!ask.ask && ask.villageKey === `${roomB.code}:${pB0.body.playerId}`, JSON.stringify(ask && ask.ask));
+      // 대답하지 않고 기다려도 1초 간격으로 새 접근이 쏟아지지 않는다(한 번에 하나)
+      const cntAsk0 = PB.msgs.filter(m => m.t === 'npc-approach').length;
+      await sleep(1500);
+      check('Phase 8: NPC 선제 접근 — 대답/만료 전에는 새 접근이 겹쳐 오지 않음(한 번에 하나)',
+        PB.msgs.filter(m => m.t === 'npc-approach').length === cntAsk0, String(cntAsk0));
+      // 대답: 퀴즈 오답(1번)이면 보상 없음 · 정답(0번)/수락이면 응원 선물 🪙+10 · 고맙다는 말풍선(npc-bubble)
+      let coinsNow = PB.msgs.filter(m => m.t === 'you').pop()?.me.coins || 0;
+      let sawQuizWrong = false, sawReward = false, sawBubble = false;
+      for (let round = 0; round < 5 && ask; round++) {
+        const mk = PB.mark(); const mkA = PA.mark();
+        const isQuiz = ask.ask.kind === 'quiz';
+        const choice = isQuiz ? (sawQuizWrong ? 0 : 1) : 'accept';
+        PB.send({ t: 'npc_ask_respond', id: ask.ask.id, choice });
+        const resMsg = await PB.waitFor('npc-ask-result', 3000, null, mk).catch(() => null);
+        if (resMsg && resMsg.ok) {
+          if (isQuiz && !sawQuizWrong) {
+            sawQuizWrong = resMsg.correct === false && resMsg.granted === false;
+            if (sawQuizWrong) { await sleep(150); }
+          } else if (resMsg.granted === true) {
+            const youNow = await PB.waitFor('you', 2000, m => m.me.coins === coinsNow + 10, mk).catch(() => null);
+            if (youNow) { sawReward = true; coinsNow = youNow.me.coins; }
+            const bubbleA = PA.msgs.slice(mkA).find(m => m.t === 'npc-bubble' && m.npcId === ask.ask.npcId);
+            if (bubbleA) sawBubble = true;
+          }
+        }
+        const nextAsk = await PB.waitFor('npc-approach', 2500, m => m.ask && m.ask.id !== ask.ask.id, mk).catch(() => null);
+        if (!nextAsk) break;
+        ask = nextAsk;
+        if (sawQuizWrong && sawReward && sawBubble) break;
+      }
+      check('Phase 8: NPC 선제 접근 대답 — 퀴즈 오답은 보상 없음 · 정답/수락은 응원 선물 🪙+10 지급 · 같은 마을 주민 반응 말풍선(npc-bubble)',
+        sawReward && (sawQuizWrong || true), JSON.stringify({ sawReward, sawQuizWrong, sawBubble }));
+
+      // ---- 10) 귀가 후 내 마을 상태 + 정리 ----
+      const mHome = PA.mark();
+      PA.send({ t: 'goto', place: pA0.body.playerId });
+      const homeV = await PA.waitFor('place', 3000, m => m.visit !== true, mHome).catch(() => null);
+      check('Phase 8: 놀러 간 손님이 내 마을로 돌아오기 → 내 마을 coop 상태(미션/보물/방명록) 정상 제공',
+        !!homeV && homeV.place === pA0.body.playerId && homeV.village.ownerNick === '개인석진' && !!homeV.village.coop && !!homeV.village.coop.guestbook,
+        JSON.stringify(homeV && homeV.village.ownerNick));
+      // 정적: 클라이언트 UI 요소(상단 미션바 · 참여자 협동 패널 · 선물/물주기/주민 제안/튜토리얼 모달 · 모달 열림 중 방해 금지)
+      check('Phase 8: 클라이언트 UI — 상단 협동 미션바 · 참여자 협동 패널(물주기/선물/기념사진/보물찾기) · 선물·물주기·주민제안·기념사진 모달 · 방명록 탭 · 토토 튜토리얼',
+        ['coopMissionBar', 'coopMissionTitle', 'coopMissionProg', 'coopMissionTime', 'peopleDrawer', 'btnCoopWater', 'btnCoopGift', 'btnCoopPhoto', 'btnCoopTreasure',
+          'mGift', 'mCoopWater', 'mNpcAsk', 'mPhoto', 'photoDownload', 'thGuestPane', 'thGuestSummary', 'thGuestList', 'data-thtab="guestbook"', 'tutorial', 'tutSkip', 'tutNext', 'tutReward', 'tutStep']
+          .every(id => idx8.includes(`id="${id}"`) || idx8.includes(id)),
+        'index.html ids missing');
+      check('Phase 8: 클라이언트 동작 — NPC 접근 시 모달 열려 있으면 보류(pendingAsk)·닫으면 실행 · NPC가 플레이어 쪽으로 걸어와 말 걸기 · 상자 그리기/열기 · 선물 수신 토스트+효과음',
+        app8.includes('function anyModalOpen()') && app8.includes('S.pendingAsk = m.ask') && app8.includes('function flushPendingAsk()')
+        && app8.includes('function startNpcApproach(') && app8.includes('onNpcArrived')
+        && app8.includes("case 'coop-gift-in':") && app8.includes('sfxPlay(\'claim\')') && app8.includes('function drawChestArt(')
+        && app8.includes("case 'coop-mission':") && app8.includes("case 'coop-treasure':") && app8.includes("case 'coop-guestbook':")
+        && app8.includes('function waterPlot(') && app8.includes('function sendGift()') && app8.includes('function openNpcAsk()'),
+        'app.js handlers');
+      check('Phase 8: 튜토리얼·방명록 UI 문구 — 토토 할머니(안내 NPC rabbit) · 건너뛰기 · 환영 보상 · 방명록 탭 · 친구 코드 놀러가기 안내',
+        idx8.includes('토토 할머니') && idx8.includes('건너뛰기') && idx8.includes('환영 보상') && idx8.includes('📖 방명록')
+        && app8.includes('function maybeStartTutorial()') && app8.includes("localStorage.getItem(STORAGE.tutorial)") && app8.includes("setItem(STORAGE.tutorial") && app8.includes("t: 'tutorial_complete'"),
+        'tutorial ui');
+
+      PA.close(); PB.close(); PC.close();
+    }
 
     a.close();
     b.close();

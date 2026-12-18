@@ -4,7 +4,7 @@
 강제 가로모드(회전 무대·스플래시·PWA manifest) · 나무 수확 · 걸어가서만 수확(물 건너 금지)
 사용법: python3 test/remote_smoke.py https://porong-village.onrender.com
 """
-import asyncio, json, sys, time
+import asyncio, json, sys, time, re
 import requests
 import websockets
 
@@ -43,6 +43,84 @@ def join(nick, style, token=None, avatar=None):
 
 def leave(token):
     return requests.post(f"{BASE}/api/leave", json={"room": ROOM, "token": token}, timeout=60)
+
+
+def leave_room(room, token):
+    return requests.post(f"{BASE}/api/leave", json={"room": room, "token": token}, timeout=60)
+
+
+def join_personal(nick, style):
+    """방 코드 없이 입장 → 개인 고유 마을 자동 생성 (Phase 8)"""
+    body = {"nick": nick, "style": style, "avatar": {"skin": 0, "outfit": 0, "hat": 0}}
+    r = requests.post(f"{BASE}/api/join", json=body, timeout=60)
+    try:
+        j = r.json()
+    except Exception:
+        j = {}
+    return r.status_code, j
+
+
+P8_CLEANUP = []  # (roomCode, token) — 테스트가 중간에 실패해도 finally 에서 정리
+
+
+class BufferedWS:
+    """수신 메시지를 모두 버퍼에 쌓고 원하는 것만 꺼내 기다리는 WS 헬퍼 (Phase 8 원격 스모크)"""
+    def __init__(self, ws):
+        self.ws = ws
+        self.msgs = []
+        self._ev = asyncio.Event()
+        self._task = asyncio.create_task(self._reader())
+
+    async def _reader(self):
+        try:
+            async for raw in self.ws:
+                try:
+                    self.msgs.append(json.loads(raw))
+                except Exception:
+                    pass
+                self._ev.set()
+        except Exception:
+            pass
+
+    async def send(self, obj):
+        await self.ws.send(json.dumps(obj))
+
+    async def wait(self, want, pred=None, timeout=15.0, frm=0):
+        end = time.time() + timeout
+        while True:
+            for i in range(frm, len(self.msgs)):
+                m = self.msgs[i]
+                if m.get("t") == want and (pred is None or pred(m)):
+                    return m
+            if time.time() >= end:
+                raise TimeoutError(want)
+            self._ev.clear()
+            try:
+                await asyncio.wait_for(self._ev.wait(), timeout=max(0.05, end - time.time()))
+            except asyncio.TimeoutError:
+                pass
+
+    def mark(self):
+        return len(self.msgs)
+
+    def find(self, want, pred=None):
+        for m in self.msgs:
+            if m.get("t") == want and (pred is None or pred(m)):
+                return m
+        return None
+
+    def last(self, want):
+        for m in reversed(self.msgs):
+            if m.get("t") == want:
+                return m
+        return None
+
+    async def close(self):
+        try:
+            await self.ws.close()
+        except Exception:
+            pass
+        self._task.cancel()
 
 
 async def wait_for(ws, want, pred=None, timeout=15.0):
@@ -654,6 +732,300 @@ async def main():
                   and len({i.get("body") for i in lt3.get("items") or []}) == 16,
                   json.dumps({"total": lt3.get("total"), "count": lt3.get("count")}))
 
+        # =====================================================================
+        # 🤝 Phase 8 — 개인 고유 마을 자동 생성 · 협동 5종 · NPC 선제 접근 · 첫 시작 튜토리얼 (원격)
+        # =====================================================================
+        cm8 = meta.get("coop") or {}
+        check("🆕 Phase8 /api/meta coop — 미션 300초 · 보물 120초 · 물주기 하루 5회(🪙10🌸2) · NPC 선제 접근 75초 · 보물상자 3개 · 튜토리얼 4단계",
+              cm8.get("missionSec") == 300 and cm8.get("treasureSec") == 120 and cm8.get("waterDailyLimit") == 5
+              and (cm8.get("waterReward") or {}).get("coins") == 10 and (cm8.get("waterReward") or {}).get("seed") == 2
+              and cm8.get("npcApproachSec") == 75 and cm8.get("treasureCount") == 3 and len(cm8.get("tutorialSteps") or []) == 4
+              and cm8.get("tutorialRewardText") == "🪙+100 · 🪵+20 · 🌸+15 · 🌰+1",
+              json.dumps({k: cm8.get(k) for k in ("missionSec", "treasureSec", "waterDailyLimit", "npcApproachSec", "treasureCount")}, ensure_ascii=False))
+
+        stA, JA = join_personal("스모크개인A", "gardener")
+        stB, JB = join_personal("스모크개인B", "fox")
+        roomA8 = (JA.get("room") or {}).get("code")
+        roomB8 = (JB.get("room") or {}).get("code")
+        P8_CLEANUP.extend([(roomA8, JA.get("token")), (roomB8, JB.get("token"))])
+        check("🆕 Phase8 개인 마을: 방 코드 없이 입장 → 유저마다 고유 V-XXXXXX 마을 자동 생성(personal:true · '닉네임의 온실 마을') · 서로 다른 방",
+              stA == 200 and stB == 200 and (JA.get("personal") is True) and (JB.get("personal") is True)
+              and str(roomA8).startswith("V-") and str(roomB8).startswith("V-") and roomA8 != roomB8
+              and (JA.get("room") or {}).get("name") == "스모크개인A의 온실 마을" and (JB.get("room") or {}).get("name") == "스모크개인B의 온실 마을",
+              json.dumps([roomA8, roomB8], ensure_ascii=False))
+        rj = requests.post(f"{BASE}/api/join", json={"token": JA.get("token")}, timeout=60)
+        rjj = rj.json() if rj.status_code == 200 else {}
+        check("🆕 Phase8 개인 마을: 토큰 재접속(방 코드 없이) → 내 마을 그대로 유지",
+              rj.status_code == 200 and rjj.get("resumed") is True and (rjj.get("room") or {}).get("code") == roomA8
+              and rjj.get("playerId") == JA.get("playerId"), json.dumps(rjj.get("room") or {}, ensure_ascii=False))
+        snA = (JA.get("snapshot") or {}).get("me") or {}
+        check("🆕 Phase8 새 마을 유저: 튜토리얼 미완료(done:false · 4단계) · 방명록 0 · 물주기 하루 5회 · village.coop 제공",
+              (snA.get("tutorial") or {}).get("done") is False and len((snA.get("tutorial") or {}).get("steps") or []) == 4
+              and (snA.get("guestbook") or {}).get("total") == 0 and (snA.get("coopDaily") or {}).get("limit") == 5
+              and bool(((JA.get("snapshot") or {}).get("village") or {}).get("coop")), json.dumps(snA.get("tutorial"), ensure_ascii=False)[:160])
+
+        wsA = await websockets.connect(f"{WS}?token={JA['token']}&room={roomA8}", max_size=None)
+        wsB = await websockets.connect(f"{WS}?token={JB['token']}&room={roomB8}", max_size=None)
+        wA = BufferedWS(wsA); wB = BufferedWS(wsB)
+        try:
+            wwA = await wA.wait("welcome", timeout=25)
+            wwB = await wB.wait("welcome", timeout=25)
+            cA0 = wwA["welcome"]["me"]["coins"]; wdA0 = wwA["welcome"]["me"]["mats"]["wood"]; sdA0 = wwA["welcome"]["me"]["mats"]["seed"]; rsA0 = wwA["welcome"]["me"].get("rareSeeds", 0)
+            cB0 = wwB["welcome"]["me"]["coins"]; wdB0 = wwB["welcome"]["me"]["mats"]["wood"]; rsB0 = wwB["welcome"]["me"].get("rareSeeds", 0)
+
+            # 첫 시작 튜토리얼 + 환영 보상 (A 완료 / B 건너뛰기)
+            mA = wA.mark()
+            await wA.send({"t": "tutorial_step", "step": 2})
+            ts2 = await wA.wait("tutorial", lambda m: (m.get("tutorial") or {}).get("step") == 2, timeout=8, frm=mA)
+            check("🆕 Phase8 튜토리얼 단계 저장(tutorial_step 2 → step 2)", (ts2.get("tutorial") or {}).get("step") == 2)
+            mA2 = wA.mark()
+            await wA.send({"t": "tutorial_complete"})
+            ttA = await wA.wait("tutorial", lambda m: m.get("completed"), timeout=8, frm=mA2)
+            yTA = await wA.wait("you", lambda m: m["me"]["coins"] == cA0 + 100, timeout=8, frm=mA2)
+            check("🆕 Phase8 튜토리얼 완료 → 환영 보상 지급(🪙+100 · 🪵+20 · 🌸+15 · 🌰+1) · 완료 토스트",
+                  ttA.get("rewarded") is True and ttA.get("rewardText") == "🪙+100 · 🪵+20 · 🌸+15 · 🌰+1"
+                  and yTA["me"]["mats"]["wood"] == wdA0 + 20 and yTA["me"]["mats"]["seed"] == sdA0 + 15 and yTA["me"].get("rareSeeds", 0) == rsA0 + 1
+                  and (yTA["me"].get("tutorial") or {}).get("done") is True and wA.find("toast", lambda m: "튜토리얼 완료" in (m.get("text") or "")) is not None,
+                  json.dumps(ttA, ensure_ascii=False)[:160])
+            await wB.send({"t": "tutorial_skip"})
+            ttB = await wB.wait("tutorial", lambda m: m.get("skipped"), timeout=8)
+            check("🆕 Phase8 튜토리얼 건너뛰기 → 보상 없이 완료(skipped:true · rewarded:false)",
+                  (ttB.get("tutorial") or {}).get("done") is True and (ttB.get("tutorial") or {}).get("rewarded") is False,
+                  json.dumps(ttB.get("tutorial"), ensure_ascii=False))
+
+            # 친구 코드로 놀러가기 (서로 다른 개인 마을)
+            mvA = wA.mark()
+            await wA.send({"t": "visit_code", "code": (JB.get("snapshot") or {}).get("me", {}).get("friendCode")})
+            plA = await wA.wait("place", lambda m: m.get("visit") is True, timeout=12, frm=mvA)
+            check("🆕 Phase8 친구 코드로 다른 개인 마을에 놀러가기(place=방코드:플레이어 · visit:true · village.coop 포함)",
+                  plA.get("place") == f"{roomB8}:{JB.get('playerId')}" and (plA.get("village") or {}).get("ownerNick") == "스모크개인B"
+                  and bool((plA.get("village") or {}).get("coop")) and (plA.get("village") or {}).get("roomCode") == roomB8,
+                  json.dumps(plA.get("place"), ensure_ascii=False))
+            host_key = f"{roomB8}:{JB.get('playerId')}"
+            prB = await wB.wait("presence", lambda m: any(pr.get("id") == JA.get("playerId") and pr.get("place") == host_key for pr in (m.get("presence") or [])), timeout=12, frm=0)
+            prEntry = next((pr for pr in (prB or {}).get("presence", []) if pr.get("id") == JA.get("playerId") and pr.get("place") == host_key), {})
+            check("🆕 Phase8 놀러 간 손님이 집주인 presence 에도 보임(손님 place=집주인 마을 키 · room=손님 방)",
+                  prB is not None and prEntry.get("place") == host_key and prEntry.get("room") == roomA8 and prEntry.get("nick") == "스모크개인A",
+                  json.dumps(prEntry, ensure_ascii=False)[:200])
+            await wA.send({"t": "move", "x": 23.5, "y": 25.5, "dir": "down", "moving": False})
+            await wB.send({"t": "move", "x": 23.5, "y": 25.5, "dir": "down", "moving": False})
+            await asyncio.sleep(0.2)
+
+            # 🌿 품앗이 물주기 — 집주인 B가 황금사과묘목 심기(기본 성장 360초) → A가 물 주기
+            mPl = wB.mark()
+            await wB.send({"t": "plant", "plot": 0, "crop": "goldapple"})
+            gPl = await wB.wait("garden", lambda m: ((m.get("garden") or {}).get("plots") or [{}])[0].get("crop") == "goldapple", timeout=12, frm=mPl)
+            cwA = await wA.wait("coop", lambda m: len((((m.get("coop") or {}).get("waterTargets") or {}).get("garden") or [])) >= 1, timeout=10, frm=mPl)
+            wt = ((cwA["coop"].get("waterTargets") or {}).get("garden") or [])[0]
+            check("🆕 Phase8 협동1: 집주인 온실에 자라는 작물이 놀러 온 친구 화면 coop.waterTargets.garden 에 뜸(황금사과묘목 · helped:false)",
+                  wt.get("idx") == 0 and wt.get("crop") == "goldapple" and wt.get("helped") is False and wt.get("leftMs", 0) > 0, json.dumps(wt, ensure_ascii=False))
+            left0 = wt.get("leftMs", 0)
+            mW = wA.mark()
+            await wA.send({"t": "coop_water", "plotKind": "garden", "idx": 0})
+            wtToast = await wA.wait("toast", lambda m: "품앗이 물주기" in (m.get("text") or ""), timeout=10, frm=mW)
+            yW = await wA.wait("you", lambda m: m["me"]["coins"] == cA0 + 110, timeout=10, frm=mW)
+            vW = await wA.wait("village", lambda m: any(g.get("helped") for g in ((((m.get("village") or {}).get("coop") or {}).get("waterTargets") or {}).get("garden") or [])), timeout=10, frm=mW)
+            wt2 = next(g for g in vW["village"]["coop"]["waterTargets"]["garden"] if g.get("idx") == 0)
+            check("🆕 Phase8 협동1: 친구 마을 화분에 품앗이 물주기 → 성장 25% 단축 · 도와준 친구 🪙+10 🌸+2(오늘 1/5) · helped:true",
+                  "성장 25% 단축" in wtToast.get("text", "") and "수확 +1 보너스" in wtToast.get("text", "") and yW["me"]["mats"]["seed"] == sdA0 + 15 + 2
+                  and (yW["me"].get("coopDaily") or {}).get("waterGiven") == 1 and wt2.get("helped") is True and 0 < wt2.get("leftMs", 0) <= left0,
+                  json.dumps({"toast": wtToast.get("text"), "left0": left0, "left1": wt2.get("leftMs")}, ensure_ascii=False)[:200])
+            fxB = wB.find("coop-fx", lambda m: m.get("kind") == "coopwater")
+            check("🆕 Phase8 협동1: 집주인 화면에도 품앗이 물 연출(coop-fx coopwater · 준 친구 닉)",
+                  fxB is not None and fxB.get("byNick") == "스모크개인A", json.dumps(fxB, ensure_ascii=False)[:120] if fxB else "none")
+
+            # 🎁 즉석 선물·재료
+            mG = wA.mark(); mGB = wB.mark()
+            await wA.send({"t": "coop_gift", "toId": JB.get("playerId"), "kind": "mat", "key": "wood", "amount": 3})
+            gIn = await wB.wait("coop-gift-in", timeout=10, frm=mGB)
+            yGB = await wB.wait("you", lambda m: m["me"]["mats"]["wood"] == wdB0 + 3, timeout=10, frm=mGB)
+            toastG8 = await wB.wait("toast", lambda m: "목재 ×3" in (m.get("text") or ""), timeout=10, frm=mGB)
+            yGA = await wA.wait("you", lambda m: m["me"]["mats"]["wood"] == wdA0 + 20 - 3, timeout=10, frm=mG)
+            check("🆕 Phase8 협동2: 친구에게 목재 3개 건네기 → 받는 쪽 실시간 coop-gift-in(🪵 목재×3·닉) + 토스트 · 재고 +3/-3",
+                  gIn.get("fromNick") == "스모크개인A" and gIn.get("kind") == "mat" and gIn.get("key") == "wood" and gIn.get("amount") == 3
+                  and gIn.get("emoji") == "🪵" and yGB["me"]["mats"]["wood"] == wdB0 + 3 and yGA["me"]["mats"]["wood"] == wdA0 + 20 - 3
+                  and "스모크개인A" in toastG8.get("text", "") and "목재 ×3" in toastG8.get("text", ""),
+                  json.dumps({"gIn": gIn, "toast": toastG8.get("text"), "yGA_wood": yGA["me"]["mats"]["wood"]}, ensure_ascii=False)[:300])
+
+            # 🎯 반짝 협동 미션 — 2명 이상 모이면 자동 시작 · 함께 수확해 기여 합산 · 전원 보상
+            misS = await wA.wait("coop-mission", lambda m: bool((m.get("mission") or {}).get("active")), timeout=10, frm=0)
+            misB = await wB.wait("coop-mission", lambda m: bool((m.get("mission") or {}).get("active")), timeout=10, frm=0)
+            misInfo = misS.get("mission") or {}
+            check("🆕 Phase8 협동3: 같은 마을 2명 이상 → 반짝 협동 미션 자동 시작(🎯 함께 작물 6개 수확 · 보상 🪙120 🌰1 · 전원에게 coop-mission)",
+                  misInfo.get("defId") == "harvest" and misInfo.get("goal") == 6 and "함께" in (misInfo.get("title") or "")
+                  and (misInfo.get("reward") or {}).get("coins") == 120 and (misInfo.get("reward") or {}).get("rareSeeds") == 1 and misB is not None,
+                  json.dumps({k: misInfo.get(k) for k in ("defId", "title", "goal", "reward")}, ensure_ascii=False)[:200])
+            tilesB = ((JB.get("snapshot") or {}).get("village") or {}).get("map", {}).get("tiles") or []
+            farmB = ((JB.get("snapshot") or {}).get("village") or {}).get("map", {}).get("farm") or {}
+            bldsB = ((JB.get("snapshot") or {}).get("village") or {}).get("buildings") or []
+
+            def stand_ok8(sx, sy):
+                if sx < 0 or sy < 0 or sx >= N or sy >= N:
+                    return False
+                if tilesB[sy * N + sx] == "w" or (sx, sy) in GH:
+                    return False
+                return not any(b.get("x") == sx and b.get("y") == sy for b in bldsB)
+
+            ready8 = [int(k) for k, f in farmB.items() if f.get("crop") and f.get("readyAt") == 0][:6]
+            yPreA = [m for m in wA.msgs if m.get("t") == "you"][-1]["me"]
+            yPreB = [m for m in wB.msgs if m.get("t") == "you"][-1]["me"]
+            doneCnt = 0
+            for i, idx in enumerate(ready8):
+                x, y = idx % N, idx // N
+                stand = None
+                for r in (1, 2):
+                    for dx, dy in ((0, r), (r, 0), (-r, 0), (0, -r), (r, r), (-r, r), (r, -r), (-r, -r)):
+                        if stand_ok8(x + dx, y + dy):
+                            stand = (x + dx, y + dy); break
+                    if stand:
+                        break
+                if not stand:
+                    continue
+                actor = wB if i % 2 == 0 else wA
+                mk = actor.mark()
+                await actor.send({"t": "move", "x": stand[0] + 0.5, "y": stand[1] + 0.5, "dir": "down", "moving": False})
+                await asyncio.sleep(0.12)
+                await actor.send({"t": "farm_harvest", "idx": idx})
+                try:
+                    tt = await actor.wait("toast", lambda m: "밭 " in (m.get("text") or "") and "수확" in (m.get("text") or ""), timeout=8, frm=mk)
+                    doneCnt += 1
+                except (TimeoutError, asyncio.TimeoutError):
+                    pass
+                await asyncio.sleep(0.15)
+            misDoneA = await wA.wait("coop-mission", lambda m: m.get("completed") is True, timeout=12, frm=0)
+            misDoneB = await wB.wait("coop-mission", lambda m: m.get("completed") is True, timeout=12, frm=0)
+            await asyncio.sleep(0.5)
+            yEndA = [m for m in wA.msgs if m.get("t") == "you"][-1]["me"]
+            yEndB = [m for m in wB.msgs if m.get("t") == "you"][-1]["me"]
+            check("🆕 Phase8 협동3: 집주인·손님이 번갈아 밭 작물을 함께 수확(손님도 집주인 밭 수확) → 6/6 달성 · 전원 보상 🪙+120 🌰+1",
+                  doneCnt >= 6 and misDoneA is not None and misDoneB is not None
+                  and yEndA["coins"] >= yPreA["coins"] + 120 and yEndA.get("rareSeeds", 0) >= yPreA.get("rareSeeds", 0) + 1
+                  and yEndB["coins"] >= yPreB["coins"] + 120 and yEndB.get("rareSeeds", 0) >= yPreB.get("rareSeeds", 0) + 1,
+                  json.dumps({"doneCnt": doneCnt, "preA": [yPreA["coins"], yPreA.get("rareSeeds")], "A": [yEndA["coins"], yEndA.get("rareSeeds")], "preB": [yPreB["coins"], yPreB.get("rareSeeds")], "B": [yEndB["coins"], yEndB.get("rareSeeds")]}, ensure_ascii=False))
+            minedA = (misDoneA.get("mission") or {})
+            check("🆕 Phase8 협동3: 완료 미션 뷰(6/6 · active:false) · 완료 토스트",
+                  minedA.get("progress") == 6 and minedA.get("active") is False
+                  and any("협동 미션 완료" in (m.get("text") or "") for m in wA.msgs),
+                  json.dumps({k: minedA.get(k) for k in ("progress", "goal", "active")}, ensure_ascii=False))
+
+            # 💎 광장 보물찾기 한 판
+            mT = wB.mark(); mTA = wA.mark()
+            await wB.send({"t": "coop_treasure_start"})
+            tr = await wB.wait("coop-treasure", lambda m: m.get("started") is True, timeout=10, frm=mT)
+            trA = await wA.wait("coop-treasure", lambda m: m.get("started") is True, timeout=10, frm=mTA)
+            chests8 = (tr.get("treasure") or {}).get("chests") or []
+            check("🆕 Phase8 협동4: [보물찾기 시작] → 마을 곳곳 반짝이는 보물상자 3개 생성 · 전원에게 알림/토스트",
+                  (tr.get("treasure") or {}).get("status") == "active" and len(chests8) == 3 and trA is not None
+                  and len({(c.get("x"), c.get("y")) for c in chests8}) == 3, json.dumps(chests8, ensure_ascii=False)[:200])
+            cPreA = [m for m in wA.msgs if m.get("t") == "you"][-1]["me"]
+            cPreB2 = [m for m in wB.msgs if m.get("t") == "you"][-1]["me"]
+            mo1 = wA.mark(); mo1B = wB.mark()
+            ch0 = chests8[0]
+            await wA.send({"t": "move", "x": ch0["x"] + 0.5, "y": ch0["y"] + 0.5, "dir": "down", "moving": False})
+            await asyncio.sleep(0.15)
+            await wA.send({"t": "coop_treasure_open", "chestId": ch0["id"]})
+            oT = await wA.wait("toast", lambda m: "보물상자를 열었" in (m.get("text") or ""), timeout=10, frm=mo1)
+            oYouA = await wA.wait("you", lambda m: m["me"]["coins"] == cPreA["coins"] + 30, timeout=10, frm=mo1)
+            oYouB = await wB.wait("you", lambda m: m["me"]["coins"] == cPreB2["coins"] + 15, timeout=10, frm=mo1B)
+            oToB = await wB.wait("toast", lambda m: "보물상자를 찾았어요" in (m.get("text") or ""), timeout=10, frm=mo1B)
+            oTr = await wA.wait("coop-treasure", lambda m: isinstance(m.get("opened"), dict), timeout=10, frm=mo1)
+            check("🆕 Phase8 협동4: 상자 열기 → 찾은 사람 🪙+30 🌰+1 · 전원 🪙+15 · 누가 찾았는지 알림 · 남은 상자 2개",
+                  oYouA["me"].get("rareSeeds", 0) == cPreA.get("rareSeeds", 0) + 1 and "모두 🪙+15" in oToB.get("text", "") and "스모크개인A" in oToB.get("text", "")
+                  and (oTr.get("treasure") or {}).get("remaining") == 2 and (oTr.get("opened") or {}).get("chestId") == ch0["id"],
+                  json.dumps({"toastB": oToB.get("text"), "rem": (oTr.get("treasure") or {}).get("remaining")}, ensure_ascii=False)[:200])
+            remChests = [ch8 for ch8 in chests8 if ch8["id"] != ch0["id"]]
+            trStatus = None
+            for ch8 in remChests:
+                mk = wB.mark()
+                await wB.send({"t": "move", "x": ch8["x"] + 0.5, "y": ch8["y"] + 0.5, "dir": "down", "moving": False})
+                await asyncio.sleep(0.15)
+                await wB.send({"t": "coop_treasure_open", "chestId": ch8["id"]})
+                try:
+                    await wB.wait("toast", lambda m: "보물상자를 열었" in (m.get("text") or ""), timeout=8, frm=mk)
+                    vv = await wB.wait("coop-treasure", lambda m: isinstance(m.get("opened"), dict), timeout=8, frm=mk)
+                    trStatus = vv
+                except (TimeoutError, asyncio.TimeoutError):
+                    break
+            check("🆕 Phase8 협동4: 남은 상자까지 열면 한 판 종료(status:done · remaining 0)",
+                  trStatus is not None and (trStatus.get("treasure") or {}).get("status") == "done" and (trStatus.get("treasure") or {}).get("remaining") == 0,
+                  json.dumps((trStatus or {}).get("treasure", {}).get("status")))
+
+            # 📸 나란히 기념사진 & 📖 방명록 스탬프
+            mP8 = wA.mark(); mP8B = wB.mark()
+            await wA.send({"t": "coop_photo"})
+            gbA8 = await wA.wait("coop-guestbook", timeout=10, frm=mP8)
+            gbB8 = await wB.wait("coop-guestbook", timeout=10, frm=mP8B)
+            toastP8 = await wA.wait("toast", lambda m: "나란히 기념사진" in (m.get("text") or ""), timeout=10, frm=mP8)
+            ents = gbA8.get("entries") or []
+            check("🆕 Phase8 협동5: 나란히 기념사진 → 참여한 모두의 날짜·닉네임·스탬프가 마을 방명록에 자동 기록 · 전원 토스트/coop-guestbook",
+                  len(ents) == 2 and {e.get("nick") for e in ents} == {"스모크개인A", "스모크개인B"}
+                  and all(len(e.get("date", "")) == 16 and e.get("stamp") for e in ents)
+                  and (gbA8.get("guestbook") or {}).get("total", 0) >= 2 and gbB8 is not None
+                  and toastP8 is not None,
+                  json.dumps(ents, ensure_ascii=False)[:200])
+            await asyncio.sleep(0.4)
+            gA = (wA.msgs[-1].get("t") if wA.msgs else "")
+            ygA = next((m["me"].get("guestbook") for m in reversed(wA.msgs) if m.get("t") == "you" and (m["me"].get("guestbook") or {}).get("total", 0) >= 1), None)
+            ygB = next((m["me"].get("guestbook") for m in reversed(wB.msgs) if m.get("t") == "you" and (m["me"].get("guestbook") or {}).get("total", 0) >= 2), None)
+            check("🆕 Phase8 협동5: 집주인(B) 방명록 2개 스탬프 누적 · 방문객(A) 내 마을 방명록에도 '놀러 온 기념' 1줄 기록",
+                  ygA is not None and ygB is not None and ygB.get("total", 0) >= 2 and ygA.get("total", 0) >= 1
+                  and {e.get("nick") for e in (ygB.get("entries") or [])[:2]} == {"스모크개인A", "스모크개인B"}
+                  and any("놀러" in (e.get("msg") or "") or "마을에서" in (e.get("msg") or "") for e in (ygA.get("entries") or [])),
+                  json.dumps({"A": ygA and ygA.get("total"), "B": ygB and ygB.get("total"), "A_entries": (ygA or {}).get("entries")}, ensure_ascii=False)[:300])
+
+            # 🗣 NPC 선제 접근 — 튜토리얼을 마치면 첫 접근(기본 6초)이 온다 → 응원 선물 🪙+10
+            ask8 = None
+            try:
+                ask8 = await wA.wait("npc-approach", timeout=12, frm=0)
+            except (TimeoutError, asyncio.TimeoutError):
+                ask8 = None
+            askInfo = (ask8 or {}).get("ask") or {}
+            check("🆕 Phase8 NPC 선제 접근: 튜토리얼 완료 후 주민이 먼저 다가와 말 걸기(npc-approach · 인사/퀴즈/부탁/응원 선물 · 정답 숨김)",
+                  ask8 is not None and askInfo.get("npcId") and askInfo.get("npcName") and askInfo.get("kind") in ("cheer", "quiz", "favor", "greet")
+                  and askInfo.get("correct") is None and len(askInfo.get("line") or "") > 4, json.dumps(askInfo, ensure_ascii=False)[:200])
+            if ask8:
+                mk = wA.mark(); mkBub = wB.mark()
+                cAsk = [m for m in wA.msgs if m.get("t") == "you"][-1]["me"]["coins"]
+                choice = 0 if askInfo.get("kind") == "quiz" else "accept"
+                await wA.send({"t": "npc_ask_respond", "id": askInfo.get("id"), "choice": choice})
+                rAsk = await wA.wait("npc-ask-result", timeout=10, frm=mk)
+                yAsk = await wA.wait("you", lambda m: m["me"]["coins"] == cAsk + 10, timeout=10, frm=mk)
+                bub8 = await wB.wait("npc-bubble", timeout=10, frm=mkBub)
+                check("🆕 Phase8 NPC 선제 접근 대답: 응원 선물/정답 응답 → 🪙+10 지급 · 같은 마을 주민 반응 말풍선(npc-bubble)",
+                      rAsk.get("ok") is True and rAsk.get("granted") is True and yAsk["me"]["coins"] == cAsk + 10
+                      and bub8 is not None and "🪙+10" in (bub8.get("text") or ""),
+                      json.dumps({"res": rAsk.get("reply"), "coins": yAsk["me"]["coins"], "bubble": bub8.get("text") if bub8 else None}, ensure_ascii=False)[:160])
+
+            # 내 마을로 돌아가기
+            mH = wA.mark()
+            await wA.send({"t": "goto", "place": JA.get("playerId")})
+            home8 = await wA.wait("place", lambda m: m.get("visit") is not True, timeout=10, frm=mH)
+            check("🆕 Phase8: [내 마을로 돌아가기] → own 마을(place=내 id · visit:false · ownerNick=스모크개인A)",
+                  home8.get("place") == JA.get("playerId") and (home8.get("village") or {}).get("ownerNick") == "스모크개인A", json.dumps(home8.get("place")))
+
+            # 원격 정적 확인 — 클라이언트에 Phase 8 UI 포함
+            idx8 = requests.get(f"{BASE}/", timeout=30).text
+            app8 = requests.get(f"{BASE}/app.js", timeout=30).text
+            check("🆕 Phase8 클라이언트 배포 확인: 로비 고급 옵션(roomAdv · 내 마을 시작하기) · 튜토리얼(토토 할머니) · 협동 미션바/참여자 패널 · 선물/물주기/주민제안/기념사진 모달 · 방명록 탭",
+                  all(k in idx8 for k in ('id="roomAdv"', "내 마을 시작하기", 'id="tutorial"', 'id="tutNext"', 'id="tutSkip"', 'id="coopMissionBar"', 'id="btnCoopWater"', 'id="btnCoopGift"', 'id="btnCoopPhoto"', 'id="btnCoopTreasure"', 'id="mGift"', 'id="mCoopWater"', 'id="mNpcAsk"', 'id="mPhoto"', 'data-thtab="guestbook"'))
+                  and all(k in app8 for k in ("function anyModalOpen()", "function buildPhotoPostcard()", "function takeGroupPhoto()", "function waterPlot(", "function sendGift()", "function openNpcAsk()", "function maybeStartTutorial()", "villageKeyOf"))
+                  and not re.search(r'id="roomCode"[^>]*value="PORONG-HOME"', idx8),
+                  "")
+        finally:
+            await wA.close(); await wB.close()
+            for (rc, tk) in ((roomA8, JA.get("token")), (roomB8, JB.get("token"))):
+                try:
+                    leave_room(rc, tk)
+                except Exception:
+                    pass
+        time.sleep(0.2)
+        ra8 = requests.get(f"{BASE}/api/room/{roomA8}", timeout=30).json()
+        rb8 = requests.get(f"{BASE}/api/room/{roomB8}", timeout=30).json()
+        check("🆕 Phase8 테스트 개인 마을 정리(두 마을 모두 테스트 참가자 비움)",
+              all(p.get("nick") not in ("스모크개인A", "스모크개인B") for p in (ra8.get("players") or []))
+              and all(p.get("nick") not in ("스모크개인A", "스모크개인B") for p in (rb8.get("players") or [])),
+              str([p.get("nick") for p in (ra8.get("players") or [])]))
+
         # 토큰 재접속(저장 프로필 반영)
         st_r, rr = join("스모크지우", "slime", token=a["token"])
         check("토큰 재접속(저장 프로필 반영)", st_r == 200 and rr.get("resumed") is True and rr.get("snapshot", {}).get("me", {}).get("nick") == "스모크지우",
@@ -664,6 +1036,12 @@ async def main():
             if t:
                 try:
                     leave(t)
+                except Exception:
+                    pass
+        for (rc, tk) in P8_CLEANUP:
+            if rc and tk:
+                try:
+                    leave_room(rc, tk)
                 except Exception:
                     pass
         room = requests.get(f"{BASE}/api/room/{ROOM}", timeout=30).json()
