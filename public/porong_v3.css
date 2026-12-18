@@ -20,10 +20,10 @@
 #v3Actions .v3-act .ic { font-size: 23px; line-height: 1.05; }
 #v3Actions .v3-act .lb { font-size: 14.5px; font-weight: 900; letter-spacing: -.2px; white-space: nowrap; }
 .v3-dot {
-  position: absolute; top: -5px; right: -5px; min-width: 18px; height: 18px; padding: 0 4px;
-  border-radius: 999px; background: #e8553f; color: #fff; font-size: 11.5px; font-weight: 900;
+  position: absolute; top: 1px; right: 1px; min-width: 16px; height: 16px; padding: 0 4px;
+  border-radius: 999px; background: #e8553f; color: #fff; font-size: 10.5px; font-weight: 900;
   display: inline-flex; align-items: center; justify-content: center;
-  border: 2px solid #fff8ea; box-shadow: 0 2px 4px rgba(40, 20, 10, .3); font-style: normal;
+  border: 1.5px solid #fff8ea; box-shadow: 0 1px 3px rgba(40, 20, 10, .3); font-style: normal;
 }
 .v3-dot.open { background: #4fb36a; }
 .v3-dot.hidden { display: none; }
