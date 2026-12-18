@@ -83,7 +83,7 @@ python3 test/ui_flow.py        # Playwright (스플래시→로비·상점·공�
 python3 test/remote_smoke.py   # 배포 서버 HTTPS/WSS 스모크 (실행 전 서버가 떠 있어야 함: BASE 환경변수)
 ```
 `ui_test.py`·`ui_flow.py`는 서버가 떠 있는 상태에서 실행합니다(`BASE` 환경변수로 주소 지정).
-로컬 검수 결과: **E2E 123/123 · UI 313/313 · 플로우 51/51 통과** (2026-12-18).
+로컬 검수 결과: **E2E 123/123 · UI 320/320 · 플로우 51/51 통과** (2026-12-18).
 
 ## API
 

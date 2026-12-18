@@ -116,6 +116,17 @@ def main():
             join_probe = page.evaluate("(()=>{const j=document.querySelector('.join'); return [j.clientWidth, j.clientHeight, j.scrollWidth, j.scrollHeight]})()")
             ok(f"{name}: 로비가 무대 안에 들어옴(가로 넘침 없음)", join_probe[2] <= join_probe[0] + 1 and join_probe[3] <= join_probe[1] + 1, json.dumps(join_probe))
 
+            job0 = page.evaluate("window.__porong.lobbyJob")
+            ok(f"{name}: 로비 랜덤 직업 표시", page.is_visible("#lobbyJob") and job0 in page.inner_text("#lobbyJob"),
+               str(job0))
+            if name == "land915":
+                rolls = set()
+                for _ in range(3):
+                    page.click("#lobbyDice"); page.wait_for_timeout(150)
+                    rolls.add((page.evaluate("window.__porong.lobbyJob"), page.evaluate("window.__porong.lobbyStyle")))
+                ok("🎲 주사위로 캐릭터·색·직업 다시 뽑기", len(rolls) >= 2, json.dumps(list(rolls)))
+                page.screenshot(path=os.path.join(OUT, "lobby-dice.png"))
+
             join_as(page, f"테스터{w}", "slime" if w % 2 else "fox", room="VIEWPORT-TEST")
             page.wait_for_timeout(700)
             page.screenshot(path=os.path.join(OUT, f"{name}-game.png"))
