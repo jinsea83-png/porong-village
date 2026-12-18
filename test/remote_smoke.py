@@ -534,9 +534,10 @@ async def main():
             farm_map = ((vv.get("welcome", {}).get("village", {}).get("map", {}) or {}).get("farm") or {})
             tiles_r = (vv.get("welcome", {}).get("village", {}).get("map", {}) or {}).get("tiles")
             ready_keys = [int(k) for k, v in farm_map.items() if v.get("readyAt", 0) == 0]
-            check("야외 밭 스냅샷: 밭 흙 16칸 · 다 자란 작물 12그루(원격)",
-                  len(farm_map) >= 12 and len(ready_keys) >= 1 and tiles_r is not None and sum(1 for t in tiles_r if t == "d") == 16,
-                  json.dumps({"farm": len(farm_map), "ready": len(ready_keys)}))
+            check("야외 밭 스냅샷: 대표 밭 16칸 + 집 8채 앞마당 밭 확장(밭 흙 140칸+ · 다 자란 작물 100그루+)(원격)",
+                  len(farm_map) >= 100 and len(ready_keys) >= 1 and tiles_r is not None and sum(1 for t in tiles_r if t == "d") >= 140
+                  and sum(1 for t in tiles_r if t == "d") > len(farm_map),
+                  json.dumps({"farm": len(farm_map), "ready": len(ready_keys), "d": (sum(1 for t in tiles_r if t == "d") if tiles_r else None)}))
             if ready_keys:
                 fi = ready_keys[0]; fx_, fy_ = fi % N, fi // N
                 f_crop = farm_map[str(fi)]["crop"]
