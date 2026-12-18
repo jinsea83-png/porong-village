@@ -71,12 +71,88 @@ export function isFarmArea(x, y) {
 /** 야외 밭 기본 작물 패턴(이미 다 자란 상태로 배치) */
 export const FARM_BASE_CROPS = ['strawberry', 'basil', 'lavender', 'goldapple'];
 
+/* ---------- 주민 집 8채별 밭 — 집마다 랜덤한 모양·배치로 2~2.5배 확장 ----------
+   기존 대표 밭 한 곳(4×2 = 8칸)의 2.0~2.5배 = 16~20칸을, 주민 집 8채의 앞마당(7×5) 안에
+   집마다 다른 모양·크기·위치로 넓혀 둔다. 문·동네 길·집·문 앞 4칸은 절대 밭으로 덮지 않아
+   울타리 출입구(문·길 쪽 틈)와 도보 동선(BFS)이 그대로 열려 있다. */
+export const HOUSE_FARM_BASE = 8;      // 기존 대표 밭 한 곳 크기
+
+export const HOUSE_FARM_MIN = 16;      // 2.0×
+export const HOUSE_FARM_MAX = 20;      // 2.5×
+
+/** 집 앞마당에서 밭으로 쓸 수 있는 후보 칸 (집·문·동네 길·문 앞 4칸 제외) */
+export function houseYardFarmCandidates(plot) {
+  const out = [];
+  const x0 = plot.x - 3, x1 = plot.x + 3, y0 = plot.y - 3, y1 = plot.y + 1;
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      if (!inMap(x, y)) continue;
+      if (x === plot.x && y === plot.y) continue;                       // 집 발자리
+      if (x === plot.x && y === plot.y + 1) continue;                   // 문
+      if (isLaneTile(x, y) || isDoorTile(x, y) || isVillageRoad(x, y)) continue;  // 길·동네 길
+      if (Math.abs(x - plot.x) + Math.abs(y - plot.y) <= 1) continue;            // 집 바로 옆 4칸
+      if (Math.abs(x - plot.x) + Math.abs(y - (plot.y + 1)) <= 1) continue;      // 문 바로 옆 4칸
+      out.push([x, y]);
+    }
+  }
+  return out;
+}
+
+/** 집 8채별 밭 타일 목록 — 시드로 집마다 다른 모양(무작위 성장 덩어리)과 크기(16~20칸)를 만든다 */
+export function genHouseFarms(seed) {
+  const houses = PLOTS.filter(p => p.kind === 'house');
+  const rnd = mulberry32((((seed >>> 0) ^ 0x7f4a7c15) >>> 0));
+  const out = [];
+  const seenShapes = new Set();
+  for (const p of houses) {
+    const cand = houseYardFarmCandidates(p);
+    const candSet = new Set(cand.map(([x, y]) => idxOf(x, y)));
+    if (!cand.length) { out.push([]); continue; }
+    let cells = null;
+    // 집 8채가 서로 다른 모양이 되록 최대 6번까지 다시 뽑는다 (집 상대 좌표 집합 기준)
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const target = Math.min(cand.length, HOUSE_FARM_MIN + Math.floor(rnd() * (HOUSE_FARM_MAX - HOUSE_FARM_MIN + 1)));
+      const chosen = new Set();
+      const start = cand[Math.floor(rnd() * cand.length)];
+      chosen.add(idxOf(start[0], start[1]));
+      let guard = 0;
+      while (chosen.size < target && guard++ < 600) {
+        const frontier = [];
+        for (const k of chosen) {
+          const x = k % MAP_N, y = Math.floor(k / MAP_N);
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const ni = idxOf(x + dx, y + dy);
+            if (candSet.has(ni) && !chosen.has(ni)) frontier.push(ni);
+          }
+        }
+        if (!frontier.length) break;
+        // 살짝 덩어리진 모양이 되도록 무작위로 한 칸씩 — 집마다 모양이 달라진다
+        chosen.add(frontier[Math.floor(rnd() * frontier.length)]);
+      }
+      if (chosen.size < target) {
+        const rest = cand.map(([x, y]) => idxOf(x, y)).filter(k => !chosen.has(k));
+        while (chosen.size < target && rest.length) {
+          const j = Math.floor(rnd() * rest.length);
+          chosen.add(rest.splice(j, 1)[0]);
+        }
+      }
+      const candCells = [...chosen].map(k => [k % MAP_N, Math.floor(k / MAP_N)]);
+      candCells.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+      const sig = candCells.map(([x, y]) => `${x - p.x},${y - p.y}`).join('|');
+      cells = candCells;
+      if (!seenShapes.has(sig) || attempt === 5) { seenShapes.add(sig); break; }
+    }
+    out.push(cells);
+  }
+  return out;
+}
+
 /* 마을 구역(평탄·깔끔하게 비워 두는 구역) — 이 안에는 랜덤 나무·바위를 뿌리지 않는다 */
 export const VILLAGE_ZONE = { x0: 10, y0: 10, x1: 37, y1: 37 };
 /* 집·상점·마을회관 둘레를 나무에서 비워 두는 반경 — 지붕과 문이 가려지지 않게 */
 export const HOUSE_CLEAR = 4;
 /* 지도 배치 판(집 위치·길)이 바뀌면 올린다 — 저장된 마을을 새 배치로 다시 만든다 */
-export const MAP_VERSION = 3;
+export const MAP_VERSION = 4;
 
 const inRect = (r, x, y) => x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1;
 
@@ -345,7 +421,7 @@ function connectIsland(t, z) {
 }
 
 /** 계획형 마을 배치를 지형에 새긴다 — 광장·길(조약돌/나무다리)·건물 터·앞마당 */
-function applyVillageLayout(t, z) {
+function applyVillageLayout(t, z, seed = 1) {
   const setRoad = (x, y) => {
     const i = idxOf(x, y);
     t[i] = t[i] === 'w' ? 'p' : 's';     // 물 위 길은 나무 다리('p')
@@ -430,6 +506,16 @@ function applyVillageLayout(t, z) {
       }
     }
   }
+  // 4-2) 주민 집 8채별 밭 — 집 앞마당 안에 랜덤한 모양·배치로 넓힌 밭 흙('d')
+  //      문·동네 길·집·문 앞 4칸은 후보에서 빠져 있어 울타리 출입구와 동선이 열려 있다
+  for (const cells of genHouseFarms(seed)) {
+    for (const [x, y] of cells) {
+      if (!inMap(x, y)) continue;
+      if (isVillageRoad(x, y) || isDoorTile(x, y) || isLaneTile(x, y) || isPlotTile(x, y)) continue;
+      t[idxOf(x, y)] = 'd';
+      z[idxOf(x, y)] = 0;
+    }
+  }
   // 5) 온실 자리
   GH.forEach(([x, y]) => { t[idxOf(x, y)] = 'g'; z[idxOf(x, y)] = 0; });
 }
@@ -467,13 +553,13 @@ export function genMap(presetKey, seed) {
   // 계획형 마을 배치 — 길·광장·건물 터·앞마당 (물 위 길은 다리로)
   const wMin = Math.ceil(WATER_MIN * MAP_TILES), wMax = Math.floor(WATER_MAX * MAP_TILES);
   for (let k = 0; k < 12; k++) {
-    applyVillageLayout(t, z);
+    applyVillageLayout(t, z, seed);
     connectIsland(t, z);
     const cw = countWater(t);
     if (cw >= wMin && cw <= wMax) break;
     fixWater(t, z, seed);
   }
-  applyVillageLayout(t, z);
+  applyVillageLayout(t, z, seed);
 
   return { tiles: t, heights: z, quadrants: picks };
 }
@@ -633,6 +719,20 @@ export function genFarm(tiles, seed) {
       }
     }
   });
+  // 주민 집 8채별 밭 — 집마다 70% 남짓에 다 자란 작물을 심어 두고, 2~4칸은 빈 밭으로 남긴다
+  const rnd = mulberry32((((seed >>> 0) ^ 0x2c1b3c6d) >>> 0));
+  for (const cells of genHouseFarms(seed)) {
+    const keys = cells.map(([x, y]) => idxOf(x, y)).filter(i => tiles[i] === 'd' && !(i in farm));
+    if (!keys.length) continue;
+    const emptyN = Math.max(1, Math.min(keys.length - 1, 2 + Math.floor(rnd() * 3)));   // 2~4칸 빈 밭
+    for (let i = keys.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [keys[i], keys[j]] = [keys[j], keys[i]]; }
+    const emptySet = new Set(keys.slice(0, emptyN));
+    for (const i of keys) {
+      if (emptySet.has(i)) continue;
+      const crop = pattern[Math.floor(rnd() * pattern.length)];
+      farm[i] = { crop, at: 0, growMs: 0, readyAt: 0, planted: false, regrow: false };
+    }
+  }
   return farm;
 }
 

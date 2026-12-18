@@ -18,7 +18,14 @@ import {
   GH_LEVELS, GH_PRESETS, GH_PRESET_ORDER,
   bumpMission, CROPS, ATTEND_DAYS, GARDEN_PLOTS, RARE_BREEDS, CRAFT_RECIPES,
   talkNpc, chooseNpc, talkNpcAt, chooseNpcAt, giftNpc, claimGift, party, advanceNpcDay, npcMeta, townhallView,
-  visitByCode, findPlayerByFriendCode, normalizeFriendCode, resolvePlace
+  visitByCode, findPlayerByFriendCode, normalizeFriendCode, resolvePlace,
+  rodAction, fishCast, fishReel, fishSellMsg, fishGiftNpc, creatureObserveMsg,
+  decorPlaceMsg, decorMoveMsg, decorRemoveMsg, landmarkStartMsg, landmarkContributeMsg, grantLandmarkReward,
+  muralPaintMsg, muralSaveMsg, beatStartMsg, beatHitMsg, beatFinishTick, noteRep,
+  fishingMeta, creatureMeta, reputationMeta, landmarkMeta, muralMeta, beatMeta, beatView, muralView,
+  FISH_TOTAL, CREATURE_TOTAL, BEAT, REP_POINTS, repView,
+  marketMeta, festivalMeta, petsMeta, stallView, festivalStatus, marketView, marketDailyView, petView, equippedPetOf,
+  marketSellMsg, stallListMsg, stallUnlistMsg, stallBuyMsg, festivalStartMsg, petBuyMsg, petEquipMsg
 } from './src/world.js';
 import { START_POS, MAP_N, MAP_TILES, blockCount } from './src/terrain.js';
 import {
@@ -78,6 +85,17 @@ app.get('/api/meta', (req, res) => {
     nickSuggestions: NICK_SUGGESTIONS,
     npcs: npcMeta(),
     coop: coopMeta(),
+    /* Phase 9 — 신규 6종 기능 메타 */
+    fishing: fishingMeta(),
+    nature: creatureMeta(),
+    reputation: reputationMeta(),
+    landmark: landmarkMeta(),
+    mural: muralMeta(),
+    beat: beatMeta(),
+    /* Phase 9 추가 — 🧺 오늘의 시세·가판대 · 🎆 주말 축제 · 🐾 펫 */
+    market: marketMeta(),
+    festival: festivalMeta(),
+    pets: petsMeta(),
     config: {
       dispatchCost: CONFIG.dispatchCost,
       dispatchDurationMs: CONFIG.dispatchDurationMs,
@@ -241,6 +259,7 @@ function presenceView(pid) {
   return {
     id: pid, place: pr.place, room: rc,
     nick: pl ? pl.nick : '', style: pl ? pl.style : 'traveler', avatar: pl ? pl.avatar : null, job: pl ? (pl.job || '') : '',
+    pet: pl ? equippedPetOf(pl) : null,
     x: +pr.x.toFixed(2), y: +pr.y.toFixed(2), dir: pr.dir, emote: pr.emote || null, moving: !!pr.moving
   };
 }
@@ -369,6 +388,15 @@ function pushCoopForSocket(ws) {
   if (v) pushCoopToOccupants(v.vkey);
 }
 
+/* 🧺 가판대 뷰를 마을 점유자(같은 방·다른 방 놀러 온 손님 모두)에게 보낸다 */
+function pushStallToVillage(vkey, owner) {
+  const st = stallView(owner);
+  for (const o of occupantsOfVkey(vkey)) sendToPlayer(o.homeRoomCode, o.id, { t: 'stall', ownerId: owner.id, stall: st });
+}
+/* 🎆 축제 상태 서명 — 바뀌었을 때만 마을에 알린다 */
+const festivalCache = new Map();
+function festSig(f) { return `${f.active ? 1 : 0}|${f.auto ? 1 : 0}|${f.manual ? 1 : 0}`; }
+
 function dispatchEvents(events, roomCode) {
   for (const ev of events || []) {
     const code = ev.room || roomCode;
@@ -451,6 +479,17 @@ function coopTick() {
       const player = hr && hr.players ? hr.players[pid] : null;
       if (player) occupants.push({ id: pid, nick: player.nick, player, homeRoom: hr, homeRoomCode: hr.code });
     }
+    // 🎆 주말 축제 — 주말 저녁 시작/종료 · 수동 축제 만료 시 마을 전체에 알린다
+    try {
+      const fst = festivalStatus(owner, now);
+      const sig = festSig(fst);
+      const prevSig = festivalCache.get(vkey);
+      if (prevSig !== undefined && prevSig !== sig) {
+        sendToVillage(vkey, { t: 'festival', ownerId: owner.id, festival: fst, changed: true });
+        pushVillageToOccupants(vkey);
+      }
+      festivalCache.set(vkey, sig);
+    } catch (e) { /* ignore */ }
     // 🎯 반짝 협동 미션
     const mres = missionTick(owner, occupants, now);
     if (mres.expired) {
@@ -468,6 +507,21 @@ function coopTick() {
       sendToVillage(vkey, { t: 'coop-treasure', treasure: tres.view, villageKey: vkey, expired: true });
       sendToVillage(vkey, { t: 'toast', text: '⌛ 보물찾기 시간이 끝났어요! 남은 상자는 사라졌어요.', kind: '' });
       saveSoon();
+    }
+    // 🎵 포롱 가든 비트 종료 → 합산 등급·보상·주간 최고 콤보 기록
+    const bres = beatFinishTick(owner, occupants, now);
+    if (bres.ended) {
+      sendToVillage(vkey, { t: 'beat', ownerId: owner.id, beat: bres.view, ended: true, results: bres.results });
+      sendToVillage(vkey, { t: 'toast', text: `🎵 포롱 가든 비트 종료! 합산 등급 ${bres.results.grade} ${bres.results.gradeEmoji} (정확도 ${bres.results.accuracy}%) · 전원 보상 ${bres.results.rewardText}`, kind: 'good' });
+      for (const o of occupants) {
+        const row = bres.results.players.find(pl => pl.id === o.id);
+        if (!row) continue;
+        const repEv = noteRep(o.player, REP_POINTS.coop_beat, 'coop_beat');
+        sendToPlayer(o.homeRoomCode, o.id, { t: 'you', me: meView(o.player) });
+        for (const ev of repEv) sendToPlayer(o.homeRoomCode, o.id, ev.msg);
+        if (row.newBestCombo) sendToPlayer(o.homeRoomCode, o.id, { t: 'toast', text: `🏅 주간 최고 콤보 갱신! ${row.maxCombo}콤보 · 최고 점수 ${row.record?.bestScore ?? row.score}`, kind: 'good' });
+      }
+      saveNow();
     }
     // 🗣 주민 NPC 선제 접근 — 다가올 사람에게 하나씩
     for (const o of occupants) {
@@ -624,6 +678,7 @@ wss.on('connection', (ws, req) => {
           if (prs) { prs.place = place; prs.x = START_POS.x; prs.y = START_POS.y; prs.moving = false; }
           const vv = villageView(r, place);
           send(ws, { t: 'place', place, village: vv, presence: roomPresences(), visit: place !== p.id });
+          if (place !== p.id) dispatchEvents(noteRep(p, REP_POINTS.visit, 'visit'), r.code);
           pushPresence();
           return;
         }
@@ -636,6 +691,7 @@ wss.on('connection', (ws, req) => {
           if (out.player.id !== p.id) bumpMission(p, 'visit');
           if (prs) { prs.place = key; prs.x = START_POS.x; prs.y = START_POS.y; prs.moving = false; }
           send(ws, { t: 'place', place: key, village: villageView(r, key), presence: roomPresences(), visit: true });
+          if (out.player.id !== p.id) dispatchEvents(noteRep(p, REP_POINTS.visit, 'visit'), r.code);
           pushPresence();
           return;
         }
@@ -894,7 +950,9 @@ wss.on('connection', (ws, req) => {
           const fxY = out.kind === 'farm' ? Math.floor(out.idx / MAP_N) : 23;
           sendToVillage(v.vkey, { t: 'coop-fx', kind: 'coopwater', ownerId: v.owner.id, byNick: p.nick, fromId: p.id, plotKind: out.kind, idx: out.idx, x: fxX, y: fxY, label: out.label });
           pushVillageToOccupants(v.vkey);
+          const waterRepEv = noteRep(p, REP_POINTS.coop_water, 'coop_water');
           sendToPlayer(v.homeRoomCode, p.id, { t: 'you', me: meView(p) });
+          for (const ev of waterRepEv) sendToPlayer(v.homeRoomCode, p.id, ev.msg);
           sendToPlayer(v.homeRoomCode, p.id, { t: 'toast', text: out.rewarded
             ? `🌿 품앗이 물주기! ${out.label} 성장 25% 단축 · 수확 +1 보너스 · 보상 ${out.rewardText} (오늘 ${out.waterGiven}/${out.dailyLimit})`
             : `🌿 품앗이 물주기! ${out.label} 성장 25% 단축 · 수확 +1 보너스 (오늘 품앗이 보상은 다 받았어요)`, kind: 'good' });
@@ -959,6 +1017,7 @@ wss.on('connection', (ws, req) => {
           if (!res.ok) return send(ws, { t: 'toast', text: res.error, kind: 'bad', code: res.code });
           const occ = occupantsOfVkey(v.vkey);
           const FINDER_COINS = 30, EACH_COINS = 15;
+          const finderRepEv = noteRep(p, REP_POINTS.coop_treasure, 'coop_treasure');
           for (const o of occ) {
             if (o.id === p.id) {
               o.player.coins = (o.player.coins || 0) + FINDER_COINS;
@@ -966,6 +1025,7 @@ wss.on('connection', (ws, req) => {
             } else o.player.coins = (o.player.coins || 0) + EACH_COINS;
             sendToPlayer(o.homeRoomCode, o.id, { t: 'you', me: meView(o.player) });
           }
+          for (const ev of finderRepEv) sendToPlayer(v.homeRoomCode, p.id, ev.msg);
           sendToPlayer(v.homeRoomCode, p.id, { t: 'toast', text: `💎 보물상자를 열었어요! 🪙+${FINDER_COINS} 🌰+1${res.allOpened ? ' — 모두 찾았어요!' : ` (남은 상자 ${res.remaining}개)`}`, kind: 'good' });
           for (const o of occ) {
             if (o.id === p.id) continue;
@@ -983,7 +1043,11 @@ wss.on('connection', (ws, req) => {
           if (!v) return send(ws, { t: 'toast', text: '지금 마을을 확인할 수 없어요.', kind: 'bad' });
           const occ = occupantsOfVkey(v.vkey);
           const res = photoStamp(v.owner, occ.map(o => ({ id: o.id, nick: o.nick, player: o.player })), p);
-          for (const o of occ) sendToPlayer(o.homeRoomCode, o.id, { t: 'you', me: meView(o.player) });
+          for (const o of occ) {
+            const repEv = noteRep(o.player, REP_POINTS.photo, 'photo');
+            sendToPlayer(o.homeRoomCode, o.id, { t: 'you', me: meView(o.player) });
+            for (const ev of repEv) sendToPlayer(o.homeRoomCode, o.id, ev.msg);
+          }
           sendToVillage(v.vkey, { t: 'coop-guestbook', villageKey: v.vkey, guestbook: guestbookView(v.owner), entries: res.entries, date: res.date, names: res.names });
           sendToVillage(v.vkey, { t: 'toast', text: `📸 나란히 기념사진! ${res.names.join(' · ')} — 방명록에 스탬프를 찍었어요!`, kind: 'good' });
           saveSoon();
@@ -1022,6 +1086,236 @@ wss.on('connection', (ws, req) => {
           const v = resolveSocketVillage(ws);
           if (v) sendToVillage(v.vkey, { t: 'npc-bubble', npcId: res.npcId, text: res.reply, ms: 5000 });
           saveSoon();
+          return;
+        }
+
+        /* ---------- Phase 9: 🎣 낚시 · 🦋 생물 · 🏡 명성/꾸미기 · 🏗️ 랜드마크 · 🎨 벽화 · 🎵 가든 비트 ---------- */
+        case 'rod': {
+          const out = rodAction(p, r, msg.action);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'fish_cast': {
+          const env = { phase: msg.phase, weather: msg.weather, season: msg.season };
+          const out = fishCast(p, r, prs ? { x: prs.x, y: prs.y } : null, env);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'fish_reel': {
+          const out = fishReel(p, r, msg.castId, msg.pos);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'fish_sell': {
+          const out = fishSellMsg(p, r, msg.fishId, msg.n);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'npc_fish': {
+          const out = fishGiftNpc(p, r, String(msg.npcId || ''), String(msg.fishId || ''), prs ? { x: prs.x, y: prs.y } : null);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'creature_observe': {
+          const out = creatureObserveMsg(p, r, msg, prs ? { x: prs.x, y: prs.y } : null);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'decor_place': {
+          const v = resolveSocketVillage(ws);
+          if (!v || v.owner.id !== p.id) return send(ws, { t: 'toast', text: '🎀 꾸미기 배치는 내 마을에서만 할 수 있어요.', kind: 'bad', code: 'not-home' });
+          const out = decorPlaceMsg(p, r, msg.item, msg.x, msg.y);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'decor_move': {
+          const v = resolveSocketVillage(ws);
+          if (!v || v.owner.id !== p.id) return send(ws, { t: 'toast', text: '🎀 꾸미기는 내 마을에서만 할 수 있어요.', kind: 'bad', code: 'not-home' });
+          const out = decorMoveMsg(p, r, msg.id, msg.x, msg.y);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'decor_remove': {
+          const v = resolveSocketVillage(ws);
+          if (!v || v.owner.id !== p.id) return send(ws, { t: 'toast', text: '🎀 꾸미기는 내 마을에서만 할 수 있어요.', kind: 'bad', code: 'not-home' });
+          const out = decorRemoveMsg(p, r, msg.id);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'landmark_start': {
+          const v = resolveSocketVillage(ws);
+          if (!v || v.owner.id !== p.id) return send(ws, { t: 'toast', text: '🏗️ 랜드마크 공사는 마을 주인만 시작할 수 있어요.', kind: 'bad', code: 'not-owner' });
+          const out = landmarkStartMsg(p, r, msg.type);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'landmark_contribute': {
+          const v = resolveSocketVillage(ws);
+          if (!v) return send(ws, { t: 'toast', text: '지금 마을을 확인할 수 없어요.', kind: 'bad' });
+          const out = landmarkContributeMsg(p, v.owner, msg.kind);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          dispatchEvents(out.events, r.code);
+          if (out.completed) {
+            const occ = occupantsOfVkey(v.vkey);
+            for (const o of occ) {
+              const contributed = !!(v.owner.landmark.contributors || {})[o.id];
+              if (!contributed && o.id !== v.owner.id) continue;
+              const rw = grantLandmarkReward(v.owner, o.player);
+              if (!rw) continue;
+              sendToPlayer(o.homeRoomCode, o.id, { t: 'you', me: meView(o.player) });
+              sendToPlayer(o.homeRoomCode, o.id, { t: 'landmark-reward', title: rw.title, souvenir: rw.souvenir, landmark: rw.landmark });
+              sendToPlayer(o.homeRoomCode, o.id, { t: 'toast', text: `🏅 칭호 '${rw.title}' 획득 · ${rw.souvenir.emoji} ${rw.souvenir.name} 기념품!`, kind: 'good' });
+              if (rw.repRes?.leveled) sendToPlayer(o.homeRoomCode, o.id, { t: 'rep-up', rep: repView(o.player), levelsUp: rw.repRes.levelsUp, unlocks: rw.repRes.unlocks, title: rw.repRes.title });
+            }
+            pushVillageToOccupants(v.vkey);
+          }
+          saveSoon();
+          return;
+        }
+
+        case 'mural': {
+          const v = resolveSocketVillage(ws);
+          if (v) send(ws, { t: 'mural', ownerId: v.owner.id, mural: muralView(v.owner) });
+          return;
+        }
+
+        case 'mural_paint': {
+          const v = resolveSocketVillage(ws);
+          if (!v) return send(ws, { t: 'toast', text: '지금 마을을 확인할 수 없어요.', kind: 'bad' });
+          const out = muralPaintMsg(v.owner, p, msg.cells);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          dispatchEvents(out.events, r.code);
+          if (out.completedNow) pushVillageToOccupants(v.vkey);
+          saveSoon();
+          return;
+        }
+
+        case 'mural_save': {
+          const v = resolveSocketVillage(ws);
+          if (!v) return send(ws, { t: 'toast', text: '지금 마을을 확인할 수 없어요.', kind: 'bad' });
+          const out = muralSaveMsg(v.owner, p);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          dispatchEvents(out.events, r.code);
+          pushVillageToOccupants(v.vkey);
+          saveSoon();
+          return;
+        }
+
+        case 'beat_start': {
+          const v = resolveSocketVillage(ws);
+          if (!v) return send(ws, { t: 'toast', text: '지금 마을을 확인할 수 없어요.', kind: 'bad' });
+          const occ = occupantsOfVkey(v.vkey).map(o => ({ id: o.id, nick: o.nick }));
+          const out = beatStartMsg(v.owner, occ);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          sendToVillage(v.vkey, { t: 'beat', ownerId: v.owner.id, beat: beatView(v.owner, Date.now()), started: true });
+          sendToVillage(v.vkey, { t: 'toast', text: `🎵 포롱 가든 비트 시작! ${Math.round(BEAT.durationMs / 1000)}초 · 꽃밭 레인 노트를 박자에 맞춰 탭!`, kind: 'good' });
+          return;
+        }
+
+        case 'beat_state': {
+          const v = resolveSocketVillage(ws);
+          if (v) send(ws, { t: 'beat', ownerId: v.owner.id, beat: beatView(v.owner, Date.now()) });
+          return;
+        }
+
+        case 'beat_hit': {
+          const v = resolveSocketVillage(ws);
+          if (!v) return send(ws, { t: 'toast', text: '지금 마을을 확인할 수 없어요.', kind: 'bad' });
+          const out = beatHitMsg(v.owner, p, msg.id, msg.lane);
+          if (!out.ok) {
+            if (out.code === 'no-note') return;
+            return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          }
+          send(ws, { t: 'beat-hit', ownerId: v.owner.id, ...out });
+          sendToVillage(v.vkey, { t: 'beat-progress', ownerId: v.owner.id, id: msg.id, playerId: p.id, nick: p.nick, score: out.score, combo: out.combo, maxCombo: out.maxCombo, judge: out.judge });
+          return;
+        }
+
+        /* ---------- Phase 9 추가: 🧺 시세·가판대 · 🎆 주말 축제 · 🐾 따라다니는 펫 ---------- */
+        case 'market_sell': {
+          const out = marketSellMsg(p, r, String(msg.kind || ''), String(msg.key || ''), msg.qty);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'stall_list': {
+          const v = resolveSocketVillage(ws);
+          if (!v || v.owner.id !== p.id) return send(ws, { t: 'toast', text: '🧺 가판대 진열은 내 마을에서만 할 수 있어요.', kind: 'bad', code: 'not-home' });
+          const out = stallListMsg(p, r, String(msg.kind || ''), String(msg.key || ''), msg.qty);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          dispatchEvents(out.events, r.code);
+          pushStallToVillage(v.vkey, v.owner);
+          return;
+        }
+
+        case 'stall_unlist': {
+          const v = resolveSocketVillage(ws);
+          if (!v || v.owner.id !== p.id) return send(ws, { t: 'toast', text: '🧺 가판대 관리는 내 마을에서만 할 수 있어요.', kind: 'bad', code: 'not-home' });
+          const out = stallUnlistMsg(p, r, msg.id);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          dispatchEvents(out.events, r.code);
+          pushStallToVillage(v.vkey, v.owner);
+          return;
+        }
+
+        case 'stall_buy': {
+          const v = resolveSocketVillage(ws);
+          if (!v) return send(ws, { t: 'toast', text: '지금 마을을 확인할 수 없어요.', kind: 'bad' });
+          const out = stallBuyMsg(v.owner, p, msg.id, msg.qty, v.room.code);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          dispatchEvents(out.events, r.code);
+          pushStallToVillage(v.vkey, v.owner);
+          return;
+        }
+
+        case 'stall': {
+          const v = resolveSocketVillage(ws);
+          if (v) send(ws, { t: 'stall', ownerId: v.owner.id, stall: stallView(v.owner) });
+          return;
+        }
+
+        case 'festival_state': {
+          const v = resolveSocketVillage(ws);
+          if (v) send(ws, { t: 'festival', ownerId: v.owner.id, festival: festivalStatus(v.owner) });
+          return;
+        }
+
+        case 'festival_start': {
+          const v = resolveSocketVillage(ws);
+          if (!v) return send(ws, { t: 'toast', text: '지금 마을을 확인할 수 없어요.', kind: 'bad' });
+          if (v.owner.id !== p.id) return send(ws, { t: 'toast', text: '🎆 축제 시작은 마을 주인만 할 수 있어요. 불꽃놀이는 마을회관에서 언제든 미리 볼 수 있어요!', kind: 'bad', code: 'not-owner' });
+          const out = festivalStartMsg(v.owner, p);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          dispatchEvents(out.events, r.code);
+          festivalCache.set(v.vkey, festSig(festivalStatus(v.owner)));
+          pushVillageToOccupants(v.vkey);
+          sendToVillage(v.vkey, { t: 'townhall', townhall: townhallView(v.owner) });
+          return;
+        }
+
+        case 'pet_buy': {
+          const out = petBuyMsg(p, r, String(msg.pet || ''));
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          dispatchEvents(out.events, r.code);
+          pushPresence();
+          return;
+        }
+
+        case 'pet_equip': {
+          const out = petEquipMsg(p, r, msg.pet === null || msg.pet === undefined ? null : String(msg.pet));
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          dispatchEvents(out.events, r.code);
+          pushPresence();
           return;
         }
 

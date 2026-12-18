@@ -1053,6 +1053,138 @@ async def main():
               and all(p.get("nick") not in ("스모크개인A", "스모크개인B") for p in (rb8.get("players") or [])),
               str([p.get("nick") for p in (ra8.get("players") or [])]))
 
+        # ---------- 9) 🧺 시세·가판대 · 🎆 주말 축제 불꽃놀이 · 🐾 펫 (Phase 9 원격 스모크) ----------
+        stC, JC = join_personal("스모크펫주인", "gardener")
+        stD, JD = join_personal("스모크펫손님", "traveler")
+        roomC9 = (JC.get("room") or {}).get("code")
+        roomD9 = (JD.get("room") or {}).get("code")
+        P8_CLEANUP.extend([(roomC9, JC.get("token")), (roomD9, JD.get("token"))])
+        try:
+            m9meta = requests.get(f"{BASE}/api/meta", timeout=60).json()
+            check("🆕 Phase9 메타: 오늘의 시세 카탈로그 50종 · 주말 축제 28초 47발 · 펫 3종(꽃 요정·아기 오리·아기 시바견)",
+                  len((m9meta.get("market") or {}).get("catalog") or []) == 50
+                  and (m9meta.get("festival") or {}).get("loopSec") == 28 and (m9meta.get("festival") or {}).get("shots") == 47
+                  and (m9meta.get("pets") or {}).get("order") == ["fairy", "duck", "shiba"],
+                  json.dumps({"m": len((m9meta.get("market") or {}).get("catalog") or []), "f": m9meta.get("festival"), "p": (m9meta.get("pets") or {}).get("order")}, ensure_ascii=False)[:200])
+            snC9 = (JC.get("snapshot") or {})
+            check("🆕 Phase9 입장 스냅샷: 오늘 오른 품목 2~3개 · 가판대(광장 27,27) · 축제 28초 47발 · 펫 3종 미보유 · 일일 한도",
+                  2 <= len((snC9.get("market") or {}).get("boosted") or []) <= 3 and len((snC9.get("market") or {}).get("items") or []) == 50
+                  and ((snC9.get("village") or {}).get("stall") or {}).get("site", {}).get("x") == 27
+                  and ((snC9.get("village") or {}).get("festival") or {}).get("loopSec") == 28
+                  and len(((snC9.get("me") or {}).get("pets") or {}).get("pets") or []) == 3
+                  and ((snC9.get("me") or {}).get("marketDaily") or {}).get("sellLimit", 0) > 0,
+                  json.dumps({"boosted": len((snC9.get("market") or {}).get("boosted") or []), "md": (snC9.get("me") or {}).get("marketDaily")}, ensure_ascii=False)[:200])
+
+            wsC = await websockets.connect(f"{WS}?token={JC['token']}&room={roomC9}", max_size=None)
+            wsD = await websockets.connect(f"{WS}?token={JD['token']}&room={roomD9}", max_size=None)
+            wC = BufferedWS(wsC); wD = BufferedWS(wsD)
+            try:
+                wwC = await wC.wait("welcome", timeout=25)
+                wwD = await wD.wait("welcome", timeout=25)
+                cC0 = wwC["welcome"]["me"]["coins"]
+                # 친구 D(손님)가 자기 마을 가판대에 딸기 1개 진열
+                mkD = wD.mark()
+                await wD.send({"t": "stall_list", "kind": "crop", "key": "strawberry", "qty": 1})
+                stD1 = await wD.wait("stall", lambda m: len((m.get("stall") or {}).get("listings") or []) == 1, timeout=10, frm=mkD)
+                lD = stD1["stall"]["listings"][0]
+                check("🆕 Phase9 가판대(원격): 마을 주인이 딸기 1개 진열 → 오늘 시세 단가·에스크로·판매자 가판대 갱신",
+                      lD.get("key") == "strawberry" and lD.get("qty") == 1 and lD.get("unit", 0) > 0
+                      and any(it.get("kind") == "crop" and it.get("key") == "strawberry" and it.get("price") == lD.get("unit") for it in ((wwD["welcome"].get("market") or {}).get("items") or [])),
+                      json.dumps(lD, ensure_ascii=False)[:200])
+
+                # C: 🐾 꽃 요정 입양(자동 장착) → D 마을로 놀러가기
+                mkC = wC.mark()
+                await wC.send({"t": "pet_buy", "pet": "fairy"})
+                yPet = await wC.wait("you", lambda m: "fairy" in ((m["me"].get("pets") or {}).get("owned") or []), timeout=10, frm=mkC)
+                check("🆕 Phase9 펫(원격): 꽃 요정 입양 → 코인 480→240 · 자동 장착 · pets 푸시",
+                      yPet["me"]["coins"] == cC0 - 240 and (yPet["me"].get("pets") or {}).get("equipped") == "fairy"
+                      and wC.find("pets", lambda m: (m.get("pets") or {}).get("equipped") == "fairy") is not None,
+                      json.dumps({"coins": yPet["me"]["coins"], "eq": (yPet["me"].get("pets") or {}).get("equipped")}))
+                mkV = wC.mark(); mkDv = wD.mark()
+                await wC.send({"t": "visit_code", "code": (JD.get("snapshot") or {}).get("me", {}).get("friendCode")})
+                plC = await wC.wait("place", lambda m: m.get("visit") is True, timeout=12, frm=mkV)
+                check("🆕 Phase9 놀러가기(원격): 친구 마을에 가판대 진열(딸기×1·오늘 시세) · 축제 뷰 포함",
+                      len(((plC.get("village") or {}).get("stall") or {}).get("listings") or []) == 1
+                      and ((plC.get("village") or {}).get("stall") or {}).get("listings", [{}])[0].get("unit") == lD.get("unit")
+                      and ((plC.get("village") or {}).get("festival") or {}).get("loopSec") == 28,
+                      json.dumps((plC.get("village") or {}).get("stall", {}).get("listings"), ensure_ascii=False)[:160])
+                prD = await wD.wait("presence", lambda m: any(pr.get("id") == JC.get("playerId") for pr in (m.get("presence") or [])), timeout=10, frm=mkDv)
+                prCentry = next((pr for pr in (prD.get("presence") or []) if pr.get("id") == JC.get("playerId")), {})
+                check("🆕 Phase9 펫(원격): 놀러온 손님 presence 에 따라다니는 펫(fairy) 동기화 — 집주인 화면에서도 보임",
+                      prCentry.get("pet") == "fairy", json.dumps(prCentry, ensure_ascii=False)[:160])
+
+                # C가 D의 가판대 딸기 구매 → 양쪽 갱신
+                mkCb = wC.mark(); mkDb = wD.mark()
+                await wC.send({"t": "stall_buy", "id": lD.get("id"), "qty": 1})
+                yBuy = await wC.wait("you", lambda m: ((m["me"].get("garden") or {}).get("crops") or {}).get("strawberry", 0) == 3, timeout=10, frm=mkCb)
+                mkB2 = await wC.wait("market", timeout=10, frm=mkCb)
+                ySellD = await wD.wait("you", lambda m: m["me"]["coins"] == wwD["welcome"]["me"]["coins"] + lD.get("unit", 0), timeout=10, frm=mkDb)
+                stD2 = await wD.wait("stall", lambda m: len((m.get("stall") or {}).get("listings") or []) == 0, timeout=10, frm=mkDb)
+                check("🆕 Phase9 가판대 구매(원격): 손님이 오늘 시세로 구매 → 딸기 2→3 · 코인 차감 · 구매 1회 · 주인 입금·판매 로그",
+                      yBuy["me"]["coins"] == cC0 - 240 - lD.get("unit", 0) and (mkB2.get("daily") or {}).get("buyUsed") == 1
+                      and ySellD["me"]["coins"] == wwD["welcome"]["me"]["coins"] + lD.get("unit", 0)
+                      and len(stD2["stall"]["listings"]) == 0 and len(stD2["stall"].get("soldLog") or []) == 1
+                      and stD2["stall"].get("incomeTotal") == lD.get("unit"),
+                      json.dumps({"buyerCoins": yBuy["me"]["coins"], "unit": lD.get("unit"), "sold": stD2["stall"].get("soldLog")}, ensure_ascii=False)[:200])
+
+                # C 시세 직접 판매 (바질 1개)
+                mkCs = wC.mark()
+                await wC.send({"t": "market_sell", "kind": "crop", "key": "basil", "qty": 1})
+                yMs = await wC.wait("you", lambda m: (m["me"].get("marketDaily") or {}).get("sellUsed") == 1, timeout=10, frm=mkCs)
+                basilP = next((it.get("price") for it in ((wwC["welcome"].get("market") or {}).get("items") or []) if it.get("kind") == "crop" and it.get("key") == "basil"), 0)
+                check("🆕 Phase9 시세 판매(원격): 바질 1개 → 오늘 시세만큼 코인 증가 · marketDaily 1/한도",
+                      yMs["me"]["coins"] == cC0 - 240 - lD.get("unit", 0) + basilP and (yMs["me"].get("marketDaily") or {}).get("sellUsed") == 1,
+                      json.dumps({"coins": yMs["me"]["coins"], "basilP": basilP, "md": yMs["me"].get("marketDaily")}, ensure_ascii=False)[:200])
+
+                # D(주인) 🎆 축제 수동 시작 → C에게도 브로드캐스트 · C 시작 시도는 not-owner
+                mkDs = wD.mark()
+                await wD.send({"t": "festival_start"})
+                fSt = await wD.wait("festival", lambda m: m.get("started") is True, timeout=10, frm=mkDs)
+                fStC = await wC.wait("festival", lambda m: m.get("started") is True, timeout=10, frm=0)
+                check("🆕 Phase9 주말 축제(원격): 주인 [지금 축제 시작] → 수동 축제 활성(28초 47발) · 놀러온 손님에게도 브로드캐스트",
+                      (fSt.get("festival") or {}).get("manual") is True and (fSt.get("festival") or {}).get("loopSec") == 28
+                      and (fSt.get("festival") or {}).get("shots") == 47 and fStC is not None,
+                      json.dumps(fSt.get("festival"), ensure_ascii=False)[:200])
+                mkCd = wC.mark()
+                await wC.send({"t": "festival_start"})
+                try:
+                    denyF = await wC.wait("toast", lambda m: m.get("code") == "not-owner", timeout=6, frm=mkCd)
+                except (TimeoutError, asyncio.TimeoutError):
+                    denyF = None
+                check("🆕 Phase9 주말 축제(원격): 놀러온 손님은 축제 시작 불가(not-owner)", denyF is not None)
+
+                # 배포 정적 파일 확인 — Phase 9 클라이언트·에셋
+                idx9 = requests.get(f"{BASE}/", timeout=30).text
+                app9 = requests.get(f"{BASE}/app.js", timeout=30).text
+                fw9 = requests.get(f"{BASE}/fireworks.js", timeout=30)
+                assets9 = ["pet_fairy.png", "pet_shiba.png", "pet_duck.png", "stall.png", "festival_lantern.png"]
+                ast_ok = all(requests.get(f"{BASE}/assets/{u}", timeout=30).status_code == 200 for u in assets9)
+                check("🆕 Phase9 클라이언트 배포 확인: 축제 pill·불꽃놀이 캔버스·시세/가판대 모달·펫 탭/옷장·fireworks.js(28초 47발)·에셋 5종",
+                      all(k in idx9 for k in ('id="festivalPill"', 'id="fireworksLayer"', 'id="fireworksCanvas"', 'id="mMarket"', 'id="setPetGrid"', 'data-mtab="stall"', 'data-tab="pet"', 'id="thFest"', 'id="thMarketBtn"', '/fireworks.js'))
+                      and all(k in app9 for k in ("function openFireworks(", "function renderMarket(", "function renderMarketStall(", "function renderPetWardrobe(", "function updatePetFollow(", "function syncFestivalUi("))
+                      and fw9.status_code == 200 and "PorongFireworks" in fw9.text and "LOOP_SECONDS = 28" in fw9.text and ast_ok,
+                      json.dumps({"idx": len(idx9), "fw": fw9.status_code, "assets": ast_ok}))
+            finally:
+                await wC.close(); await wD.close()
+                for (rc, tk) in ((roomC9, JC.get("token")), (roomD9, JD.get("token"))):
+                    try:
+                        leave_room(rc, tk)
+                    except Exception:
+                        pass
+            time.sleep(0.2)
+            rc9 = requests.get(f"{BASE}/api/room/{roomC9}", timeout=30).json()
+            rd9 = requests.get(f"{BASE}/api/room/{roomD9}", timeout=30).json()
+            check("🆕 Phase9 테스트 개인 마을 정리(두 마을 모두 players [] 비움)",
+                  len(rc9.get("players") or []) == 0 and len(rd9.get("players") or []) == 0,
+                  json.dumps({"c": rc9.get("players"), "d": rd9.get("players")}, ensure_ascii=False)[:160])
+        except Exception as e9:
+            check("Phase9 원격 스모크 예외 없음", False, repr(e9)[:240])
+            for (rc, tk) in ((roomC9, JC.get("token")), (roomD9, JD.get("token"))):
+                try:
+                    leave_room(rc, tk)
+                except Exception:
+                    pass
+
         # 토큰 재접속(저장 프로필 반영)
         st_r, rr = join("스모크지우", "slime", token=a["token"])
         check("토큰 재접속(저장 프로필 반영)", st_r == 200 and rr.get("resumed") is True and rr.get("snapshot", {}).get("me", {}).get("nick") == "스모크지우",

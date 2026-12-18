@@ -83,3 +83,10 @@ GitHub `jinsea83-png/porong-village` `main` 에 푸시하면 Render Auto-Deploy�
 - **첫 시작 튜토리얼**: 새 마을 첫 입장 시 안내 NPC 토토 할머니(rabbit)가 다가와 4단계 카드(① 야외 밭 수확·걷기 ② 온실 화단·교배 ③ 주민 대화·선물·의뢰판 ④ 친구 코드로 놀러가기) → 완료 시 환영 보상 🪙+100 🪵+20 🌸+15 🌰+1 (`tutorial_complete`) · `[건너뛰기]` 가능 · 완료 여부 서버+`localStorage(porong_tutorial_done)` 저장으로 재방문 시 반복 안 함
 - **테스트**: E2E 352 · UI 994(뷰포트 781 + 나머지 213 · 844×390 포함) · 플로우 100 · 원격 스모크 135 (모두 100% 통과). UI/플로우는 `NPC_TEST_HOOKS=1`(즉시 `npc_approach_now` 훅)로 실행
 - **증빙 스크린샷**: `evidence/porong-tutorial.png` · `porong-coop-mission.png` · `porong-photo-postcard.png` · `porong-postcard.png` · `porong-coop-treasure.png` · `porong-guestbook.png` · `porong-npc-approach.png`
+
+## Phase 9 (2026-12-18) — 🧺 오늘의 시세·친구 가판대 · 🎆 주말 축제 28초 불꽃놀이 · 🐾 따라다니는 펫 3종
+- `src/market.js`: KST 자정 시드 오늘의 시세(50품목 중 2~3품목 ×1.5~×2.0) · 시세 직접 판매(하루 20개) · 광장 남동쪽(27,27) 친구 가판대(`stall.png`) 진열/내리기/구매(에스크로·오늘 시세·하루 한도 5줄·등록 5회·구매 10개·최대 10개, env 조절) · 친구 코드로 놀러 온 손님 구매 시 주인 즉시 입금·판매 로그·실시간 갱신
+- `src/festival.js`: 금·토·일 18:00~24:00 KST 자동 주말 축제 + 마을 주인 수동 축제(기본 180초·쿨다운 30초) · 광장 등불 6개(`festival_lantern.png`) · 왼쪽 위 🎆 pill · `public/fireworks.js` `PorongFireworks` 승인 28초 47발 연속 불꽃놀이 캔버스 오버레이 + Web Audio 발사/펑/크래클 루프(HUD 아래 z·구경하며 조작 가능)
+- `src/pets.js`: 따라다니는 펫 3종(꽃 요정 🪙240 · 아기 오리 🪙320 · 아기 시바견 🪙420) 상점 🐾 펫 탭 입양(첫 입양 자동 장착) · 설정 🐾 옷장에서 장착/해제 · 부드러운 추적(1.35타일 뒤) · presence 동기화로 놀러 온 친구 화면에도 표시 · 3D 디오라마 + 모던 카툰 벡터 양 화풍
+- 테스트: Node E2E 364 · Phase 9 E2E 75 · 기능 E2E 55 · 마이그레이션 12 · UI 1135(뷰포트 784 분할 + 나머지 216 + Phase 9 135) · 플로우 109 · 기능 UI 45 · 원격 스모크(배포 후 실행)
+- 증빙 스크린샷: `evidence/porong-phase9-01-house-farm.png` · `porong-phase9-02-plaza-landmark-mural-stall.png` · `porong-phase9-03-market-prices-modal.png` · `porong-phase9-04-fireworks-28s-loop.png` · `porong-phase9-05-following-pet-diorama.png` · `porong-phase9-06-following-pet-cartoon.png`

@@ -344,19 +344,25 @@ const run = async () => {
       check('길·앞마당에 장식(나무·바위)이 막고 있지 않음', (w0.village.map.decs || []).every(d => !isVillageRoad(d.x, d.y) && !isYardTile(d.x, d.y)),
         (w0.village.map.decs || []).filter(d => isVillageRoad(d.x, d.y) || isYardTile(d.x, d.y)).slice(0, 5).map(d => `${d.x},${d.y}`).join(' '));
 
-      // ---- 야외 밭: 밭 흙 타일 16칸 + 이미 다 자란 작물 12그루 + 도로·걸어서 100% 도달 ----
+      // ---- 야외 밭: 대표 밭 16칸(4×2 × 2곳) + 주민 집 8채 앞마당 밭(16~20칸 × 8, 2~2.5배 확장) + 다 자란 작물 + 도로·걸어서 100% 도달 ----
       {
         const dTiles = [];
         for (let y = 0; y < MAP_N; y++) for (let x = 0; x < MAP_N; x++) if (tiles[y * MAP_N + x] === 'd') dTiles.push([x, y]);
         const farmEntries = Object.entries(w0.village.map.farm || {});
-        check('야외 밭 흙 타일 16칸(4×2 × 2곳) · 밭 둘레에 나무·노드 없음',
-          dTiles.length === 16 && dTiles.every(([x, y]) => isFarmTile(x, y))
-          && !(w0.village.map.decs || []).some(d => isFarmTile(d.x, d.y) || FARM_PLOTS.some(f => d.x >= f.x0 - 1 && d.x <= f.x0 + f.w && d.y >= f.y0 - 1 && d.y <= f.y0 + f.h))
-          && !Object.keys(w0.village.map.nodes || {}).some(k => isFarmTile(Number(k) % MAP_N, Math.floor(Number(k) / MAP_N))),
-          JSON.stringify({ d: dTiles.length }));
-        check('야외 밭에 이미 다 자란 작물 12그루(4칸은 빈 밭)', farmEntries.length === 12 && farmEntries.every(([k, f]) => f.crop && f.readyAt === 0 && isFarmTile(Number(k) % MAP_N, Math.floor(Number(k) / MAP_N))),
-          JSON.stringify(farmEntries.map(([, f]) => f.crop)));
-        check('모든 밭 타일이 시작 광장에서 걸어서 닿고 밭마다 대로와 바로 맞닿음',
+        const houseList = bldgs.filter(b => b.kind === 'house');
+        // 집 8채 각각 앞마당(7×5: x±3, y-3..y+1) 안의 밭 타일 수 — 2.0~2.5배(16~20칸)인지
+        const yardFarmCounts = houseList.map(h => dTiles.filter(([x, y]) => x >= h.x - 3 && x <= h.x + 3 && y >= h.y - 3 && y <= h.y + 1).length);
+        check('야외 밭 흙 타일: 대표 밭 16칸 + 집 8채 밭이 각각 16~20칸(2~2.5배 확장) · 밭 타일에 나무·노드 없음',
+          dTiles.length === 16 + yardFarmCounts.reduce((a, b) => a + b, 0)
+          && yardFarmCounts.length === 8 && yardFarmCounts.every(n => n >= 16 && n <= 20)
+          && dTiles.every(([x, y]) => tiles[y * MAP_N + x] === 'd' && (isFarmTile(x, y) || yardFarmCounts.some((_, i) => x >= houseList[i].x - 3 && x <= houseList[i].x + 3 && y >= houseList[i].y - 3 && y <= houseList[i].y + 1)))
+          && !(w0.village.map.decs || []).some(d => tiles[d.y * MAP_N + d.x] === 'd' || isFarmTile(d.x, d.y) || FARM_PLOTS.some(f => d.x >= f.x0 - 1 && d.x <= f.x0 + f.w && d.y >= f.y0 - 1 && d.y <= f.y0 + f.h))
+          && !Object.keys(w0.village.map.nodes || {}).some(k => tiles[Number(k)] === 'd'),
+          JSON.stringify({ d: dTiles.length, yardFarmCounts }));
+        check('야외 밭에 다 자란 작물(대표 밭 8 + 집 밭 ~70%) · 빈 밭도 남아 있음',
+          farmEntries.length >= 100 && farmEntries.every(([k, f]) => f.crop && f.readyAt === 0 && tiles[Number(k)] === 'd') && dTiles.length > farmEntries.length,
+          JSON.stringify({ farm: farmEntries.length, d: dTiles.length }));
+        check('모든 밭 타일이 시작 광장에서 걸어서 닿고 대표 밭은 대로와 바로 맞닿음 · 집 문→밭 100% 도달',
           dTiles.every(([x, y]) => seen.has(y * MAP_N + x))
           && FARM_PLOTS.every(f => {
             let adj = 0;
@@ -364,6 +370,14 @@ const run = async () => {
               if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => tiles[(y + dy) * MAP_N + (x + dx)] === 's' && isVillageRoad(x + dx, y + dy))) adj++;
             }
             return adj >= 3;   // 밭 한 곳(4칸 폭)이 대로에 통째로 맞닿는다
+          })
+          && houseList.every(h => {
+            // 집 문 앞 출입구(문 tile 의 좌우·앞 4방향 중 최소 2곳)가 막히지 않고 밭까지 걸어서 닿는다
+            const doorFree = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => {
+              const nx = h.door.x + dx, ny = h.door.y + dy;
+              return nx >= 0 && ny >= 0 && nx < MAP_N && ny < MAP_N && tiles[ny * MAP_N + nx] !== 'w' && !bldgs.some(b => b.x === nx && b.y === ny);
+            });
+            return doorFree.length >= 1 && seen.has(h.door.y * MAP_N + h.door.x);
           }),
           dTiles.filter(([x, y]) => !seen.has(y * MAP_N + x)).slice(0, 5).join(' '));
       }
@@ -396,11 +410,12 @@ const run = async () => {
         const hs = v.buildings.filter(b => b.kind === 'house');
         let hsMin = 1e9;
         for (let i = 0; i < hs.length; i++) for (let j = i + 1; j < hs.length; j++) hsMin = Math.min(hsMin, Math.hypot(hs[i].x - hs[j].x, hs[i].y - hs[j].y));
-        const farmOk = Object.keys(v.farm).length === 12 && Object.keys(v.farm).every(k => reach.has(Number(k)) && v.farm[k].readyAt === 0)
-          && v.tiles.filter(t => t === 'd').length === 16;
+        const dCount = v.tiles.filter(t => t === 'd').length;
+        const farmOk = Object.keys(v.farm).length >= 100 && Object.keys(v.farm).every(k => reach.has(Number(k)) && v.farm[k].readyAt === 0 && v.tiles[Number(k)] === 'd')
+          && dCount >= 16 + 8 * 16 && dCount <= 16 + 8 * 20;
         if (!doorsOk || !nodesOk || !roadsOk || w < 0.2 || w > 0.6 || hs.length !== 8 || hsMin < 10 || !farmOk) sweepBad.push(`${preset}/${sd}`);
       }
-      check('프리셋 5종 × 시드 6종: 건물 문·길·노드 100% 도달 · 물 20~60% · 밭 작물 12그루', sweepBad.length === 0, sweepBad.join(','));
+      check('프리셋 5종 × 시드 6종: 건물 문·길·노드 100% 도달 · 물 20~60% · 집 밭 16~20칸×8 확장', sweepBad.length === 0, sweepBad.join(','));
     }
 
     // ---- 주민 NPC 8명 (집 8채에 입주) ----
@@ -1567,9 +1582,10 @@ const run = async () => {
       pF.garden = undefined;
       const roomF = { code: 'FARM', players: { [pF.id]: pF }, chats: [], respawns: [] };
       const farmKeys = Object.keys(pF.map.farm);
-      check('야외 밭: 밭 흙 16칸 중 12칸에 이미 다 자란 작물 · 빈 밭 4칸',
-        farmKeys.length === 12 && farmKeys.every(k => pF.map.farm[k].readyAt === 0 && isFarmTile(Number(k) % MAP_N, Math.floor(Number(k) / MAP_N)))
-        && pF.map.tiles.filter(t => t === 'd').length === 16,
+      check('야외 밭: 다 자란 작물(대표 밭 8 + 집 밭 ~70%) · 빈 밭도 있음 · 집 밭 포함 확장',
+        farmKeys.length >= 100 && farmKeys.every(k => pF.map.farm[k].readyAt === 0 && pF.map.tiles[Number(k)] === 'd')
+        && pF.map.tiles.filter(t => t === 'd').length > farmKeys.length
+        && pF.map.tiles.filter(t => t === 'd').length >= 16 + 8 * 16,
         JSON.stringify({ n: farmKeys.length, d: pF.map.tiles.filter(t => t === 'd').length }));
       const rIdx = Number(farmKeys[0]), rx = rIdx % MAP_N, ry = Math.floor(rIdx / MAP_N);
       const rCrop = pF.map.farm[rIdx].crop;

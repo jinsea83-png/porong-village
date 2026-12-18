@@ -108,6 +108,16 @@
 <div id="game" class="game hidden">
   <canvas id="world" aria-label="포롱 온실 마을 지형"></canvas>
   <div id="labels"></div>
+  <!-- 🎆 주말 축제 불꽃놀이 28초 루프 오버레이 (HUD 아래 · 월드 위) -->
+  <div id="fireworksLayer" class="hidden" aria-hidden="true">
+    <canvas id="fireworksCanvas"></canvas>
+    <div id="fwBar" class="fw-bar" role="status" aria-label="주말 축제 불꽃놀이">
+      <b>🎆 주말 축제 불꽃놀이</b>
+      <span id="fwTime" class="fw-time">0:00 / 0:28</span>
+      <button type="button" id="fwSoundBtn" class="btn tiny">🔊 소리</button>
+      <button type="button" id="fwCloseBtn" class="btn tiny ghost">닫기</button>
+    </div>
+  </div>
   <div id="toast"><div class="t"></div></div>
 
   <!-- 상단 왼쪽: 마을 이름·재화 + 참여자·날씨 줄 — 하나의 세로 스택(#topLeft)으로 묶어 절대 겹치지 않게 한다 -->
@@ -123,13 +133,14 @@
       </div>
       <button class="round-btn shop" id="btnShop" aria-label="상점" title="상점"><img src="/assets/ui_shop.png" alt=""></button>
     </div>
-    <div id="onlineBar"><span id="connDot" class="dot"></span><span id="onlineText">연결 중…</span><button type="button" id="envBadge" class="env-badge" aria-label="날씨와 시간대" title="날씨 · 시간대"><span id="wbIcon">☀️</span><span id="wbText">낮 · 맑음</span></button></div>
+    <div id="onlineBar"><span id="connDot" class="dot"></span><span id="onlineText">연결 중…</span><span id="repBadge" class="rep-badge" title="마을 명성">🏅 <b>Lv.1</b><span class="rb-title">새싹 살림꾼</span></span><button type="button" id="envBadge" class="env-badge" aria-label="날씨와 시간대" title="날씨 · 시간대"><span id="wbIcon">☀️</span><span id="wbText">낮 · 맑음</span></button></div>
     <div id="coopMissionBar" class="coop-bar hidden" role="status" aria-label="반짝 협동 미션">
       <span class="cb-ic">🎯</span>
       <span class="cb-title" id="coopMissionTitle">반짝 협동 미션</span>
       <span class="cb-prog" id="coopMissionProg">0/6</span>
       <span class="cb-time" id="coopMissionTime">0:00</span>
     </div>
+    <button type="button" id="festivalPill" class="festival-pill hidden" aria-label="주말 축제 불꽃놀이 보기" title="주말 축제 불꽃놀이 보기"><span class="fp-ico">🎆</span><span id="festivalPillText">주말 축제 · 불꽃놀이 보기</span></button>
   </div>
 
   <!-- 상단 오른쪽: 참여자 · 채팅 · 설정 -->
@@ -182,10 +193,25 @@
     <button id="zoomFit" aria-label="전체 보기">전체</button>
   </div>
 
-  <!-- 하단 왼쪽: 공사 · 감정 -->
+  <!-- 하단 왼쪽: 공사 · 감정 · 꾸미기 · 도감 -->
   <div id="leftActions">
     <button class="corner-btn big" id="btnBuild" aria-pressed="false"><span class="ico"><img src="/assets/ui_build.png" alt=""></span><span class="lab">공사</span></button>
     <button class="corner-btn" id="btnEmote" aria-pressed="false"><span class="ico"><img src="/assets/ui_emote.png" alt=""></span><span class="lab">감정</span></button>
+    <button class="corner-btn" id="btnDecor" aria-pressed="false"><span class="ico emoji">🎀</span><span class="lab">꾸미기</span></button>
+    <button class="corner-btn" id="btnNature" aria-pressed="false"><span class="ico emoji">📖</span><span class="lab">도감</span></button>
+  </div>
+
+  <!-- 🎣 낚시 타이밍 바 -->
+  <div id="fishBar" class="fish-bar hidden" role="dialog" aria-label="낚시 타이밍">
+    <div class="fb-top"><b id="fishBarTitle">🎣 찌를 던졌어요!</b><span id="fishBarInfo">마커가 초록 칸에 왔을 때 멈춰요!</span></div>
+    <div class="fb-track" id="fishTrack"><i class="fb-zone" id="fishZone"></i><i class="fb-mark" id="fishMark"></i></div>
+    <button type="button" id="fishReelBtn" class="btn green">찌 멈추기!</button>
+  </div>
+
+  <!-- 🎀 꾸미기 배치/이동 안내 pill -->
+  <div id="decorPill" class="build-pill decor-pill hidden">
+    <span id="decorPillText">🎀 풀밭 타일을 탭하세요</span>
+    <button type="button" id="decorPillCancel">취소</button>
   </div>
 
   <!-- 하단 오른쪽: 수확 -->
@@ -228,6 +254,18 @@
     </div>
   </div>
 
+  <!-- 🎀 꾸미기 드로어 -->
+  <div id="decorDrawer" class="drawer bottom-left decor-drawer">
+    <div class="drawer-head">
+      <b>🎀 꾸미기</b>
+      <span class="muted" id="decorHeadSub">마을 명성 Lv.1 · 해금 1/12</span>
+    </div>
+    <div class="decor-list" id="decorList"></div>
+    <div class="drawer-foot">
+      <span id="decorFoot" class="muted">소품은 풀밭 타일 위에만 놓여요 (보행 판정 그대로)</span>
+    </div>
+  </div>
+
   <!-- 참여자 드로어 -->
   <div id="peopleDrawer" class="drawer right">
     <div class="drawer-head">
@@ -242,6 +280,11 @@
         <button type="button" class="btn tiny" id="btnCoopGift">🎁 선물·재료</button>
         <button type="button" class="btn tiny" id="btnCoopPhoto">📸 기념사진</button>
         <button type="button" class="btn tiny" id="btnCoopTreasure">💎 보물찾기</button>
+      </div>
+      <div class="coop-quick coop-quick2" id="coopQuick2">
+        <button type="button" class="btn tiny" id="btnLandmark">🏗️ 랜드마크</button>
+        <button type="button" class="btn tiny" id="btnMural">🎨 벽화</button>
+        <button type="button" class="btn tiny" id="btnBeat">🎵 가든 비트</button>
       </div>
       <div class="coop-treasure-cool hidden" id="coopTreasureCool" aria-live="polite"></div>
     </div>
@@ -301,6 +344,8 @@
         <button class="tab" data-tab="coin">🪙 코인 교환</button>
         <button class="tab" data-tab="mat">🌿 자재 구매</button>
         <button class="tab" data-tab="gift">🎁 선물</button>
+        <button class="tab" data-tab="fish">🎣 낚시</button>
+        <button class="tab" data-tab="pet">🐾 펫</button>
         <button class="tab" data-tab="coupon">🎟 쿠폰</button>
       </div>
       <div id="shopBody"></div>
@@ -461,6 +506,15 @@
         <button class="tab" data-thtab="guestbook">📖 방명록</button>
       </div>
       <div id="thNewsPane">
+        <div class="th-fest" id="thFest">
+          <div class="th-fest-txt">
+            <b>🎆 주말 축제 · 불꽃놀이</b>
+            <small id="thFestSub">금·토·일 저녁 18:00~24:00 (KST) · 28초 47발 불꽃놀이 루프</small>
+          </div>
+          <span class="th-fest-badge" id="thFestBadge">준비 중</span>
+          <button type="button" class="btn tiny green" id="thFestViewBtn">🎆 불꽃놀이 보기</button>
+          <button type="button" class="btn tiny" id="thFestStartBtn">🎉 지금 축제 시작</button>
+        </div>
         <div class="th-party">
           <div class="th-party-txt">
             <b>🎉 마을 파티 열기</b>
@@ -493,6 +547,7 @@
     <div class="mfoot">
       <span class="muted left">호감도 −100 이하가 되면 이웃이 이사를 가요.</span>
       <button class="btn tiny green" id="thReqBtn" type="button">📋 오늘의 의뢰판</button>
+      <button class="btn tiny" id="thMarketBtn" type="button">🧺 시세·가판대</button>
       <button class="btn ghost" data-close>닫기</button>
     </div>
   </div>
@@ -607,6 +662,92 @@
   </div>
 </div>
 
+<!-- ================= 모달: 📖 포롱 도감 (🎣 낚시 일지 · 🦋 생물 도감) ================= -->
+<div class="modal" id="mNature">
+  <div class="modal-card wide nature-card">
+    <div class="mhead"><b>📖 포롱 도감</b><span class="sub" id="natureSub">🎣 낚시 일지 · 🦋 계절 생물 도감</span></div>
+    <button class="x" data-close>✕</button>
+    <div class="mbody">
+      <div class="tabs" id="natureTabs">
+        <button class="tab on" data-ntab="fish" type="button">🎣 낚시 일지</button>
+        <button class="tab" data-ntab="creatures" type="button">🦋 생물 도감</button>
+      </div>
+      <div id="natureFishPane"></div>
+      <div id="natureCreaturePane" class="hidden"></div>
+    </div>
+    <div class="mfoot">
+      <span class="muted left" id="natureFoot">물가에서 물 타일을 탭하면 낚시 시작!</span>
+      <button class="btn ghost" data-close>닫기</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 모달: 🏗️ 함께 짓는 마을 랜드마크 ================= -->
+<div class="modal" id="mLandmark">
+  <div class="modal-card wide lm-card">
+    <div class="mhead"><b>🏗️ 함께 짓는 마을 랜드마크</b><span class="sub" id="lmSub">광장 한쪽에 기초 → 뼈대 → 완성 · 다 함께!</span></div>
+    <button class="x" data-close>✕</button>
+    <div class="mbody" id="lmBody"></div>
+    <div class="mfoot">
+      <span class="muted left" id="lmFoot">주인·방문객 누구나 재료를 보탤 수 있어요 · 마지막 10%는 2명 이상 함께!</span>
+      <button class="btn ghost" data-close>닫기</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 모달: 🎨 광장 벽화 ================= -->
+<div class="modal" id="mMural">
+  <div class="modal-card wide mural-card">
+    <div class="mhead"><b>🎨 광장 벽화</b><span class="sub" id="muralSub">16×10 격자 · 실시간 공동 색칠</span></div>
+    <button class="x" data-close>✕</button>
+    <div class="mbody" id="muralBody">
+      <div class="mural-top" id="muralTop"></div>
+      <div class="mural-stage"><canvas id="muralCanvas" width="480" height="300"></canvas></div>
+      <div class="mural-palette" id="muralPalette"></div>
+      <div class="mural-album" id="muralAlbum"></div>
+    </div>
+    <div class="mfoot">
+      <span class="muted left" id="muralFoot">같은 마을 친구들과 실시간으로 함께 색칠해요!</span>
+      <button class="btn tiny green" id="muralSaveBtn" type="button">💾 벽화 저장</button>
+      <button class="btn ghost" data-close>닫기</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 모달: 🎵 포롱 가든 비트 ================= -->
+<div class="modal" id="mBeat">
+  <div class="modal-card wide beat-card">
+    <div class="mhead"><b>🎵 포롱 가든 비트</b><span class="sub" id="beatSub">2명 이상 함께 · 협동 리듬</span></div>
+    <button class="x" data-close>✕</button>
+    <div class="mbody" id="beatBody"></div>
+    <div class="mfoot">
+      <span class="muted left" id="beatFoot">🌸🌼🌷🌻 꽃밭 4레인 · 키보드 1 2 3 4 / 화면 레인 버튼 탭!</span>
+      <button class="btn ghost" data-close>닫기</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 모달: 🧺 오늘의 시세 & 친구 가판대 ================= -->
+<div class="modal" id="mMarket">
+  <div class="modal-card wide market-card">
+    <div class="mhead"><b>🧺 오늘의 시세 &amp; 친구 가판대</b><span class="sub" id="marketSub">매일 KST 자정에 새 시세 · 가판대에서 사고팔기</span></div>
+    <button class="x" data-close>✕</button>
+    <div class="mbody">
+      <div class="market-trend" id="marketTrend"></div>
+      <div class="tabs" id="marketTabs">
+        <button class="tab on" data-mtab="prices" type="button">📈 오늘의 시세</button>
+        <button class="tab" data-mtab="stall" type="button">🧺 가판대</button>
+      </div>
+      <div id="marketPricesPane"></div>
+      <div id="marketStallPane" class="hidden"></div>
+    </div>
+    <div class="mfoot">
+      <span class="muted left" id="marketFoot">오늘의 시세는 KST 자정에 바뀌어요</span>
+      <button class="btn ghost" data-close>닫기</button>
+    </div>
+  </div>
+</div>
+
 <!-- ================= 첫 시작 튜토리얼 (토토 할머니 안내) ================= -->
 <div id="tutorial" class="tutorial hidden" role="dialog" aria-label="첫 시작 안내">
   <div class="tut-card">
@@ -671,6 +812,11 @@
           </div>
         </div>
       </div>
+
+      <div class="divider"></div>
+      <div class="sec-title">🐾 따라다니는 펫</div>
+      <div class="pet-grid" id="setPetGrid"></div>
+      <p class="muted pet-note">상점 🐾 펫 탭에서 입양하고, 여기서 언제든 바꿔 끼워요. 펫은 마을을 걸어 다닐 때 뒤를 따라오며 놀러 온 친구에게도 보여요!</p>
 
       <div class="divider"></div>
       <div class="sec-title">화면 테마 / 색각 배려</div>
@@ -842,6 +988,7 @@
 </div>
 </div><!-- /#app -->
 
+<script src="/fireworks.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

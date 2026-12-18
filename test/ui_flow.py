@@ -322,7 +322,10 @@ def main():
         pg.click("#mNpc .x"); pg.wait_for_timeout(200)
 
         # 3-3) 🌾 야외 밭: 다 자란 작물 탭 → 걸어가서 수확 · 빈 밭에 씨앗 심기
-        idx = pg.evaluate("Number(Object.keys(window.__porong.farm).find(k => window.__porong.farm[k].readyAt === 0))")
+        # 대표 밭(중앙 광장 옆 4×2 두 곳 — 주민 집 밭 확장과 무관하게 늘 비어 있는 대로변 밭)에서 다 자란 작물을 고른다
+        idx = pg.evaluate("""(() => { const P = window.__porong; const base = k => { const x = Number(k) % 48, y = Math.floor(Number(k) / 48); return y >= 25 && y <= 26 && ((x >= 13 && x <= 16) || (x >= 31 && x <= 34)); };
+          const keys = Object.keys(P.farm).filter(k => base(k) && P.farm[k].readyAt === 0);
+          return keys.length ? Number(keys[0]) : Number(Object.keys(P.farm).find(k => P.farm[k].readyAt === 0)); })()""")
         crop_key = pg.evaluate(f"window.__porong.farm['{idx}'].crop")
         fx0, fy0 = idx % 48, idx // 48
         pg.evaluate(f"""() => {{ const P = window.__porong;
@@ -343,7 +346,8 @@ def main():
            f"{crop_key} {before_crop}→{pg.evaluate(f'(window.__porong.S.me.garden.crops || {{}}).{crop_key}')}")
         pg.screenshot(path=os.path.join(OUT, "flow-farm-harvest.png"))
         empty_idx = pg.evaluate("""(() => { const P = window.__porong; const f = P.farm || {}; const empties = [];
-          for (let i = 0; i < P.T.tiles.length; i++) if (P.T.tiles[i] === 'd' && !(i in f)) empties.push(i);
+          for (let i = 0; i < P.T.tiles.length; i++) { const x = i % 48, y = Math.floor(i / 48); if (P.T.tiles[i] === 'd' && !(i in f) && y >= 25 && y <= 26 && ((x >= 13 && x <= 16) || (x >= 31 && x <= 34))) empties.push(i); }
+          if (!empties.length) for (let i = 0; i < P.T.tiles.length; i++) if (P.T.tiles[i] === 'd' && !(i in f)) empties.push(i);
           if (!empties.length) return -1;
           const clear = empties.find(i => { const x = i % 48, y = Math.floor(i / 48); return !f[(y + 1) * 48 + x + 1] && !f[y * 48 + x + 1] && !f[(y + 1) * 48 + x]; });
           return clear !== undefined ? clear : empties[0]; })()""")
@@ -499,6 +503,62 @@ def main():
         ok("Phase8 콘솔 에러 없음", not err8, "; ".join(err8[:3]))
         ctx8.close()
 
+        # 9) 🧺 시세·가판대 · 🎆 주말 축제 불꽃놀이 · 🐾 따라다니는 펫 (Phase 9 플로우 · 가로 폰 915×412)
+        ctx9 = b.new_context(viewport={"width": 915, "height": 412}, device_scale_factor=1, is_mobile=True, has_touch=True, locale="ko-KR")
+        p9 = ctx9.new_page(); err9 = []
+        p9.on("console", lambda m: err9.append(m.text) if m.type == "error" else None)
+        p9.on("pageerror", lambda e: err9.append(str(e)))
+        p9.goto(BASE + "/?room=FLOW-P9", wait_until="networkidle"); p9.wait_for_timeout(500)
+        if p9.locator("#splashStart").is_visible():
+            p9.click("#splashStart"); p9.wait_for_timeout(350)
+        p9.evaluate("() => { const d = document.getElementById('roomAdv'); if (d) d.open = true; }")
+        p9.fill("#nickInput", "플로우9"); p9.click('.style-card[data-style="florist"]')
+        p9.click("#joinBtn"); p9.wait_for_selector("#game:not(.hidden)", timeout=8000); p9.wait_for_timeout(800)
+        if p9.locator("#tutorial").is_visible():
+            p9.click("#tutSkip"); p9.wait_for_timeout(300)
+        p9.evaluate("() => { const e = document.getElementById('wpSkip'); if (e && e.offsetParent !== null) e.click(); }"); p9.wait_for_timeout(250)
+        # 마을회관 → 시세·가판대 → 시세 팔기 → 가판대 진열
+        p9.evaluate("window.__porong.openTownHall()"); p9.wait_for_timeout(400)
+        th9 = p9.evaluate("({card: document.getElementById('thFest').innerText, mbtn: document.getElementById('thMarketBtn').innerText})")
+        ok("Phase9: 마을회관에 🎆 주말 축제 카드와 [🧺 시세·가판대] 버튼", "주말 축제" in th9["card"] and "28초" in th9["card"] and "시세" in th9["mbtn"], json.dumps(th9, ensure_ascii=False))
+        p9.click("#thMarketBtn"); p9.wait_for_timeout(500)
+        m9 = p9.evaluate("({open: document.getElementById('mMarket').classList.contains('open'), cards: document.querySelectorAll('#marketTrend .mt-card').length, tab: window.__porong.marketTab})")
+        ok("Phase9: [🧺 시세·가판대] → 오늘의 시세 모달(오른 품목 카드 2~3개)", m9["open"] and 2 <= m9["cards"] <= 3 and m9["tab"] == "prices", json.dumps(m9))
+        c9 = p9.evaluate("window.__porong.S.me.coins")
+        p9.click("#marketPricesPane .mk-sell[data-sell='crop:basil']"); p9.wait_for_timeout(650)
+        m9b = p9.evaluate("({coins: window.__porong.S.me.coins, used: window.__porong.S.me.marketDaily.sellUsed})")
+        ok("Phase9: 시세 [팔기] → 코인 증가 · 일일 판매 1회", m9b["coins"] > c9 and m9b["used"] == 1, json.dumps(m9b))
+        p9.click("#marketTabs .tab[data-mtab='stall']"); p9.wait_for_timeout(350)
+        p9.click("#marketStallPane [data-pick='crop:strawberry']"); p9.wait_for_timeout(250)
+        p9.click("#stallListBtn"); p9.wait_for_timeout(650)
+        l9 = p9.evaluate("({n: window.__porong.stall.listings.length, key: (window.__porong.stall.listings[0]||{}).key, used: window.__porong.S.me.marketDaily.listUsed})")
+        ok("Phase9: 가판대에 딸기 1개 진열(오늘 시세 단가) · 등록 1회", l9["n"] == 1 and l9["key"] == "strawberry" and l9["used"] == 1, json.dumps(l9))
+        p9.click("#mMarket .x"); p9.wait_for_timeout(250)
+        # 마을회관 → 불꽃놀이 보기(회관 모달 닫고 오버레이) → 닫기
+        p9.evaluate("window.__porong.openTownHall()"); p9.wait_for_timeout(400)
+        fv9 = p9.evaluate("window.__porong.festival")
+        if not fv9.get("active"):
+            p9.click("#thFestStartBtn"); p9.wait_for_timeout(700)
+        p9.click("#thFestViewBtn"); p9.wait_for_timeout(600)
+        f9 = p9.evaluate("({open: window.__porong.fireworksOpen, shots: window.__porong.fireworksShots, loop: window.__porong.fireworksLoopSec, thOpen: document.getElementById('mTownhall').classList.contains('open'), layer: !document.getElementById('fireworksLayer').classList.contains('hidden'), pill: !document.getElementById('festivalPill').classList.contains('hidden')})")
+        ok("Phase9: 마을회관 [불꽃놀이 보기] → 회관 모달 닫히고 28초 47발 불꽃놀이 시작 · 왼쪽 위 🎆 축제 pill", f9["open"] and f9["shots"] == 47 and f9["loop"] == 28 and not f9["thOpen"] and f9["layer"] and f9["pill"], json.dumps(f9))
+        p9.screenshot(path=os.path.join(OUT, "flow-phase9-fireworks.png"))
+        p9.click("#fwCloseBtn"); p9.wait_for_timeout(300)
+        ok("Phase9: [닫기] → 불꽃놀이 종료 · 월드 복귀", p9.evaluate("!!window.__porong.fireworksOpen") is False)
+        # 상점 🐾 펫 입양 → 설정 옷장 → 따라오기
+        p9.click("#btnShop"); p9.wait_for_timeout(400)
+        p9.click("#shopTabs .tab[data-tab='pet']"); p9.wait_for_timeout(400)
+        p9.click("#petShopGrid .pet-shop-card[data-pet='fairy'] button"); p9.wait_for_timeout(650)
+        pt9 = p9.evaluate("({eq: window.__porong.pets.equipped, follow: window.__porong.petFollow.get('me') || null})")
+        ok("Phase9: 상점 🐾 펫 [입양] → 꽃 요정 장착 · 따라오기 시작", pt9["eq"] == "fairy" and isinstance(pt9["follow"], dict), json.dumps({"eq": pt9["eq"]}))
+        p9.click("#mShop .x"); p9.wait_for_timeout(250)
+        p9.click("#btnSettings"); p9.wait_for_timeout(450)
+        wd9 = p9.evaluate("({cards: document.querySelectorAll('#setPetGrid .pet-card').length, on: [...document.querySelectorAll('#setPetGrid .pet-card.on')].map(c => c.dataset.pet)})")
+        ok("Phase9: ⚙️ 설정 🐾 따라다니는 펫 옷장 — 3종 카드 · 꽃 요정 장착 표시", wd9["cards"] == 3 and wd9["on"] == ["fairy"], json.dumps(wd9))
+        p9.click("#mSettings .x"); p9.wait_for_timeout(250)
+        ok("Phase9 콘솔 에러 없음", not err9, "; ".join(err9[:3]))
+        ctx9.close()
+
         ok("콘솔 에러 없음", not errs, "; ".join(errs[:3]))
         b.close()
 
@@ -508,4 +568,14 @@ def main():
     print(f"\n결과: {len(results)-len(fails)} 통과 / {len(fails)} 실패")
     sys.exit(0 if not fails else 1)
 
-main()
+try:
+    main()
+except SystemExit:
+    raise
+except Exception as _e:
+    print("EXCEPTION:", repr(_e))
+    for good, name, detail in results:
+        if not good:
+            print("  ✗ (중단 전 실패)", name, "—", detail)
+    print(f"중단: {len(results)} 검사 · 실패 {sum(1 for r in results if not r[0])}")
+    raise

@@ -1306,6 +1306,48 @@ export function giveNpcGift(p, r, npcId, itemId, pos, meView, cfg = {}, now = Da
   return { ok: true, delta: actualDelta, favorite, events };
 }
 
+/* ---------- 🎣 낚시한 생선을 주민에게 선물 — 선호 생선은 최애급(+18~25) · 보통(+5~8) ---------- */
+export function giveNpcFishGift(p, r, npcId, fish, pos, meView, cfg = {}, now = Date.now()) {
+  ensureNpcState(p, now);
+  const npc = findNpc(p, npcId);
+  if (!npc) return { ok: false, code: 'no-npc', error: '그 주민은 지금 마을에 없어요.' };
+  if (!nearNpc(npc, pos)) return { ok: false, code: 'too-far', error: '주민에게 가까이 걸어가야 선물을 줄 수 있어요.' };
+  if (!fish || !fish.id) return { ok: false, code: 'bad-item', error: '알 수 없는 생선이에요.' };
+  const bag = p.fishing && p.fishing.bag ? p.fishing.bag[fish.id] : null;
+  if (!bag || bag.count < 1) return { ok: false, code: 'no-item', error: `${fish.name}이(가) 보관함에 없어요. 물가에서 낚아 보세요!` };
+  const t = templateOf(npc);
+  const favorite = (fish.lovers || []).includes(t.id) || t.id === 'otter';
+  bag.count -= 1;
+  if (bag.count <= 0) delete p.fishing.bag[fish.id];
+  const delta = favorite ? 18 + crypto.randomInt(0, 8) : 5 + crypto.randomInt(0, 4);
+  const before = npc.affinity;
+  npc.affinity = clampAffinity(npc.affinity + delta);
+  const actualDelta = npc.affinity - before;
+  npc.giftCount = (npc.giftCount || 0) + 1;
+  if (npc.affinity >= FRIEND_AT && !npc.nextProactiveAt) npc.nextProactiveAt = now + (cfg.npcProactiveMs || 120000);
+  const tier = tierOf(npc.affinity);
+  const line = favorite
+    ? (t.id === 'otter' ? `어이쿠, 이건 정말 싱싱한 ${fish.name}이잖아! 고맙다구~` : `어머, 내가 제일 좋아하는 ${fish.name}이야! 정말 고마워요!`)
+    : t.giftThanks.normal;
+  const events = [
+    {
+      toPlayer: p.id,
+      msg: {
+        t: 'npc-gift', npc: npcView(npc, p), item: { id: fish.id, name: fish.name, emoji: fish.emoji, fish: true },
+        favorite, line, delta: actualDelta, affinity: npc.affinity,
+        tier: { key: tier.key, label: tier.label, emoji: tier.emoji, desc: tier.desc }, movedOut: false
+      }
+    },
+    {
+      toPlayer: p.id,
+      msg: { t: 'toast', text: `🎣 ${t.name}에게 ${fish.emoji} ${fish.name} 선물! 호감도 ${actualDelta >= 0 ? '+' : ''}${actualDelta}${favorite ? ' (선호 생선!)' : ''}`, kind: 'good' }
+    }
+  ];
+  events.push(...maybeAwardLetter(p, npc, now));
+  if (meView) events.push({ toPlayer: p.id, msg: { t: 'you', me: meView(p) } });
+  return { ok: true, delta: actualDelta, favorite, events };
+}
+
 /* ---------- 우편함 선물 받기 ---------- */
 export function claimNpcGift(p, r, giftId, meView, now = Date.now()) {
   ensureNpcState(p, now);

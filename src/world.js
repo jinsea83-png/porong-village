@@ -15,7 +15,7 @@ import {
   AFFINITY_MIN, AFFINITY_MAX, FRIEND_AT, MOVE_OUT_AT, DAILY_TALK_CAP, DAILY_CAP_MSG, LETTER_REWARD_AT,
   ensureNpcState, npcPublicList, townhallView, talkToNpc, chooseNpcReply, giveNpcGift,
   claimNpcGift, hostParty, tickNpcs, advanceNpcDays, visitTalkToNpc, visitChooseNpcReply,
-  lettersView, maybeAwardLetter
+  lettersView, maybeAwardLetter, addNews
 } from './npc.js';
 import {
   CROPS, CROP_ORDER, GARDEN_PLOTS, MAX_WATERS, CROP_GROW_SCALE, STARTER_CROPS,
@@ -29,12 +29,62 @@ import {
   COOP, ensureCoopState, freshCoopState, ensureTutorial, tutorialView, guestbookView, coopView,
   TUTORIAL_STEPS, TUTORIAL_REWARD, TUTORIAL_REWARD_TEXT
 } from './coop.js';
+import {
+  FISH_SPECIES, FISH_BY_ID, FISH_ORDER, FISH_TOTAL, FISH_RARITIES, RARITY_ORDER, ROD_LEVELS, ROD_MAX, ROD_COST, rodCostFor,
+  ensureFishing, freshFishingState, fishingView, fishingMeta, rodBuy, fishCastStart, fishReelResolve, fishSell, fishTakeFromBag,
+  waterKindAt, fishPublic
+} from './fishing.js';
+import {
+  CREATURE_SPECIES, CREATURE_BY_ID, CREATURE_ORDER, CREATURE_TOTAL, CREATURE_RARITIES, CREATURE_REPEAT_DAILY_CAP,
+  ensureCreatures, freshCreatureState, creatureView, creatureMeta, creatureObserve, creaturePublic
+} from './nature.js';
+import {
+  REP_LEVELS, REP_MAX_LEVEL, REP_POINTS, DECOR_ITEMS, DECOR_BY_ID, DECOR_ORDER, DECOR_LIMIT,
+  ensureRep, freshRepState, addRep, levelUpText, repView, decorView, reputationMeta,
+  decorPlace, decorMove, decorRemove, dropDecorOnTiles, unlockedItems, unlocksForLevel, levelInfo
+} from './reputation.js';
+import {
+  LANDMARKS, LANDMARK_ORDER, LANDMARK_SITE, LANDMARKS as LM_DEFS, LANDMARK_GOAL, LANDMARK_BUNDLES, LANDMARK_BUNDLE_ORDER,
+  ensureLandmark, freshLandmarkState, landmarkView, landmarkMeta, landmarkStart, landmarkContribute, landmarkStage, landmarkRewardFor
+} from './landmark.js';
+import {
+  MURAL_W, MURAL_H, MURAL_CELLS, MURAL_PALETTE, MURAL_THEMES, MURAL_SITE, MURAL_COLOR_CHARS,
+  ensureMural, freshMuralState, muralView, muralMeta, muralApplyPaint, muralSaveSnapshot, themeForDate
+} from './mural.js';
+import {
+  BEAT, BEAT_LANES, BEAT_GRADES, BEAT_SCORE, BEAT_PASS, ensureBeatState, freshBeatWeek, beatView, beatMeta, beatStart, beatHit, beatTick, beatFinalize, buildBeatChart
+} from './beat.js';
+import { giveNpcFishGift } from './npc.js';
+import {
+  MARKET, MARKET_KIND_KO, MARKET_ITEMS, MARKET_BY_ID, MARKET_KEYS, dailyTrend, marketPrice, marketView, marketMeta,
+  freshMarketState, ensureMarket, marketDailyView, inventoryOf, marketSell, stallList, stallUnlist, stallBuy, stallView
+} from './market.js';
+import {
+  FESTIVAL, festivalStatus, festivalStart, festivalMeta, ensureFestival, freshFestivalState, isWeekendEvening, kstClock
+} from './festival.js';
+import {
+  PETS, PET_ORDER, petView, petsMeta, ensurePets, freshPetState, equippedPetOf, buyPet, equipPet
+} from './pets.js';
 export { CROPS, CROP_ORDER, GARDEN_PLOTS, RARE_BREEDS, RARE_BY_KEY, RARITIES, CRAFT_RECIPES, ITEM_INFO, ITEM_ORDER, greenhouseMeta, gardenView, findBreed, breedChance };
 export { kstDate, kstWeekKey, kstMinutes };
 export { GH_LEVELS, GH_PRESETS, GH_PRESET_ORDER, GREENHOUSE_MAX_LEVEL, RARE_PLANTS, slotsForLevel, plantInfoOf };
 export { requestsOf, requestsView, requestsMeta, REQUESTS_PER_DAY, lettersView, maybeAwardLetter, DAILY_TALK_CAP, DAILY_CAP_MSG, LETTER_REWARD_AT };
 export { COOP, TUTORIAL_STEPS, TUTORIAL_REWARD, TUTORIAL_REWARD_TEXT };
-export { tutorialView, guestbookView, coopView }; 
+export { tutorialView, guestbookView, coopView };
+export {
+  FISH_SPECIES, FISH_BY_ID, FISH_ORDER, FISH_TOTAL, FISH_RARITIES, ROD_LEVELS, ROD_MAX, ROD_COST, rodCostFor, fishingView, fishingMeta,
+  CREATURE_SPECIES, CREATURE_BY_ID, CREATURE_ORDER, CREATURE_TOTAL, CREATURE_RARITIES, CREATURE_REPEAT_DAILY_CAP, creatureView, creatureMeta,
+  REP_LEVELS, REP_MAX_LEVEL, REP_POINTS, DECOR_ITEMS, DECOR_BY_ID, DECOR_ORDER, DECOR_LIMIT, addRep, repView, decorView, reputationMeta,
+  LANDMARKS, LANDMARK_ORDER, LANDMARK_SITE, LANDMARK_GOAL, LANDMARK_BUNDLES, LANDMARK_BUNDLE_ORDER, landmarkView, landmarkMeta, landmarkStage,
+  MURAL_W, MURAL_H, MURAL_CELLS, MURAL_PALETTE, MURAL_THEMES, MURAL_SITE, muralView, muralMeta, themeForDate,
+  BEAT, BEAT_LANES, BEAT_GRADES, BEAT_SCORE, BEAT_PASS, beatView, beatMeta, beatFinalize, buildBeatChart,
+  fishPublic, creaturePublic, levelInfo, unlocksForLevel
+};
+export {
+  MARKET, MARKET_KIND_KO, MARKET_ITEMS, MARKET_BY_ID, MARKET_KEYS, dailyTrend, marketPrice, marketView, marketMeta, marketDailyView, stallView,
+  FESTIVAL, festivalStatus, festivalMeta, isWeekendEvening, kstClock,
+  PETS, PET_ORDER, petView, petsMeta, equippedPetOf
+};
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data');
@@ -184,6 +234,24 @@ function newVillageCode() {
   return `V-${String(Date.now()).slice(-6)}`;
 }
 
+/* ---------- 신규 기능(Phase 9) 상태 초기화 ---------- */
+function ensureFeatureState(p) {
+  ensureFishing(p);
+  ensureCreatures(p);
+  ensureRep(p);
+  ensureLandmark(p);
+  ensureMural(p);
+  ensureBeatState(p);
+  ensureMarket(p);
+  ensureFestival(p);
+  ensurePets(p);
+  if (!Array.isArray(p.souvenirs)) p.souvenirs = [];
+  if (typeof p.title !== 'string') p.title = '';
+  return p;
+}
+/** 예전 저장 파일에도 새 기능 상태를 붙인다 */
+export function migrateFeatureState(p) { return ensureFeatureState(p); }
+
 /* ---------- 플레이어 ---------- */
 function newSeed() {
   return crypto.randomInt(1, 2 ** 31 - 1);
@@ -211,6 +279,7 @@ function migrateState(state) {
       // Phase 8: 예전부터 살던 플레이어는 첫 시작 튜토리얼을 이미 마친 것으로 본다 (새 마을 유저에게만 안내)
       if (!p.tutorial || typeof p.tutorial !== 'object') p.tutorial = { done: true, step: 4, rewarded: false, skipped: true, startedAt: null, doneAt: null };
       ensureCoopState(p);
+      ensureFeatureState(p);
       delete p.relationship;
       delete p.role;
       // 24×24 시절 저장 지도·예전 배치 지도는 지금 판으로 다시 만든다 (온실·건물·NPC 포함)
@@ -335,12 +404,25 @@ function freshPlayer({ id, nick, style, avatar }) {
     visited: {},
     tutorial: { done: false, step: 0, rewarded: false, skipped: false, startedAt: new Date().toISOString(), doneAt: null },
     coop: freshCoopState(),
+    fishing: freshFishingState(),
+    creatures: freshCreatureState(),
+    rep: freshRepState(),
+    decor: [],
+    landmark: freshLandmarkState(),
+    mural: null,
+    beatWeek: freshBeatWeek(),
+    souvenirs: [],
+    title: '',
+    market: freshMarketState(),
+    festival: freshFestivalState(),
+    pets: freshPetState(),
     createdAt: new Date().toISOString(),
     lastSeen: Date.now()
   };
   ensureNpcState(p); // 주민 NPC 8명 · 마을회관 소식 · 우편함 · 선물 주머니 초기화
   ensureTutorial(p);
   ensureCoopState(p);
+  ensureFeatureState(p);
   return p;
 }
 
@@ -475,6 +557,17 @@ export function meView(p) {
     mailbox: p.mailbox || [],
     gifts: p.gifts || {},
     townhall: townhallView(p),
+    rep: repView(p),
+    decor: decorView(p),
+    fishing: fishingView(p),
+    creatures: creatureView(p),
+    landmark: landmarkView(p),
+    mural: muralView(p),
+    beatRec: { ...(p.beatWeek || freshBeatWeek()) },
+    souvenirs: p.souvenirs || [],
+    title: p.title || '',
+    pets: petView(p),
+    marketDaily: marketDailyView(p),
     harvestCooldownMs: CONFIG.harvestCooldownMs
   }; 
 }
@@ -483,6 +576,7 @@ export function publicPlayers(r) {
   return Object.values(r.players).map(p => ({
     id: p.id, nick: p.nick, style: p.style, avatar: p.avatar,
     job: p.job || JOB_POOL[0],
+    pet: equippedPetOf(p),
     preset: p.preset, presetName: PRESETS[p.preset]?.name || p.preset,
     villageName: `${p.nick}의 온실 마을`,
     scout: p.scout.run ? { toId: p.scout.run.toId, arriveAt: p.scout.run.arriveAt, endAt: p.scout.run.endAt, arrived: !!p.scout.run.arrived } : null
@@ -542,7 +636,13 @@ export function villageView(r, ownerId) {
     townhall: townhallView(p),
     scouts,
     blocks: blockCount,
-    coop: coopView(p)
+    coop: coopView(p),
+    decor: decorView(p),
+    landmark: landmarkView(p),
+    mural: muralView(p),
+    stall: stallView(p),
+    festival: festivalStatus(p),
+    ownerTitle: p.title || ''
   };
 }
 
@@ -560,6 +660,7 @@ export function snapshotFor(r, p, place) {
     players: publicPlayers(r),
     place: place || p.id,
     village: villageView(r, place || p.id),
+    market: marketView(),
     chats: chatView(r),
     serverTime: Date.now(),
     config: {
@@ -739,6 +840,7 @@ export function gather(p, r, idx, pos, owner) {
   const n = 1 + crypto.randomInt(0, 3);
   addMats(p, kind, n);
   bumpMission(p, 'gather');
+  const repRes = addRep(p, REP_POINTS.gather, 'gather');
   delete o.map.nodes[key];
   r.respawns.push({ ownerId: o.id, idx: Number(idx), at: Date.now() + CONFIG.nodeRespawnMs });
   saveSoon();
@@ -749,7 +851,8 @@ export function gather(p, r, idx, pos, owner) {
       { toPlace: o.id, msg: { t: 'fx', ownerId: o.id, kind: 'gather', idx: Number(idx), x, y, mat: kind, count: n, by: p.nick } },
       { toPlace: o.id, msg: { t: 'nodes', ownerId: o.id, nodes: o.map.nodes } },
       { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
-      { toPlayer: p.id, msg: { t: 'toast', text: `${MAT_INFO[kind].icon} ${MAT_INFO[kind].name} +${n}`, kind: 'good' } }
+      { toPlayer: p.id, msg: { t: 'toast', text: `${MAT_INFO[kind].icon} ${MAT_INFO[kind].name} +${n}`, kind: 'good' } },
+      ...repEvents(p, repRes)
     ]
   };
 }
@@ -778,6 +881,7 @@ export function harvestTree(p, r, idx, pos, owner) {
   p.coins += coins;
   if (seed) addMats(p, 'seed', seed);
   bumpMission(p, 'tree');
+  const repRes = addRep(p, REP_POINTS.tree, 'tree');
   o.treeCd[idx] = now + CONFIG.treeCooldownMs;
   saveSoon();
   const gain = `${fruit ? '🍎' : '🌳'} ${fruit ? '사과나무' : '나무'} 수확! 🪵+${wood} 🪙+${coins}${seed ? ` 🌸+${seed}` : ''}`;
@@ -786,7 +890,8 @@ export function harvestTree(p, r, idx, pos, owner) {
     events: [
       { toPlace: o.id, msg: { t: 'fx', ownerId: o.id, kind: 'tree', idx, x, y, fruit, wood, coins, seed, by: p.nick, until: o.treeCd[idx] } },
       { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
-      { toPlayer: p.id, msg: { t: 'toast', text: gain, kind: 'good' } }
+      { toPlayer: p.id, msg: { t: 'toast', text: gain, kind: 'good' } },
+      ...repEvents(p, repRes)
     ]
   };
 }
@@ -806,13 +911,15 @@ export function harvest(p, r, pos) {
   Object.entries(give).forEach(([k, v]) => addMats(p, k, v));
   bumpMission(p, 'harvest');
   bumpMission(p, 'gather');
+  const repRes = addRep(p, REP_POINTS.greenhouse, 'greenhouse');
   saveSoon();
   return {
     ok: true,
     events: [
       { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
       { toPlayer: p.id, msg: { t: 'toast', text: `🌾 온실 수확! 🪙40 · 🪵9 🌸8 🪨8`, kind: 'good' } },
-      { toPlace: p.id, msg: { t: 'fx', ownerId: p.id, kind: 'harvest', by: p.nick } }
+      { toPlace: p.id, msg: { t: 'fx', ownerId: p.id, kind: 'harvest', by: p.nick } },
+      ...repEvents(p, repRes)
     ]
   };
 }
@@ -838,6 +945,8 @@ export function terraform(p, r, opKey, bx, by) {
   const changes = [];
   for (const [x, y] of tiles) {
     if (GH.some(([gx, gy]) => gx === x && gy === y)) continue;  // 온실 발자국은 덮어쓰지 않는다
+    // 랜드마크·벽화가 서는 광장 모서리 자리는 공사로 덮지 않는다
+    if ((x === LANDMARK_SITE.x && y === LANDMARK_SITE.y) || (x === MURAL_SITE.x && y === MURAL_SITE.y)) continue;
     const i = idxOf(x, y);
     const cur = p.map.tiles[i];
     let next = op.tile;
@@ -874,8 +983,11 @@ export function terraform(p, r, opKey, bx, by) {
   // 밭 작물은 실제로 타일이 바뀐 칸만 정리한다 (기존 밭 흙 'd' 는 다른 공사가 건드리지 않으므로 유지)
   const changedIdxs = new Set(changes.map(c => c.i));
   Object.keys(p.map.farm).forEach(k => { if (changedIdxs.has(Number(k)) || p.map.tiles[Number(k)] !== 'd') delete p.map.farm[k]; });
+  // 공사로 풀밭이 아니게 된 자리의 꾸미기 소품은 정리한다
+  const removedDecor = dropDecorOnTiles(p, blockIdxs);
   p.terra.undo = undo;
   bumpMission(p, 'terra');
+  const repRes = addRep(p, REP_POINTS.terraform, 'terraform');
   saveSoon();
 
   return {
@@ -883,8 +995,10 @@ export function terraform(p, r, opKey, bx, by) {
     events: [
       { toPlace: p.id, msg: { t: 'terra', ownerId: p.id, bx, by, op: opKey, tiles: changes.map(c => ({ i: c.i, t: c.to })), heights: p.map.heights, water: Number(waterRatio(p.map.tiles).toFixed(3)), by: p.nick } },
       { toPlace: p.id, msg: { t: 'mapmeta', ownerId: p.id, nodes: p.map.nodes, decs: p.map.decs, farm: p.map.farm } },
+      ...(removedDecor.length ? [{ toPlace: p.id, msg: { t: 'decor', ownerId: p.id, decor: decorView(p) } }] : []),
       { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
-      { toPlayer: p.id, msg: { t: 'toast', text: `${op.icon} ${op.name} 완료! (-🪙${op.coins} -${MAT_INFO[op.mat].icon}${op.matN})`, kind: 'good' } }
+      { toPlayer: p.id, msg: { t: 'toast', text: `${op.icon} ${op.name} 완료! (-🪙${op.coins} -${MAT_INFO[op.mat].icon}${op.matN})`, kind: 'good' } },
+      ...repEvents(p, repRes)
     ]
   };
 }
@@ -1056,6 +1170,7 @@ export function claimMission(p, kind, id) {
   if ((bucket.prog[def.id] || 0) < def.goal) return { ok: false, error: '아직 목표를 다 채우지 못했어요.' };
   bucket.claimed[def.id] = true;
   grantReward(p, def.reward);
+  const repRes = addRep(p, REP_POINTS.mission_claim, 'mission_claim');
   saveSoon();
   return {
     ok: true,
@@ -1063,7 +1178,8 @@ export function claimMission(p, kind, id) {
     events: [
       { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
       { toPlayer: p.id, msg: { t: 'missions', missions: missionsView(p) } },
-      { toPlayer: p.id, msg: { t: 'toast', text: `📋 ${def.label} 완료! ${rewardText(def.reward)}`, kind: 'good' } }
+      { toPlayer: p.id, msg: { t: 'toast', text: `📋 ${def.label} 완료! ${rewardText(def.reward)}`, kind: 'good' } },
+      ...repEvents(p, repRes)
     ]
   };
 }
@@ -1078,6 +1194,7 @@ export function checkIn(p) {
   att.last = today;
   const reward = attendReward(att.count);
   grantReward(p, reward);
+  const repRes = addRep(p, REP_POINTS.checkin, 'checkin');
   saveSoon();
   return {
     ok: true,
@@ -1087,7 +1204,8 @@ export function checkIn(p) {
     events: [
       { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
       { toPlayer: p.id, msg: { t: 'missions', missions: missionsView(p) } },
-      { toPlayer: p.id, msg: { t: 'toast', text: `📋 ${att.count}일차 출석 도장! ${rewardText(reward)}`, kind: 'good' } }
+      { toPlayer: p.id, msg: { t: 'toast', text: `📋 ${att.count}일차 출석 도장! ${rewardText(reward)}`, kind: 'good' } },
+      ...repEvents(p, repRes)
     ]
   };
 }
@@ -1178,6 +1296,7 @@ export function harvestCrop(p, r, plotIdx, pos) {
   const cropCount = 1 + waterBonus + (presetBonus ? 1 : 0) + coopBonus;
   g.plots[idx] = null;
   let rewardTextStr = '';
+  let repRes = null;
   if (c.rare) {
     p.coins += c.rewardCoins || 0;
     rewardTextStr = `🪙${c.rewardCoins || 0}`;
@@ -1188,6 +1307,7 @@ export function harvestCrop(p, r, plotIdx, pos) {
   addCrop(p, c.key, cropCount);
   bumpMission(p, 'harvest');
   bumpMission(p, 'gather');
+  repRes = addRep(p, REP_POINTS.harvest_crop, 'harvest_crop');
   saveSoon();
   const pr = GH_PRESETS[c.preferred];
   const bonusTxt = `${waterBonus ? ' · 물 2회 보너스 💧' : ''}${presetBonus ? ` · ${pr ? pr.emoji + ' ' + pr.name : '온실 환경'} 보너스 ✨` : ''}${coopBonus ? ' · 품앗이 물 보너스 🤝' : ''}`;
@@ -1201,7 +1321,8 @@ export function harvestCrop(p, r, plotIdx, pos) {
       { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
       { toPlayer: p.id, msg: { t: 'garden', garden: gardenView(p) } },
       { toPlayer: p.id, msg: { t: 'toast', text: `${c.emoji} ${c.name} ×${cropCount} 수확!${bonusTxt ? ' (' + bonusTxt.slice(3) + ')' : ''} ${rewardTextStr}`, kind: 'good' } },
-      { toPlace: p.id, msg: { t: 'fx', ownerId: p.id, kind: 'crop', plot: idx, crop: c.key, by: p.nick } }
+      { toPlace: p.id, msg: { t: 'fx', ownerId: p.id, kind: 'crop', plot: idx, crop: c.key, by: p.nick } },
+      ...repEvents(p, repRes)
     ]
   };
 }
@@ -1258,7 +1379,8 @@ export function breedCrops(p, r, aKey, bKey, pos, rollFn, opt = {}) {
     },
     { toPlayer: p.id, msg: { t: 'toast', text: success
       ? `✨ ${breed.name} 교배 성공!${isNew ? ' 🆕 도감에 등록됐어요!' : ` 보유 ×${g.crops[breed.key]}`}${bonusTxt ? ` (${bonusTxt})` : ''}`
-      : `🍃 교배 실패… ${infoB.name} 1개는 돌려받았어요. 다시 도전해 보세요!`, kind: success ? 'good' : 'bad' } }
+      : `🍃 교배 실패… ${infoB.name} 1개는 돌려받았어요. 다시 도전해 보세요!`, kind: success ? 'good' : 'bad' } },
+    ...repEvents(p, addRep(p, REP_POINTS.breed, 'breed'))
   ];
   return { ok: true, success, isNew, chance, presetBonus, auraBonus, breed: breedV, events };
 }
@@ -1291,7 +1413,8 @@ export function craftGift(p, r, id, pos) {
     { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
     { toPlayer: p.id, msg: { t: 'garden', garden: gardenView(p) } },
     { toPlayer: p.id, msg: { t: 'craft-result', gift: view } },
-    { toPlayer: p.id, msg: { t: 'toast', text: msg, kind: 'good' } }
+    { toPlayer: p.id, msg: { t: 'toast', text: msg, kind: 'good' } },
+    ...repEvents(p, addRep(p, REP_POINTS.craft, 'craft'))
   ];
   return { ok: true, gift: view, events };
 }
@@ -1359,6 +1482,7 @@ export function requestClaim(p, r, id) {
   const out = claimRequest(p, r, id, Date.now(), meView);
   if (out.ok) {
     out.events = fixNpcEvents(out.events, r, p.id);
+    out.events.push(...repEvents(p, addRep(p, REP_POINTS.request_claim, 'request_claim')));
     saveSoon();
   }
   return out;
@@ -1430,6 +1554,7 @@ export function farmHarvest(p, r, idx, pos, weather, owner) {
   p.coins += coins;
   addMats(p, 'seed', seed);
   bumpMission(p, 'harvest');
+  const repRes = addRep(p, REP_POINTS.farm_harvest, 'farm_harvest');
   const regrowMs = farmRegrowMs(c.key);
   farm[idx] = { crop: c.key, at: now, growMs: regrowMs, readyAt: now + regrowMs, planted: false, regrow: true };
   saveSoon();
@@ -1439,7 +1564,8 @@ export function farmHarvest(p, r, idx, pos, weather, owner) {
       { toPlace: o.id, msg: { t: 'fx', ownerId: o.id, kind: 'farm', idx, x, y, crop: c.key, count, coins, seed, rainBonus, by: p.nick } },
       { toPlace: o.id, msg: { t: 'farm', ownerId: o.id, farm } },
       { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
-      { toPlayer: p.id, msg: { t: 'toast', text: `${c.emoji} 밭 ${c.name} 수확! ${c.emoji}+${count} 🪙+${coins} 🌸+${seed}${rainBonus ? ' · 🌧️ 비 오는 날 물 보너스!' : ''}${coopBonus ? ' · 🤝 품앗이 물 보너스 +1!' : ''}${o.id !== p.id ? ` · 🤝 ${o.nick}님 마을 도와주기` : ''} · 다시 자라요`, kind: 'good' } }
+      { toPlayer: p.id, msg: { t: 'toast', text: `${c.emoji} 밭 ${c.name} 수확! ${c.emoji}+${count} 🪙+${coins} 🌸+${seed}${rainBonus ? ' · 🌧️ 비 오는 날 물 보너스!' : ''}${coopBonus ? ' · 🤝 품앗이 물 보너스 +1!' : ''}${o.id !== p.id ? ` · 🤝 ${o.nick}님 마을 도와주기` : ''} · 다시 자라요`, kind: 'good' } },
+      ...repEvents(p, repRes)
     ]
   };
 }
@@ -1629,6 +1755,7 @@ export function talkNpc(p, r, npcId, pos) {
   if (out.ok) {
     bumpMission(p, 'social');
     out.events = fixNpcEvents(out.events, r, p.id);
+    out.events.push(...repEvents(p, addRep(p, (out.delta || 0) > 0 ? REP_POINTS.npc_talk : 0, 'npc_talk')));
     saveSoon();
   }
   return out;
@@ -1640,7 +1767,7 @@ export function talkNpcAt(p, r, place, npcId, pos) {
   if (!res) return { ok: false, code: 'no-village', error: '그 마을은 지금 없어요.' };
   if (res.owner.id === p.id) return talkNpc(p, r, npcId, pos);
   const out = visitTalkToNpc(res.owner, p, npcId, pos);
-  if (out.ok) { bumpMission(p, 'social'); saveSoon(); }
+  if (out.ok) { bumpMission(p, 'social'); out.events = fixNpcEvents(out.events, r, res.owner.id); out.events.push(...repEvents(p, addRep(p, (out.delta || 0) > 0 ? REP_POINTS.npc_talk : 0, 'npc_talk'))); saveSoon(); }
   return out;
 }
 
@@ -1649,6 +1776,7 @@ export function chooseNpc(p, r, npcId, choiceKey) {
   if (out.ok) {
     bumpMission(p, 'social');
     out.events = fixNpcEvents(out.events, r, p.id);
+    out.events.push(...repEvents(p, addRep(p, (out.delta || 0) > 0 ? REP_POINTS.npc_talk : 0, 'npc_talk')));
     saveSoon();
   }
   return out;
@@ -1667,6 +1795,7 @@ export function giftNpc(p, r, npcId, itemId, pos) {
   const out = giveNpcGift(p, r, npcId, itemId, pos, meView, CONFIG);
   if (out.ok) {
     out.events = fixNpcEvents(out.events, r, p.id);
+    out.events.push(...repEvents(p, addRep(p, REP_POINTS.npc_gift, 'npc_gift')));
     saveSoon();
   }
   return out;
@@ -1801,3 +1930,399 @@ export function tick() {
 }
 
 export { pushSysChat };
+
+/* =========================================================
+   Phase 9 — 신규 6종 기능(싱글 3 · 협동 3) + 명성/꾸미기 서버 규칙·이벤트
+   ========================================================= */
+function repEvents(p, res) {
+  const out = [];
+  if (res && res.leveled) {
+    out.push({ toPlayer: p.id, msg: { t: 'rep-up', rep: repView(p), levelsUp: res.levelsUp, unlocks: res.unlocks, title: res.title } });
+    out.push({ toPlayer: p.id, msg: { t: 'toast', text: levelUpText(res), kind: 'good' } });
+  }
+  return out;
+}
+/** 다른 시스템(협동·방문 등)에서 명성 점수를 더한다 — 이벤트 배열을 돌려준다 */
+export function noteRep(p, n, reason = '') {
+  if (!n) return [];
+  return repEvents(p, addRep(p, n, reason));
+}
+
+/* ---------- 🎣 S1. 포롱 낚시 일지 ---------- */
+export function rodAction(p, r, action) {
+  const out = rodBuy(p, action);
+  if (!out.ok) return out;
+  saveSoon();
+  const lv = out.level;
+  const text = out.action === 'buy'
+    ? `🎣 ${lv.emoji} ${lv.name} 구매! 이제 물가에서 찌를 던질 수 있어요. (물 타일을 탭!)`
+    : `✨ 낚싯대 강화! Lv.${lv.level} ${lv.name} — 타이밍 바 구간이 넓어지고 희귀 물고기 확률 UP!`;
+  return {
+    ok: true, action: out.action, rod: out.rod, level: lv,
+    events: [
+      { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
+      { toPlayer: p.id, msg: { t: 'fishing', fishing: fishingView(p) } },
+      { toPlayer: p.id, msg: { t: 'toast', text, kind: 'good' } }
+    ]
+  };
+}
+
+export function fishCast(p, r, pos, env = {}) {
+  const out = fishCastStart(p, pos, env);
+  if (!out.ok) return out;
+  saveSoon();
+  return {
+    ok: true, cast: out.cast,
+    events: [
+      { toPlayer: p.id, msg: { t: 'fish-cast', cast: out.cast } },
+      { toPlayer: p.id, msg: { t: 'fishing', fishing: fishingView(p) } }
+    ]
+  };
+}
+
+export function fishReel(p, r, castId, posMsg) {
+  const out = fishReelResolve(p, castId, posMsg);
+  if (!out.ok) return out;
+  const events = [];
+  if (!out.success) {
+    events.push({ toPlayer: p.id, msg: { t: 'fish-result', success: false, castId: out.castId, dist: out.dist, zoneHalf: out.zoneHalf } });
+    events.push({ toPlayer: p.id, msg: { t: 'toast', text: '🎣 아쉽다! 타이밍이 살짝 어긋나 물고기가 도망갔어요.', kind: 'bad' } });
+    return { ok: true, success: false, events };
+  }
+  const f = out.fish;
+  const repRes = addRep(p, REP_POINTS.fish_catch + (out.isNew ? REP_POINTS.fish_new : 0), out.isNew ? 'fish_new' : 'fish_catch');
+  saveSoon();
+  const bonusParts = [];
+  if (out.isNew) bonusParts.push(`🆕 도감 등록!`);
+  if (out.trophy) bonusParts.push('🏆 대물!');
+  if (out.bonusCoins) bonusParts.push(`🪙+${out.bonusCoins}`);
+  if (out.newRecord && !out.isNew) bonusParts.push(`📏 최고 크기 ${out.size}cm!`);
+  const toastTxt = `${out.trophy ? '🏆' : '🎣'} ${f.emoji} ${f.name} ${out.size}cm 낚았다! (${f.rarityEmoji} ${f.rarityLabel})${bonusParts.length ? ' · ' + bonusParts.join(' · ') : ''}`;
+  events.push({ toPlayer: p.id, msg: { t: 'fish-result', success: true, castId: out.castId, fish: f, size: out.size, isNew: out.isNew, newRecord: out.newRecord, record: out.record, prevBest: out.prevBest, trophy: out.trophy, bonusCoins: out.bonusCoins, habitat: out.habitat } });
+  events.push({ toPlayer: p.id, msg: { t: 'fishing', fishing: fishingView(p) } });
+  events.push({ toPlayer: p.id, msg: { t: 'you', me: meView(p) } });
+  events.push({ toPlayer: p.id, msg: { t: 'toast', text: toastTxt, kind: 'good' } });
+  events.push(...repEvents(p, repRes));
+  return { ok: true, success: true, fish: f, size: out.size, isNew: out.isNew, trophy: out.trophy, bonusCoins: out.bonusCoins, events };
+}
+
+export function fishSellMsg(p, r, fishId, n) {
+  const out = fishSell(p, fishId, n);
+  if (!out.ok) return out;
+  saveSoon();
+  return {
+    ok: true, coins: out.coins, unit: out.unit, count: out.count,
+    events: [
+      { toPlayer: p.id, msg: { t: 'fishing', fishing: fishingView(p) } },
+      { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
+      { toPlayer: p.id, msg: { t: 'toast', text: `🐟 ${out.emoji} ${out.name} ×${out.count} 판매! 🪙+${out.coins}`, kind: 'good' } }
+    ]
+  };
+}
+
+export function fishGiftNpc(p, r, npcId, fishId, pos) {
+  const sp = FISH_BY_ID[String(fishId || '')];
+  if (!sp) return { ok: false, error: '알 수 없는 생선이에요.' };
+  const fish = { id: sp.id, name: sp.name, emoji: sp.emoji, lovers: sp.lovers };
+  const out = giveNpcFishGift(p, r, npcId, fish, pos, meView, CONFIG);
+  if (!out.ok) return out;
+  out.events = out.events || [];
+  out.events.push(...repEvents(p, addRep(p, REP_POINTS.npc_gift + (out.favorite ? 1 : 0), 'npc_fish')));
+  out.events.push({ toPlayer: p.id, msg: { t: 'fishing', fishing: fishingView(p) } });
+  saveSoon();
+  return out;
+}
+
+/* ---------- 🦋 S3. 계절 생물 도감 ---------- */
+export function creatureObserveMsg(p, r, payload, pos) {
+  const out = creatureObserve(p, p.map, payload || {}, pos);
+  if (!out.ok) return out;
+  const repRes = addRep(p, REP_POINTS.creature_observe + (out.isNew ? REP_POINTS.creature_new : 0), out.isNew ? 'creature_new' : 'creature_observe');
+  saveSoon();
+  const events = [
+    { toPlayer: p.id, msg: { t: 'creature-result', ok: true, species: out.species, first: out.first, isNew: out.isNew, seeds: out.seeds, rareSeeds: out.rareSeeds, repeatCapped: out.repeatCapped, rewardText: out.rewardText, x: Number(payload.x), y: Number(payload.y), speciesCount: out.speciesCount, total: out.total } },
+    { toPlayer: p.id, msg: { t: 'creatures', creatures: creatureView(p) } },
+    { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
+    { toPlayer: p.id, msg: { t: 'toast', text: out.first
+      ? `🦋 ${out.species.emoji} ${out.species.name} 관찰! 🆕 도감 등록${out.rewardText ? ' · ' + out.rewardText : ''}`
+      : (out.repeatCapped ? `🦋 ${out.species.name} 관찰! (오늘 반복 보상은 다 받았어요)` : `🦋 ${out.species.name} 관찰! ${out.rewardText}`), kind: 'good' } },
+    ...repEvents(p, repRes)
+  ];
+  return { ok: true, ...out, events };
+}
+
+/* ---------- 🏡 S2. 명성 · 꾸미기 소품 ---------- */
+export function decorPlaceMsg(p, r, item, x, y) {
+  const out = decorPlace(p, item, x, y);
+  if (!out.ok) return out;
+  saveSoon();
+  const it = out.item;
+  return {
+    ok: true, decor: out.decor,
+    events: [
+      { toPlace: p.id, msg: { t: 'decor', ownerId: p.id, decor: decorView(p), placedBy: p.nick } },
+      { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
+      { toPlayer: p.id, msg: { t: 'toast', text: `🎀 ${it.emoji} ${it.name} 배치! (풀밭 타일 위)`, kind: 'good' } }
+    ]
+  };
+}
+export function decorMoveMsg(p, r, id, x, y) {
+  const out = decorMove(p, id, x, y);
+  if (!out.ok) return out;
+  if (out.unchanged) return { ok: true, unchanged: true, decor: out.decor, events: [] };
+  saveSoon();
+  return {
+    ok: true, decor: out.decor,
+    events: [
+      { toPlace: p.id, msg: { t: 'decor', ownerId: p.id, decor: decorView(p), placedBy: p.nick } },
+      { toPlayer: p.id, msg: { t: 'toast', text: `🎀 ${out.item ? out.item.emoji + ' ' + out.item.name : '소품'} 옮겼어요!`, kind: 'good' } }
+    ]
+  };
+}
+export function decorRemoveMsg(p, r, id) {
+  const out = decorRemove(p, id);
+  if (!out.ok) return out;
+  saveSoon();
+  return {
+    ok: true, decor: out.decor,
+    events: [
+      { toPlace: p.id, msg: { t: 'decor', ownerId: p.id, decor: decorView(p) } },
+      { toPlayer: p.id, msg: { t: 'toast', text: `🎀 ${out.item ? out.item.emoji + ' ' + out.item.name : '소품'} 회수!`, kind: '' } }
+    ]
+  };
+}
+
+/* ---------- 🏗️ C1. 함께 짓는 마을 랜드마크 ---------- */
+export function landmarkStartMsg(p, r, type) {
+  const out = landmarkStart(p, type);
+  if (!out.ok) return out;
+  saveSoon();
+  const def = out.def;
+  return {
+    ok: true, def, view: out.view,
+    events: [
+      { toPlace: p.id, msg: { t: 'landmark', ownerId: p.id, landmark: out.view, started: true } },
+      { toPlace: p.id, msg: { t: 'toast', text: `🏗️ ${def.emoji} ${def.name} 공사 시작! 광장 한쪽에 기초를 닦아요 — 다 함께 재료를 보태 주세요!`, kind: 'good' } },
+      { toPlayer: p.id, msg: { t: 'you', me: meView(p) } }
+    ]
+  };
+}
+
+export function landmarkContributeMsg(actor, owner, kind) {
+  const out = landmarkContribute(owner, actor, kind);
+  if (!out.ok) return out;
+  const events = [];
+  const def = out.def;
+  events.push({ toPlace: owner.id, msg: { t: 'landmark', ownerId: owner.id, landmark: out.view, contributed: { byId: actor.id, byNick: actor.nick, kind: out.bundle.kind, pts: out.pts, capped: out.capped }, completed: out.completed } });
+  events.push({ toPlayer: actor.id, msg: { t: 'you', me: meView(actor) } });
+  if (out.completed) {
+    events.push({ toPlace: owner.id, msg: { t: 'landmark-confetti', ownerId: owner.id, type: def.id, x: LANDMARK_SITE.x, y: LANDMARK_SITE.y, byNick: actor.nick } });
+    events.push({ toPlace: owner.id, msg: { t: 'toast', text: `🎉 ${def.emoji} ${def.name} 완성! 함께 지어 주셔서 고마워요 — 참여자 모두에게 칭호 '${def.title}'와 ${def.souvenir.emoji} ${def.souvenir.name}을(를) 드려요!`, kind: 'good' } });
+  } else if (out.capped) {
+    events.push({ toPlayer: actor.id, msg: { t: 'toast', text: `🤝 90% 달성! 마지막 10%는 2명 이상이 함께해야 완성할 수 있어요. 친구를 불러 주세요!`, kind: '' } });
+  } else {
+    events.push({ toPlayer: actor.id, msg: { t: 'toast', text: `🏗️ ${def.name} 공사에 ${out.bundle.icon} ${out.bundle.label} 보탬! (진행 ${out.progress}%)`, kind: 'good' } });
+  }
+  events.push(...repEvents(actor, addRep(actor, REP_POINTS.coop_landmark + (out.completed ? REP_POINTS.coop_landmark_done : 0), out.completed ? 'coop_landmark_done' : 'coop_landmark')));
+  if (out.completed) {
+    addNews(owner, 'landmark', def.emoji, `함께 지은 ${def.name} 완성! ${actor.nick} 님이 마지막 망치를 들었어요. 칭호 '${def.title}' · ${def.souvenir.name} 증정!`);
+  }
+  saveSoon();
+  return { ok: true, ...out, events };
+}
+
+/** 완성 랜드마크의 칭호·기념품을 참여자에게 지급 (1인 1회) */
+export function grantLandmarkReward(owner, player) {
+  const l = ensureLandmark(owner);
+  if (l.status !== 'done' || !l.type) return null;
+  if (l.rewarded.includes(player.id)) return null;
+  l.rewarded.push(player.id);
+  const def = LANDMARKS[l.type];
+  player.souvenirs = Array.isArray(player.souvenirs) ? player.souvenirs : [];
+  if (!player.souvenirs.some(s => s.id === def.souvenir.id)) {
+    player.souvenirs.push({ ...def.souvenir, landmark: def.name, at: Date.now() });
+  }
+  player.title = def.title;
+  const repRes = addRep(player, REP_POINTS.coop_landmark_done, 'coop_landmark_done');
+  return { title: def.title, souvenir: { ...def.souvenir }, landmark: { id: def.id, name: def.name, emoji: def.emoji }, repRes };
+}
+
+/* ---------- 🎨 C2. 광장 벽화 ---------- */
+function addMuralGuestbook(owner, actor, entry, kind) {
+  ensureCoopState(owner);
+  const title = entry.theme?.title || '오늘의 벽화';
+  const msg = kind === 'complete'
+    ? `🎨 광장 벽화 '${title}' 완성! (${entry.painters.map(x => x.nick).join(' · ')})`
+    : `🎨 광장 벽화 '${title}' 저장 (${actor.nick})`;
+  owner.coop.guestbook.push({ id: 'gb_' + crypto.randomUUID().slice(0, 8), at: Date.now(), date: entry.date, nick: actor.nick, playerId: actor.id, stamp: '🎨', msg });
+  if (owner.coop.guestbook.length > 60) owner.coop.guestbook.splice(0, owner.coop.guestbook.length - 60);
+  addNews(owner, 'mural', '🎨', kind === 'complete'
+    ? `광장 벽화 '${title}'를 모두 함께 완성했어요! (${entry.painters.map(x => x.nick).join(' · ')})`
+    : `${actor.nick} 님이 광장 벽화 '${title}'를 앨범에 저장했어요.`);
+}
+
+export function muralPaintMsg(owner, actor, cells) {
+  const out = muralApplyPaint(owner, actor, cells);
+  if (!out.ok) return out;
+  const events = [
+    { toPlace: owner.id, msg: { t: 'mural', ownerId: owner.id, mural: out.view, byNick: actor.nick, changed: out.changed, completedNow: out.completedNow } }
+  ];
+  if (out.completedNow && out.entry) {
+    addMuralGuestbook(owner, actor, out.entry, 'complete');
+    events.push({ toPlace: owner.id, msg: { t: 'coop-guestbook', villageKey: null, guestbook: guestbookView(owner) } });
+    events.push({ toPlace: owner.id, msg: { t: 'toast', text: `🎉 광장 벽화 '${out.entry.theme?.title || ''}' 완성! 방명록과 벽화 앨범에 기록했어요!`, kind: 'good' } });
+    events.push(...repEvents(actor, addRep(actor, 5, 'coop_mural_complete')));
+  }
+  events.push({ toPlayer: actor.id, msg: { t: 'you', me: meView(actor) } });
+  saveSoon();
+  return { ok: true, ...out, events };
+}
+
+export function muralSaveMsg(owner, actor) {
+  const out = muralSaveSnapshot(owner, actor);
+  if (!out.ok) return out;
+  addMuralGuestbook(owner, actor, out.entry, 'save');
+  const m = ensureMural(owner);
+  const today = kstDate();
+  let repRes = { gain: 0, leveled: false };
+  if (m.rewardDate !== today) { m.rewardDate = today; repRes = addRep(actor, 2, 'coop_mural_save'); }
+  const events = [
+    { toPlace: owner.id, msg: { t: 'mural', ownerId: owner.id, mural: out.view, byNick: actor.nick, savedEntry: out.entry } },
+    { toPlace: owner.id, msg: { t: 'coop-guestbook', villageKey: null, guestbook: guestbookView(owner) } },
+    { toPlace: owner.id, msg: { t: 'toast', text: `💾 광장 벽화 '${out.entry.theme?.title || ''}'를 벽화 앨범과 방명록에 저장했어요!`, kind: 'good' } },
+    { toPlayer: actor.id, msg: { t: 'you', me: meView(actor) } },
+    ...repEvents(actor, repRes)
+  ];
+  saveSoon();
+  return { ok: true, ...out, events };
+}
+
+/* ---------- 🎵 C3. 포롱 가든 비트 ---------- */
+export function beatStartMsg(owner, occupants) {
+  const out = beatStart(owner, occupants);
+  if (!out.ok) return out;
+  saveSoon();
+  return { ok: true, game: out.game, view: out.view };
+}
+export function beatHitMsg(owner, actor, gameId, lane) {
+  const out = beatHit(owner, actor, gameId, lane);
+  if (!out.ok) return out;
+  return { ok: true, ...out };
+}
+export function beatFinishTick(owner, occupants, now = Date.now()) {
+  const out = beatTick(owner, occupants, now);
+  if (!out.ended) return out;
+  saveSoon();
+  return out;
+}
+
+/* =========================================================
+   Phase 9 추가 — 🧺 오늘의 시세·친구 가판대 · 🎆 주말 축제 · 🐾 따라다니는 펫
+   ========================================================= */
+/* ---------- 🧺 시세 직접 판매 ---------- */
+export function marketSellMsg(p, r, kind, key, qty) {
+  const out = marketSell(p, kind, key, qty);
+  if (!out.ok) return out;
+  saveSoon();
+  const boostTxt = out.boosted ? ` (오늘의 시세 ×${out.mult})` : '';
+  return {
+    ok: true, ...out,
+    events: [
+      { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
+      { toPlayer: p.id, msg: { t: 'market', market: marketView(), daily: marketDailyView(p) } },
+      { toPlayer: p.id, msg: { t: 'toast', text: `🧺 ${out.item.emoji} ${out.item.name} ×${out.count} 시세 판매! 🪙+${out.coins}${boostTxt} (오늘 ${out.sellUsed}/${out.sellLimit})`, kind: 'good' } }
+    ]
+  };
+}
+
+/* ---------- 🧺 친구 가판대: 주인 진열 · 회수 ---------- */
+export function stallListMsg(p, r, kind, key, qty) {
+  const out = stallList(p, kind, key, qty);
+  if (!out.ok) return out;
+  saveSoon();
+  return {
+    ok: true, ...out,
+    events: [
+      { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
+      { toPlace: p.id, msg: { t: 'stall', ownerId: p.id, stall: stallView(p) } },
+      { toPlayer: p.id, msg: { t: 'toast', text: `🧺 가판대에 ${out.item.emoji} ${out.item.name} ×${out.qty} 올렸어요! 친구가 사 가면 오늘 시세로 코인이 들어와요. (오늘 등록 ${out.listUsed}/${out.listLimit})`, kind: 'good' } }
+    ]
+  };
+}
+export function stallUnlistMsg(p, r, id) {
+  const out = stallUnlist(p, id);
+  if (!out.ok) return out;
+  saveSoon();
+  return {
+    ok: true, ...out,
+    events: [
+      { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
+      { toPlace: p.id, msg: { t: 'stall', ownerId: p.id, stall: stallView(p) } },
+      { toPlayer: p.id, msg: { t: 'toast', text: `🧺 가판대에서 ${out.item.emoji} ${out.item.name} ×${out.qty}을(를) 내렸어요.`, kind: '' } }
+    ]
+  };
+}
+
+/* ---------- 🧺 친구 가판대: 방문객 구매 (가격은 항상 오늘 시세 · 서버 계산) ---------- */
+export function stallBuyMsg(owner, buyer, listingId, qty, ownerRoomCode) {
+  const out = stallBuy(owner, buyer, listingId, qty);
+  if (!out.ok) return out;
+  saveSoon();
+  const boostTxt = out.boosted ? ` ×${out.mult}` : '';
+  const events = [
+    { toPlayer: buyer.id, msg: { t: 'you', me: meView(buyer) } },
+    { toPlayer: buyer.id, msg: { t: 'market', market: marketView(), daily: marketDailyView(buyer) } },
+    { toPlayer: buyer.id, msg: { t: 'toast', text: `🧺 ${owner.nick}님 가판대에서 ${out.item.emoji} ${out.item.name} ×${out.count} 구매! 🪙-${out.total}${boostTxt}`, kind: 'good' } },
+    { toPlayer: owner.id, room: ownerRoomCode, msg: { t: 'you', me: meView(owner) } },
+    { toPlayer: owner.id, room: ownerRoomCode, msg: { t: 'toast', text: `🧺 가판대 판매! ${out.buyerNick} 님이 ${out.item.emoji} ${out.item.name} ×${out.count}을(를) 샀어요 · 🪙+${out.total}`, kind: 'good' } }
+  ];
+  return { ok: true, ...out, events };
+}
+
+/* ---------- 🎆 마을회관 주말 축제 (수동 시작) ---------- */
+export function festivalStartMsg(owner, actor) {
+  const out = festivalStart(owner, actor);
+  if (!out.ok) return out;
+  addNews(owner, 'festival', '🎆', `${actor.nick} 님이 주말 축제 불꽃놀이를 시작했어요! 28초 47발 불꽃놀이가 밤하늘을 밝혀요.`);
+  const repRes = addRep(actor, 5, 'festival_host');
+  saveSoon();
+  return {
+    ok: true, ...out,
+    events: [
+      { toPlace: owner.id, msg: { t: 'festival', ownerId: owner.id, festival: festivalStatus(owner), started: true, by: actor.nick } },
+      { toPlace: owner.id, msg: { t: 'toast', text: `🎆 주말 축제가 시작됐어요! ${actor.nick} 님이 불꽃놀이를 열었어요 — 왼쪽 위 🎆 버튼으로 28초 불꽃놀이를 즐겨 보세요!`, kind: 'good' } },
+      ...repEvents(actor, repRes)
+    ]
+  };
+}
+
+/* ---------- 🐾 따라다니는 펫 3종 ---------- */
+export function petBuyMsg(p, r, petId) {
+  const out = buyPet(p, petId);
+  if (!out.ok) return out;
+  saveSoon();
+  return {
+    ok: true, ...out,
+    events: [
+      { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
+      { toPlayer: p.id, msg: { t: 'pets', pets: petView(p) } },
+      { toPlayer: p.id, msg: { t: 'toast', text: `${out.pet.emoji} ${out.pet.name} 입양! (-🪙${out.pet.price}) ${out.autoEquipped ? '바로 뒤따라와요!' : '⚙️ 설정에서 바꿔 낄 수 있어요.'}`, kind: 'good' } }
+    ]
+  };
+}
+export function petEquipMsg(p, r, petId) {
+  const out = equipPet(p, petId);
+  if (!out.ok) return out;
+  saveSoon();
+  const eq = out.equipped ? PETS[out.equipped] : null;
+  const txt = eq ? `${eq.emoji} ${eq.name}와(과) 함께 걸어요!` : '🐾 펫을 잠시 쉬게 했어요.';
+  return {
+    ok: true, ...out,
+    events: [
+      { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
+      { toPlayer: p.id, msg: { t: 'pets', pets: petView(p) } },
+      { toPlayer: p.id, msg: { t: 'toast', text: txt, kind: 'good' } }
+    ]
+  };
+}
+
