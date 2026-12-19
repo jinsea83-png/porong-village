@@ -6174,7 +6174,7 @@ function renderGhBeds(g) {
         card.appendChild(b);
         const cost = speedUpCostMs(pl.leftMs);
         const sb = document.createElement('button');
-        sb.type = 'button'; sb.className = 'btn small gh-act speedup-btn'; sb.textContent = `⚡ 시간 단축 (🪙${cost})`;
+        sb.type = 'button'; sb.className = 'btn small gh-act speedup-btn'; sb.innerHTML = `⚡ 시간 단축 <span class="sp-cost">(🪙${cost})</span>`;
         sb.disabled = (S.me?.coins || 0) < cost;
         sb.onclick = (ev) => { ev.stopPropagation(); if (!sb.disabled) { sfxPlay('coin'); send({ t: 'speedup_crop', plot: i }); } };
         card.appendChild(sb);

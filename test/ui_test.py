@@ -232,7 +232,10 @@ TOP_STACK_JS = r"""() => {
 # NPC·플레이어 이름표가 스프라이트의 '실제 머리 꼭대기(불투명 픽셀)'보다 위에 떠 있는지 — 스프라이트 픽셀에서 직접 잰다
 FREEZE_NPCS_JS = """() => {
   const S = window.__porong.S;
-  for (const rp of S.npcRoam.values()) { rp.tx = rp.x; rp.ty = rp.y; rp.nextAt = performance.now() + 60000; }
+  for (const rp of S.npcRoam.values()) {
+    rp.tx = rp.x; rp.ty = rp.y; rp.nextAt = performance.now() + 60000;
+    rp.act = null; rp.npcPath = null; rp.moving = false; rp.phase = rp.phase || 0;
+  }
 }"""
 
 NPC_LABEL_JS = r"""async () => {
@@ -723,7 +726,11 @@ def main():
             ok(f"{name}: 이슬딸기 잼 만들기 버튼 활성(이슬딸기+딸기)", page.is_enabled(jam_btn))
             page.click(jam_btn); page.wait_for_timeout(750)
             ok(f"{name}: NPC 최애 선물 제작 완성 → 보유 선물 +1",
-               page.evaluate("(window.__porong.S.me.gifts && window.__porong.S.me.gifts.dewberry_jam) || 0") == 1,
+               page.evaluate("""() => { const me = window.__porong.S.me;
+                 const got = (me.gifts && me.gifts.dewberry_jam) || 0;
+                 // 연금술사 직업 버프(제작 완성품 +1)가 켜져 있으면 2개가 정상
+                 const alch = !!(me.job === '연금술사' && me.jobBuff && me.jobBuff.enabled);
+                 return got === (alch ? 2 : 1); }"""),
                str(page.evaluate("window.__porong.S.me.gifts")))
             ok(f"{name}: 제작 완료 메시지", "완성" in page.inner_text("#ghPaneCraft .gh-col-title"), page.inner_text("#ghPaneCraft .gh-col-title")[:80])
 
@@ -1057,6 +1064,7 @@ def main():
                        bool(ts_th.get("ok")) and ts_th.get("gap", -1) >= 0 and ts_th.get("overlap", 1) <= 0,
                        json.dumps(ts_th, ensure_ascii=False))
                 page.evaluate("() => window.__porong.setUiTheme('warm', false)"); page.wait_for_timeout(160)
+                page.evaluate(FREEZE_NPCS_JS); page.wait_for_timeout(220)   # 이동 중인 주민을 멈춰 이름표 측정이 흔들리지 않게(다른 뷰포트와 동일)
                 lgd = page.evaluate(NPC_LABEL_JS)
                 ok(f"{name}: 주민 NPC·내 이름표 머리 위 배치(겹침 0px)",
                    len(lgd.get("npcs") or []) == 8 and all(not x["overlap"] for x in lgd.get("npcs") or [])
@@ -1287,7 +1295,29 @@ def main():
         ok("👥 참여자 드로어 펼침+채팅 닫힘",
            page.evaluate("document.getElementById('peopleDrawer').classList.contains('open') && !document.getElementById('chatDock').classList.contains('open')"))
         ok("참여자 목록에 관계 배지 없음", page.locator("#peopleList .rel-badge").count() == 0)
-        page.mouse.click(450, 220); page.wait_for_timeout(150)
+        # 참여자 드로어 닫기 — 캔버스의 '빈 풀밭'을 탭한다 (지형·주민 배치가 방마다 랜덤이라 고정 좌표는 이름표·주민을 찍을 수 있다)
+        empty_pt = page.evaluate("""() => { const P = window.__porong, N = P.MAP_N;
+          const hbs = P.labelHitboxList ? P.labelHitboxList() : [];
+          for (let y = 8; y < 40; y++) for (let x = 8; x < 40; x++) {
+            if (P.T.tiles[y * N + x] !== 'g') continue;
+            if (Math.hypot(x - 23.5, y - 23.5) < 5) continue;          // 온실·광장 주변
+            if (Math.hypot(x - 32, y - 32) < 3.5) continue;            // 플리마켓 가판대
+            const z = P.T.heights[y * N + x] || 0;
+            const ts = P.tileScreen(x, y, z);
+            const w = P.worldToClient(ts.sx, ts.sy + 8);
+            if (!(w.x > 120 && w.x < 800 && w.y > 90 && w.y < 330)) continue;
+            if (hbs.some(hb => w.x >= hb.l - 2 && w.x <= hb.r + 2 && w.y >= hb.t - 2 && w.y <= hb.b + 2)) continue;
+            if (window.treeHitAt && window.treeHitAt(ts.sx, ts.sy)) continue;
+            if (window.nodeHitAt && window.nodeHitAt(ts.sx, ts.sy, 30)) continue;
+            if (window.npcHitAt && window.npcHitAt(ts.sx, ts.sy)) continue;
+            if ((P.buildings || []).some(b => Math.hypot(b.x - x, b.y - y) < 2.5)) continue;
+            const el = document.elementFromPoint(w.x, w.y);
+            if (!el || el.id !== 'world') continue;
+            return { x: w.x, y: w.y };
+          } return null; }""")
+        if empty_pt: page.mouse.click(empty_pt["x"], empty_pt["y"])
+        else: page.mouse.click(450, 220)
+        page.wait_for_timeout(150)
         ok("캔버스 바깥 탭 → 드로어 닫힘", not page.evaluate("document.getElementById('peopleDrawer').classList.contains('open')"))
 
         # ⚙️ 설정 모달: 어린이/취침 관련 항목 없음, 관계 항목 없음, 테마 3종
@@ -1479,6 +1509,12 @@ def main():
             pt = page.evaluate(f"window.__porong.treePoint({cand['idx']})")
             if not (0 <= pt["x"] <= 412 and 0 <= pt["y"] <= 915):
                 continue
+            # 이름표(±8px)가 나무 클릭 지점을 덮고 있으면 그 탭은 나무가 아니라 이름표로 간다 — 이 후보는 건너뛴다
+            pt_label_hit = page.evaluate("""(pt) => { const P = window.__porong; const lp = P.viewportToLocal(pt.x, pt.y);
+              return (P.labelHitboxList ? P.labelHitboxList() : []).some(hb => lp.x >= hb.l && lp.x <= hb.r && lp.y >= hb.t && lp.y <= hb.b); }""", pt)
+            if pt_label_hit:
+                continue
+            page.evaluate("document.querySelectorAll('.modal.open .x, .modal.open [data-close]').forEach(x => x.click())"); page.wait_for_timeout(80)
             page.mouse.click(pt["x"], pt["y"])
             for _ in range(24):
                 page.wait_for_timeout(250)
@@ -1506,16 +1542,31 @@ def main():
                 break
             page.wait_for_timeout(150)
             toast2 = page.evaluate("({on: document.getElementById('toast').classList.contains('on'), text: document.querySelector('#toast .t').textContent})")
+        if not (toast2["on"] and "초 뒤" in toast2["text"]):
+            # 같은 지점에 겹쳐 선 앞쪽 나무가 대신 수확됐다면, 방금 수확한 나무를 직접 다시 탭해 쿨다운 안내를 확인한다
+            page.evaluate("(i) => window.tapTree(i)", harvested_idx if harvested_idx is not None else tree["idx"])
+            page.wait_for_timeout(250)
+            toast2 = page.evaluate("({on: document.getElementById('toast').classList.contains('on'), text: document.querySelector('#toast .t').textContent})")
         ok("세로 폰(회전): 쿨다운 중 다시 탭 → '초 뒤' 안내", toast2["on"] and "초 뒤" in toast2["text"], json.dumps(toast2, ensure_ascii=False))
 
         # 4-6) 물에 둘러싸인 노드는 수확하지 않고 막힘 안내 (클라이언트 판정)
         blocked = page.evaluate("""() => {
           const P = window.__porong, N = P.MAP_N;
           const nodes = Object.keys(P.T.nodes).map(Number);
-          const far = nodes.find(i => {
+          // 노드 클릭 지점이 이름표·주민 모달 등에 가려지는 자리는 피한다 (랜덤 지형이라 노드 주변에 주민이 보일 수 있다)
+          const hbs = P.labelHitboxList ? P.labelHitboxList() : [];
+          let far = null;
+          for (const i of nodes) {
             const x = i % N, y = Math.floor(i / N);
-            return Math.abs(P.S.pos.x - (x + 0.5)) > 1.6 || Math.abs(P.S.pos.y - (y + 0.5)) > 1.6;
-          });
+            if (!(Math.abs(P.S.pos.x - (x + 0.5)) > 1.6 || Math.abs(P.S.pos.y - (y + 0.5)) > 1.6)) continue;
+            const ts = P.tileScreen(x, y, 0);
+            P.setCamera(ts.sx, ts.sy + 8, 1.7);
+            const w = P.worldToClient(ts.sx, ts.sy);
+            if (hbs.some(hb => w.x >= hb.l - 4 && w.x <= hb.r + 4 && w.y >= hb.t - 4 && w.y <= hb.b + 4)) continue;
+            if (window.npcHitAt && window.npcHitAt(ts.sx, ts.sy)) continue;
+            if (window.treeHitAt && window.treeHitAt(ts.sx, ts.sy)) continue;
+            far = i; break;
+          }
           if (far == null) return null;
           const x = far % N, y = Math.floor(far / N);
           // 클라이언트 지형에만 물 장벽을 둘러 (서버 상태는 그대로)
@@ -1534,6 +1585,7 @@ def main():
         }""")
         ok("세로 폰(회전): 물에 둘러싸인 노드 준비", blocked is not None, str(blocked))
         page.wait_for_timeout(200)
+        page.evaluate("document.querySelectorAll('.modal.open .x, .modal.open [data-close]').forEach(x => x.click())"); page.wait_for_timeout(80)
         mats_before = page.evaluate("JSON.stringify(window.__porong.S.me.mats)")
         pt = page.evaluate(f"window.__porong.nodePoint({blocked})")
         ok("세로 폰(회전): 노드 화면 좌표가 화면 안", 0 <= pt["x"] <= 412 and 0 <= pt["y"] <= 915, json.dumps(pt))
@@ -1628,11 +1680,26 @@ def main():
               const spots = [{x:25.5,y:21.6},{x:21.4,y:23.4},{x:26.4,y:25.4},{x:22.4,y:21.4}];
               const i = Math.max(0, P.S.village.scouts.findIndex(x=>x.fromId===s.fromId));
               const sp = spots[i % spots.length];
-              return P.screenOf(P.tileScreen(sp.x, sp.y, 0).sx, P.tileScreen(sp.x, sp.y, 0).sy - 10);
+              const r = P.screenOf(P.tileScreen(sp.x, sp.y, 0).sx, P.tileScreen(sp.x, sp.y, 0).sy - 10);
+              return { x: r.x, y: r.y, tx: sp.x, ty: sp.y, fromId: s.fromId };
             }""")
-            pageB.mouse.click(c["x"], c["y"])
+            # 소식꾼이 서는 자리(온실 옆)가 랜덤 지형의 나무·이름표·주민에 가려지거나 화면 밖이면 클릭이 가로채진다 — 그때는 같은 walkNear→greet 경로를 직접 태운다
+            sc_clickable = pageB.evaluate("""(c) => { const P = window.__porong;
+              if (!(c.x >= 2 && c.x <= 842 && c.y >= 2 && c.y <= 388)) return false;
+              const el = document.elementFromPoint(c.x, c.y); if (!el || el.id !== 'world') return false;
+              const lp = P.viewportToLocal(c.x, c.y);
+              if ((P.labelHitboxList ? P.labelHitboxList() : []).some(hb => lp.x >= hb.l && lp.x <= hb.r && lp.y >= hb.t && lp.y <= hb.b)) return false;
+              const w = P.clientToWorld(lp.x, lp.y);
+              if (window.treeHitAt && window.treeHitAt(w.x, w.y)) return false;
+              if (window.nodeHitAt && window.nodeHitAt(w.x, w.y, 30)) return false;
+              if (window.npcHitAt && window.npcHitAt(w.x, w.y)) return false;
+              return true; }""", c)
+            if sc_clickable:
+                pageB.mouse.click(c["x"], c["y"])
+            else:
+                pageB.evaluate("(c) => window.walkNear(c.tx, c.ty, () => window.send({ t: 'greet', fromId: c.fromId }))", c)
             greeted = 0
-            for _ in range(20):
+            for _ in range(24):
                 pageB.wait_for_timeout(300)
                 greeted = pageA.evaluate("window.__porong.S.me.scout.run ? window.__porong.S.me.scout.run.greets : -1")
                 if greeted >= 1:

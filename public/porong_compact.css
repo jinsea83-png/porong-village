@@ -446,6 +446,7 @@
   #mSettings .modal-card { width: min(1120px, calc(var(--sw) * 0.94)); }
   #mShop .shop-grid.cmp-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   #mShop .cmp-rail { flex-basis: 108px; }
+  #mSettings .cmp-rail { flex-basis: 108px; }   /* '😊 프로필·외형' 탭이 94px 레일에서 2px 잘리던 것 — 상점 레일과 같은 폭으로 */
   #mShop .cmp-rail .tab,
 #mSettings .cmp-rail .tab { min-height: 36px; font-size: 13px; }
   #mShop .shop-item .n { font-size: 14px; }

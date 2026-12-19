@@ -515,13 +515,23 @@ with sync_playwright() as p:
         if ((P.T.decor || []).some(d => d.x === x && d.y === y)) continue;
         if (Math.hypot(x - 23.5, y - 23.5) < 4.2) continue;
         if (['w'].includes(P.T.tiles[(y+1)*P.MAP_N + x]) || ['w'].includes(P.T.tiles[(y-1)*P.MAP_N + x]) || ['w'].includes(P.T.tiles[y*P.MAP_N + x+1]) || ['w'].includes(P.T.tiles[y*P.MAP_N + x-1])) continue;
-        out.push([x, y]); if (out.length >= 3) return out;
+        out.push([x, y]);
       } return out; }""")
-    for item, xy, rot in [("bench", ev_tiles[0], 0), ("birdbath", ev_tiles[1], 0), ("stone_path", ev_tiles[2], 1)]:
-        pgE.evaluate("([item, x, y, rot]) => window.__porong.sendMsg({ t: 'decor_place', item, x, y, rot })", [item, xy[0], xy[1], rot])
-        pgE.wait_for_timeout(250)
-    pgE.wait_for_timeout(500)
-    placed_e = pgE.evaluate("(window.__porong.T.decor || []).map(d => ({ item: d.item, x: d.x, y: d.y, rot: d.rot }))")
+    def _decor_now():
+        return pgE.evaluate("(window.__porong.T.decor || []).map(d => ({ item: d.item, x: d.x, y: d.y, rot: d.rot }))")
+    # 마을 지형은 방·플레이어마다 랜덤 시드 — 풀밭 중에도 시설 구역(찻집·우체국·플리마켓 court)처럼 못 놓는 칸이 섞여 있어
+    # 후보를 차례로 시도해 실제로 3개가 놓일 때까지 진행한다.
+    placed_e = _decor_now()
+    _ti = 0
+    for item, rot in [("bench", 0), ("birdbath", 0), ("stone_path", 1)]:
+        while _ti < len(ev_tiles) and not any(d["item"] == item for d in placed_e):
+            xy = ev_tiles[_ti]; _ti += 1
+            if any(d["x"] == xy[0] and d["y"] == xy[1] for d in placed_e): continue
+            pgE.evaluate("([item, x, y, rot]) => window.__porong.sendMsg({ t: 'decor_place', item, x, y, rot })", [item, xy[0], xy[1], rot])
+            pgE.wait_for_timeout(220)
+            placed_e = _decor_now()
+    pgE.wait_for_timeout(300)
+    placed_e = _decor_now()
     ok("P10.5 꾸미기: 서버에 bench · birdbath · stone_path 실제 배치 성공", len(placed_e) >= 3 and any(d["item"] == "bench" for d in placed_e), json.dumps(placed_e, ensure_ascii=False))
     pgE.evaluate("""() => { const P = window.__porong; const d = (P.T.decor || []).find(x => x.item === 'bench'); if (!d) return null;
       const t = P.tileScreen(d.x, d.y, 0); P.setCamera(t.sx, t.sy - 16, 2.3);
