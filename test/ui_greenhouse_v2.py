@@ -9,12 +9,15 @@
   ⑤ 👥 참여자 드로어(#peopleDrawer): 2인 동시 접속 + 12자 닉네임에서도 텍스트·버튼 클리핑 0 · 스크롤 끝까지 도달
   ⑥ 🔎 전체 드로어·모달 클리핑 전수 감사: 열 수 있는 패널을 실제로 모두 연 상태에서
      overflow:hidden 잘림 · text-overflow:ellipsis 잘림 · scrollWidth>clientWidth · 부모 밖 삐져나감(스크롤 컨테이너 제외) 0건
+  ⑦ 🧑‍🌾 실유저 기본기능 종합 동선: 스폰 위치(좌표 워프 0)에서 게임 경로로 실제로 걸어 밭까지 가 본 뒤
+     우하단 [온실] 버튼 → 화단 씨앗 심기(온실 앞까지 자동 이동) → 물 주기 → 수확 · 멀리서 [🌾 일괄 수확](자동 이동) ·
+     야외 밭 빈 밭 탭 → 씨앗 심기 → 수확 · 상점 열기/구매 · 공사 열기/도구 선택 · 꾸미기 열기
 
 실행 예 (서버를 먼저 띄운다):
   PORT=4333 DATA_DIR=/tmp/porong-v2-ui CROP_GROW_SCALE=0.05 FLEA_FORCE_OPEN=1 CAPSULE_OPEN_SEC=2 \\
     NPC_TEST_HOOKS=1 NPC_APPROACH_SEC=99999 NPC_FIRST_APPROACH_SEC=99999 NPC_PROACTIVE_SEC=99999 node server.js
   BASE=http://127.0.0.1:4333 python3 test/ui_greenhouse_v2.py
-  UI_V2_PART=greenhouse|online|people|audit 로 나눠 돌릴 수 있음 · UI_V2_VPS=390x844,915x412 로 뷰포트 제한
+  UI_V2_PART=greenhouse|online|people|audit|basic 로 나눠 돌릴 수 있음 · UI_V2_VPS=390x844,915x412 로 뷰포트 제한
 스크린샷: 환경변수 SHOT_DIR (기본 ../../evidence — /workspace/evidence)
 """
 import json
@@ -473,6 +476,237 @@ def part_audit(browser):
         ctx.close()
 
 
+# ===========================================================================
+# ⑦ 실유저 기본기능 종합 동선 — 스폰 위치에서 워프 없이
+#   신규 유저가 스폰(22.5, 25.5)에서 시작해, 게임 경로로 실제로 걷고·화면의 버튼을 눌러
+#   온실 심기·물 주기·수확·일괄 수확(멀리서 [온실] 버튼 → 자동 이동 포함) · 야외 밭 심기·수확 ·
+#   상점 열기·구매 · 공사 열기 · 꾸미기 열기를 그대로 해 본다. 캐릭터 좌표(S.pos)를 직접 바꾸는 워프는 쓰지 않는다.
+# ===========================================================================
+NEAR_GH_JS = """() => { const P = window.__porong; const s = P.S.pos;
+  return [[23,23],[24,23],[23,24],[24,24]].some(([x, y]) => Math.abs(s.x - (x + 0.5)) <= 1.6 && Math.abs(s.y - (y + 0.5)) <= 1.6); }"""
+FAR_GH_JS = """() => { const P = window.__porong; const s = P.S.pos;
+  return ![[23,23],[24,23],[23,24],[24,24]].some(([x, y]) => Math.abs(s.x - (x + 0.5)) <= 1.6 && Math.abs(s.y - (y + 0.5)) <= 1.6); }"""
+TOAST_OBSERVER_JS = """() => {
+  window.__toastLog = [];
+  const box = document.getElementById('toast');
+  if (!box) return;
+  const rec = () => { const t = box.querySelector('.t'); const txt = t ? (t.textContent || '').trim() : '';
+    if (txt && window.__toastLog[window.__toastLog.length - 1] !== txt) window.__toastLog.push(txt); };
+  new MutationObserver(rec).observe(box, { childList: true, subtree: true, characterData: true });
+  rec();
+}"""
+
+
+def toast_log(page):
+    try:
+        return page.evaluate("() => window.__toastLog || []")
+    except Exception:
+        return []
+
+
+def skip_tutorials(page):
+    """첫 안내(#tutorial)·새 7단계 가이드(#ptGuide)를 모두 건너뛰어 깨끗한 화면으로."""
+    if page.locator("#tutSkip").is_visible():
+        page.click("#tutSkip"); page.wait_for_timeout(260)
+    page.evaluate("() => { const e = document.getElementById('wpSkip'); if (e && e.offsetParent !== null) e.click(); }")
+    page.wait_for_timeout(300)
+    try:
+        page.wait_for_selector("#ptSkip", state="visible", timeout=1600)
+        page.click("#ptSkip"); page.wait_for_timeout(280)
+    except Exception:
+        pass
+    page.wait_for_timeout(200)
+
+
+def walk_to_tile(page, tx, ty, timeout=16000):
+    """검수용 walkTo 훅(게임과 같은 findPath)으로 그 타일까지 실제로 걸어간다 — 좌표를 순간이동시키지 않음."""
+    started = page.evaluate("""([x, y]) => { const P = window.__porong; const t = P.tileScreen(x, y, P.T.heights[y * P.MAP_N + x] || 0);
+      P.setCamera(t.sx, t.sy, 1.7); return P.walkTo(x, y); }""", [tx, ty])
+    arrived = wait_js(page, "() => window.__porong.S.path.length === 0", timeout)
+    page.wait_for_timeout(380)
+    return bool(started) and arrived
+
+
+def find_farm_tile(page, kind):
+    return page.evaluate("""(kind) => { const P = window.__porong; const f = P.T.farm || {}; const N = P.MAP_N; const now = P.serverNow(); const cands = [];
+      const stand = (x, y) => [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1], [x, y]].some(([a, b]) => a >= 0 && b >= 0 && a < N && b < N && P.walkable(a, b));
+      for (let i = 0; i < P.T.tiles.length; i++) { const x = i % N, y = Math.floor(i / N); if (P.T.tiles[i] !== 'd') continue; const e = f[i];
+        if (kind === 'empty') { if (e && e.crop) continue; } else { if (!e || !e.crop || (e.readyAt || 0) - now > 0) continue; }
+        if (!stand(x, y)) continue;
+        const clear = !f[(y + 1) * N + x + 1] && !f[y * N + x + 1] && !f[(y + 1) * N + x] && !f[(y + 1) * N + x - 1];
+        cands.push({ i, x, y, clear, d: Math.abs(x - 24) + Math.abs(y - 24) }); }
+      cands.sort((a, b) => ((kind === 'empty' ? (b.clear ? 1 : 0) - (a.clear ? 1 : 0) : 0) || (a.d - b.d)));
+      for (const c of cands) {
+        const z = P.T.heights[c.i] || 0; const t = P.tileScreen(c.x, c.y, z);
+        P.setCamera(t.sx, t.sy, 1.7);
+        const p = kind === 'empty' ? P.centerOf(c.x, c.y) : P.farmPoint(c.i);
+        const el = document.elementFromPoint(p.x, p.y);
+        if (el && el.id === 'world' && p.x > 100 && p.x < innerWidth - 100 && p.y > 150 && p.y < innerHeight - 110) return c.i;
+      }
+      return -1; }""", kind)
+
+
+def part_basic_flow(browser):
+    print("\n[⑦] 실유저 기본기능 종합 동선 — 스폰에서 워프 없이 (온실 자동 이동 · 밭 · 상점 · 공사 · 꾸미기)", flush=True)
+    vps = parse_vps([(915, 412, "915x412"), (1280, 720, "1280x720")])
+    for (w, h, tag) in vps:
+        ctx, page, errs = new_page(browser, w, h)
+        join(page, f"새싹{tag}", f"GHV2-BASIC-{tag}")
+        skip_tutorials(page)
+        page.evaluate(TOAST_OBSERVER_JS)
+        page.wait_for_timeout(200)
+        p0 = page.evaluate("() => ({x: window.__porong.S.pos.x, y: window.__porong.S.pos.y})")
+        ok(f"{tag}: 신규 유저가 스폰 위치({p0['x']}, {p0['y']})에서 시작 — 캐릭터 좌표를 워프시키지 않음",
+           abs(p0["x"] - 22.5) < 0.01 and abs(p0["y"] - 25.5) < 0.01, json.dumps(p0))
+
+        # 1) 게임 경로로 서쪽 야외 밭(14,26)까지 실제로 걸어가 온실과 멀어짐
+        walked0 = walk_to_tile(page, 14, 26)
+        far0 = page.evaluate(FAR_GH_JS)
+        ok(f"{tag}: 스폰에서 서쪽 밭(14,26)까지 게임 경로로 실제 걸어감 — 온실과 멀어짐(워프 0)",
+           walked0 and far0, json.dumps(page.evaluate("() => ({pos: window.__porong.S.pos, path: window.__porong.S.path.length})")))
+
+        # 2) 멀리서 우하단 [온실] 버튼 → 온실 모달 → 화단에 딸기 심기(자동으로 온실 앞까지 걸어간 뒤 심기)
+        page.click("#btnHarvest"); page.wait_for_timeout(450)
+        opened_far = page.locator("#mGreenhouse.open").count() == 1
+        page.wait_for_selector("#ghPlots .gh-plot.empty", timeout=5000)
+        plot_idx = int(page.get_attribute("#ghPlots .gh-plot.empty", "data-plot"))
+        page.click("#ghPlots .gh-plot.empty"); page.wait_for_timeout(280)
+        pick_open = page.locator("#ghSeedPick:not(.hidden)").count() == 1
+        page.click('#ghSeedPick .gsp-seed[data-crop="strawberry"]')
+        page.wait_for_timeout(420)
+        walk_state = page.evaluate("() => ({ path: window.__porong.S.path.length, ghWalk: !!(window.__porong.S.pending && window.__porong.S.pending._ghWalk) })")
+        planted = wait_js(page, f"() => {{ const pl = (window.__porong.S.me.garden.plots || [])[{plot_idx}]; return !!(pl && pl.crop === 'strawberry'); }}", 15000)
+        ok(f"{tag}: 멀리서 씨앗을 고르면 바로 요청하지 않고 온실 앞까지 자동 이동을 시작(walkThen)",
+           bool(walk_state["ghWalk"]) or planted, json.dumps(walk_state))
+        near1 = page.evaluate(NEAR_GH_JS)
+        tlog = toast_log(page)
+        ok(f"{tag}: 멀리서 [온실] 버튼 → 화분 {plot_idx} 딸기 심기 → 자동으로 걸어가 심기 성공(too-far 오류 0)",
+           opened_far and pick_open and planted and near1 and not any("가까이 걸어가야" in t for t in tlog),
+           json.dumps({"opened": opened_far, "pick": pick_open, "planted": planted, "near": near1, "toasts": tlog[-4:]}, ensure_ascii=False))
+
+        # 3) 물 주기(최대 2회) → 다 자라면 [🌾 수확]
+        for _ in range(2):
+            try:
+                wb = page.locator(f'#ghPlots .gh-plot[data-plot="{plot_idx}"] .gh-act', has_text="물 주기").first
+                if wb.count() == 0 or not wb.is_visible() or wb.is_disabled():
+                    break
+                wb.click(); page.wait_for_timeout(360)
+            except Exception:
+                break
+        waters = page.evaluate(f"() => (window.__porong.S.me.garden.plots[{plot_idx}] || {{}}).waters || 0")
+        tlog = toast_log(page)
+        ok(f"{tag}: 심은 화분 💧 물 주기 → 물 {waters}회 반영 · 토스트 '물을 줬어요'",
+           waters >= 1 and any("물을 줬어요" in t for t in tlog), json.dumps({"waters": waters, "toasts": tlog[-3:]}, ensure_ascii=False))
+
+        ready = wait_js(page, f"() => {{ const pl = (window.__porong.S.me.garden.plots || [])[{plot_idx}]; return !!(pl && pl.ready); }}", 15000)
+        ok(f"{tag}: 딸기 다 자라 ready 표시", ready)
+        page.wait_for_selector(f'#ghPlots .gh-plot[data-plot="{plot_idx}"] .gh-act:has-text("수확")', timeout=6000)
+        crops_b = page.evaluate("() => ({...window.__porong.S.me.garden.crops})")
+        page.locator(f'#ghPlots .gh-plot[data-plot="{plot_idx}"] .gh-act', has_text="수확").first.click()
+        harvested = wait_js(page, f"() => {{ const pl = (window.__porong.S.me.garden.plots || [])[{plot_idx}]; return !pl || !pl.crop; }}", 6000)
+        crops_a = page.evaluate("() => ({...window.__porong.S.me.garden.crops})")
+        tlog = toast_log(page)
+        ok(f"{tag}: [🌾 수확] 클릭 → 화분이 비고 딸기 보유 수 증가 · 토스트 수확",
+           harvested and crops_a.get("strawberry", 0) > crops_b.get("strawberry", 0) and any("수확" in t for t in tlog[-3:]),
+           json.dumps({"crops": [crops_b.get("strawberry", 0), crops_a.get("strawberry", 0)], "toasts": tlog[-3:]}, ensure_ascii=False))
+
+        # 4) 다시 멀리 → 빈 화분에 바질 심기(자동 이동) → 다 자라면 다시 멀리서 [🌾 일괄 수확](자동 이동)
+        walked2 = walk_to_tile(page, 14, 26)
+        far2 = page.evaluate(FAR_GH_JS)
+        page.wait_for_selector("#ghPlots .gh-plot.empty", timeout=5000)
+        plot2 = int(page.get_attribute("#ghPlots .gh-plot.empty", "data-plot"))
+        page.click("#ghPlots .gh-plot.empty"); page.wait_for_timeout(280)
+        page.click('#ghSeedPick .gsp-seed[data-crop="basil"]')
+        planted2 = wait_js(page, f"() => {{ const pl = (window.__porong.S.me.garden.plots || [])[{plot2}]; return !!(pl && pl.crop === 'basil'); }}", 15000)
+        ok(f"{tag}: 멀리서 화분 {plot2}에 바질 심기 → 자동 이동 후 성공", walked2 and far2 and planted2,
+           json.dumps({"walked": walked2, "far": far2, "planted": planted2}, ensure_ascii=False))
+        ready2 = wait_js(page, f"() => {{ const pl = (window.__porong.S.me.garden.plots || [])[{plot2}]; return !!(pl && pl.ready); }}", 15000)
+        page.wait_for_selector("#ghHarvestAllBtn:not(.hidden)", timeout=6000)
+        ha_txt = page.inner_text("#ghHarvestAllBtn")
+        walked3 = walk_to_tile(page, 15, 26)
+        far3 = page.evaluate(FAR_GH_JS)
+        crops_b2 = page.evaluate("() => ({...window.__porong.S.me.garden.crops})")
+        page.click("#ghHarvestAllBtn"); page.wait_for_timeout(420)
+        all_state = page.evaluate("""() => { const P = window.__porong; const s = P.S.pos;
+          return { path: P.S.path.length, ghWalk: !!(P.S.pending && P.S.pending._ghWalk),
+            near: [[23,23],[24,23],[23,24],[24,24]].some(([x, y]) => Math.abs(s.x - (x + 0.5)) <= 1.6 && Math.abs(s.y - (y + 0.5)) <= 1.6) }; }""")
+        all_done = wait_js(page, f"() => {{ const pl = (window.__porong.S.me.garden.plots || [])[{plot2}]; return !pl || !pl.crop; }}", 15000)
+        near3 = page.evaluate(NEAR_GH_JS)
+        crops_a2 = page.evaluate("() => ({...window.__porong.S.me.garden.crops})")
+        tlog = toast_log(page)
+        ok(f"{tag}: {ha_txt.strip()} — 멀리서 누르면 온실 앞까지 자동 이동 후 수확 성공(바질 증가 · 토스트 '일괄 수확')",
+           ready2 and walked3 and far3 and (all_state["ghWalk"] or all_done) and all_done and near3
+           and crops_a2.get("basil", 0) > crops_b2.get("basil", 0) and any("일괄 수확" in t for t in tlog[-3:]),
+           json.dumps({"ready": ready2, "walked": walked3, "far": far3, "state": all_state, "done": all_done, "near": near3,
+                       "crops": [crops_b2.get("basil", 0), crops_a2.get("basil", 0)], "toasts": tlog[-3:]}, ensure_ascii=False))
+        page.click("#mGreenhouse .x"); page.wait_for_timeout(300)
+
+        # 5) 야외 밭: 빈 밭 타일 탭 → 걸어가서 씨앗 고르기 → 바질 심기 → 다 자라면 다시 탭해 수확
+        empty_idx = find_farm_tile(page, "empty")
+        ok(f"{tag}: 빈 야외 밭 타일 찾음", empty_idx >= 0, str(empty_idx))
+        pick2 = False
+        if empty_idx >= 0:
+            ex, ey = empty_idx % 48, empty_idx // 48
+            pt = page.evaluate(f"() => {{ const P = window.__porong; const z = P.T.heights[{empty_idx}] || 0; const t = P.tileScreen({ex}, {ey}, z); P.setCamera(t.sx, t.sy, 1.7); return P.centerOf({ex}, {ey}); }}")
+            page.wait_for_timeout(250)
+            page.mouse.click(pt["x"], pt["y"])
+            try:
+                page.wait_for_selector("#mFarmPick.open", timeout=14000); pick2 = True
+            except Exception:
+                pick2 = False
+            ok(f"{tag}: 빈 밭을 톡 → 걸어가서 씨앗 고르기(#mFarmPick) 열림 · 씨앗 4종",
+               pick2 and page.locator("#farmPickGrid .farm-seed").count() == 4)
+        if pick2:
+            page.click('#farmPickGrid .farm-seed[data-crop="basil"]')
+            farm_planted = wait_js(page, f"() => (window.__porong.T.farm[{empty_idx}] || {{}}).crop === 'basil'", 6000)
+            ok(f"{tag}: 밭에 바질 씨앗 심기 성공", farm_planted)
+            farm_ready = wait_js(page, f"() => {{ const P = window.__porong; const e = P.T.farm[{empty_idx}] || {{}}; return !!e.crop && (e.readyAt || 0) <= P.serverNow(); }}", 12000)
+            ok(f"{tag}: 밭 바질 다 자람", farm_ready)
+            page.wait_for_timeout(300)
+            c_before = page.evaluate("() => Object.values(window.__porong.S.me.garden.crops).reduce((a, b) => a + b, 0)")
+            pt2 = page.evaluate(f"() => window.__porong.farmPoint({empty_idx})")
+            page.mouse.click(pt2["x"], pt2["y"])
+            farm_done = wait_js(page, f"() => Object.values(window.__porong.S.me.garden.crops).reduce((a, b) => a + b, 0) > {c_before}", 8000)
+            tlog = toast_log(page)
+            ok(f"{tag}: 다 자란 밭 작물을 톡 → 걸어가서 수확 · 보유 작물 증가 · 토스트 '밭 바질 수확'",
+               farm_done and any("밭 바질 수확" in t for t in tlog[-3:]), json.dumps({"done": farm_done, "toasts": tlog[-3:]}, ensure_ascii=False))
+
+        # 6) 상점 열기 · 구매
+        coin0 = page.evaluate("() => window.__porong.S.me.coins")
+        wood0 = page.evaluate("() => window.__porong.S.me.mats.wood")
+        page.click("#gemChip"); page.wait_for_timeout(420)
+        shop_open = page.locator("#mShop.open").count() == 1
+        page.click('#shopTabs .tab[data-tab="mat"]'); page.wait_for_timeout(300)
+        page.click("#matGrid .shop-item:nth-child(1) .btn"); page.wait_for_timeout(700)
+        wood1 = page.evaluate("() => window.__porong.S.me.mats.wood")
+        coin1 = page.evaluate("() => window.__porong.S.me.coins")
+        ok(f"{tag}: 상점 열기(#gemChip → #mShop) · 자재 구매 → 목재 +30 · 코인 차감",
+           shop_open and wood1 == wood0 + 30 and coin1 < coin0,
+           json.dumps({"open": shop_open, "wood": [wood0, wood1], "coins": [coin0, coin1]}))
+        page.click("#mShop .x"); page.wait_for_timeout(300)
+
+        # 7) 공사 열기 → 도구 선택 → 안내 pill → 취소
+        page.click("#btnBuild"); page.wait_for_timeout(320)
+        build_open = page.evaluate("() => ({ open: document.getElementById('buildDrawer').classList.contains('open'), tools: document.querySelectorAll('#toolWrap .tool').length })")
+        page.click('#toolWrap .tool[data-op="path"]'); page.wait_for_timeout(320)
+        pill_on = page.is_visible("#buildPill")
+        tool_on = page.evaluate("() => window.__porong.S.tool")
+        page.click("#buildPillCancel"); page.wait_for_timeout(260)
+        tool_off = page.evaluate("() => window.__porong.S.tool")
+        ok(f"{tag}: 공사 열기 → 도구 {build_open['tools']}종 · 길 도구 선택 → 안내 pill → 취소 시 도구 해제",
+           build_open["open"] and build_open["tools"] >= 5 and pill_on and tool_on == "path" and tool_off is None,
+           json.dumps({"b": build_open, "pill": pill_on, "tool": tool_on, "after": tool_off}))
+
+        # 8) 꾸미기 열기
+        page.click("#btnDecor"); page.wait_for_timeout(360)
+        decor_state = page.evaluate("() => ({ open: document.getElementById('decorDrawer').classList.contains('open'), items: document.querySelectorAll('#decorList .decor-item, #decorList > *').length })")
+        ok(f"{tag}: 꾸미기 열기(#btnDecor → #decorDrawer) · 소품 목록 {decor_state['items']}개",
+           decor_state["open"] and decor_state["items"] >= 1, json.dumps(decor_state))
+        page.click("#btnDecor"); page.wait_for_timeout(250)
+        ok(f"{tag}: 콘솔 에러 없음(실유저 기본기능 동선)", not errs, "; ".join(errs[:3]))
+        ctx.close()
+
+
 def main():
     with sync_playwright() as p:
         browser = p.chromium.launch()
@@ -484,6 +718,8 @@ def main():
             part_people(browser)
         if PART in ("all", "audit"):
             part_audit(browser)
+        if PART in ("all", "basic"):
+            part_basic_flow(browser)
         browser.close()
     passed = sum(1 for r in results if r[0])
     failed = [r for r in results if not r[0]]

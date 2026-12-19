@@ -5145,6 +5145,24 @@ function harvestGreenhouse() {
   openGreenhouse();
 }
 
+/* ---------- 온실 모달 액션 자동 이동 ----------
+   도크의 🌿 온실 버튼은 어디에 있든 바로 모달을 열기 때문에, 캐릭터가 온실과 멀리 있으면
+   서버(checkWalkHarvest)가 거리 때문에 막는다. 심기·물 주기·시간 단축·수확·일괄 수확·교배·선물 제작·증축처럼
+   온실 앞에서만 되는 액션은, 캐릭터가 온실 근처에 없으면 온실 앞까지 먼저 걸어간 뒤 요청을 보낸다. */
+function isNearGreenhouse() {
+  return GH_TILES.some(([x, y]) => isNearTile(x, y));
+}
+function ghWalkThen(action, verb = '돌볼게요') {
+  if (!S.me) return false;
+  if (isNearGreenhouse()) { action(); return true; }
+  if (S.pending && S.pending._ghWalk) { toast('🌿 온실 앞으로 걸어가는 중이에요…', ''); return false; }
+  const cb = () => action();
+  cb._ghWalk = true;
+  const started = walkToTarget(GH_TILES, greenhouseStands(), cb);
+  if (started) toast(`🌿 온실 앞으로 걸어가서 ${verb}`, '');
+  return started;
+}
+
 function tapNode(idx) {
   // 놀러 간 친구 마을에서도 자재를 함께 거둰다 (보상은 거둔 나에게)
   const nx = idx % MAP_N, ny = Math.floor(idx / MAP_N);
@@ -6078,12 +6096,12 @@ function renderGhEnv(g) {
     };
   });
   const hab = box.querySelector('#ghHarvestAllBtn');
-  if (hab && readyCount) hab.onclick = () => { sfxPlay('harvest'); send({ t: 'crop_all' }); };
+  if (hab && readyCount) hab.onclick = () => { sfxPlay('harvest'); ghWalkThen(() => send({ t: 'crop_all' }), '일괄 수확할게요'); };
   const ub = box.querySelector('#ghUpgradeBtn');
   if (ub && nx) {
     ub.title = `${nx.badge || ''} Lv.${nx.level} ${nx.name} · 화분 ${nx.slots}칸` + (nx.affordable ? '' : ` · 부족: ${(nx.lacks || []).join(' ')}`);
     ub.classList.toggle('lack', !nx.affordable);
-    ub.onclick = () => { sfxPlay('build'); send({ t: 'gh_upgrade' }); };
+    ub.onclick = () => { sfxPlay('build'); ghWalkThen(() => send({ t: 'gh_upgrade' }), '증축할게요'); };
   }
   const cur = box.querySelector('.gh-preset.on');
   if (cur && active) cur.setAttribute('aria-pressed', 'true');
@@ -6124,19 +6142,19 @@ function renderGhBeds(g) {
       if (pl.ready) {
         const b = document.createElement('button');
         b.type = 'button'; b.className = 'btn small green gh-act'; b.textContent = `🌾 수확${yld > 1 ? ' ×' + yld : ''}`;
-        b.onclick = (ev) => { ev.stopPropagation(); send({ t: 'crop', plot: i }); };
+        b.onclick = (ev) => { ev.stopPropagation(); ghWalkThen(() => send({ t: 'crop', plot: i }), '수확할게요'); };
         card.appendChild(b);
       } else {
         const b = document.createElement('button');
         b.type = 'button'; b.className = 'btn small gh-act'; b.textContent = '💧 물 주기';
         b.disabled = pl.waters >= pl.maxWaters;
-        b.onclick = (ev) => { ev.stopPropagation(); if (!b.disabled) sfxPlay('water'); send({ t: 'tend', plot: i }); };
+        b.onclick = (ev) => { ev.stopPropagation(); if (!b.disabled) { sfxPlay('water'); ghWalkThen(() => send({ t: 'tend', plot: i }), '물을 줄게요'); } };
         card.appendChild(b);
         const cost = speedUpCostMs(pl.leftMs);
         const sb = document.createElement('button');
         sb.type = 'button'; sb.className = 'btn small gh-act speedup-btn'; sb.innerHTML = `⚡ 시간 단축 <span class="sp-cost">(🪙${cost})</span>`;
         sb.disabled = (S.me?.coins || 0) < cost;
-        sb.onclick = (ev) => { ev.stopPropagation(); if (!sb.disabled) { sfxPlay('coin'); send({ t: 'speedup_crop', plot: i }); } };
+        sb.onclick = (ev) => { ev.stopPropagation(); if (!sb.disabled) { sfxPlay('coin'); ghWalkThen(() => send({ t: 'speedup_crop', plot: i }), '시간을 단축할게요'); } };
         card.appendChild(sb);
       }
     }
@@ -6161,7 +6179,7 @@ function renderGhSeedPick(g) {
     b.dataset.crop = c.key;
     const fit = c.preferred === presetKey ? ' · ✨+1' : '';
     b.innerHTML = `<span class="gsp-em">${c.emoji}</span><b>${c.name}</b><small>🌸${c.seed} · 🪙${c.coins}</small><small class="gsp-grow">⏱ ${c.grow}${fit}</small>${b.disabled ? `<i class="gsp-lack">${lackSeed ? '꽃씨 부족' : '코인 부족'}</i>` : ''}`;
-    b.onclick = () => { send({ t: 'plant', plot: ghSeedPick, crop: c.key }); ghSeedPick = -1; renderGreenhouse(); };
+    b.onclick = () => { const plot = ghSeedPick, crop = c.key; ghSeedPick = -1; renderGreenhouse(); ghWalkThen(() => send({ t: 'plant', plot, crop }), '씨앗을 심을게요'); };
     grid.appendChild(b);
   }
   /* 온실 전용 · 계절 초월 희귀 작물 (도감에 발견한 품종만 · 🌰 희귀 씨앗 1개 + 코인) */
@@ -6180,7 +6198,7 @@ function renderGhSeedPick(g) {
       b.dataset.crop = r.key;
       const fit = r.preferred === presetKey ? ' · ✨+1' : '';
       b.innerHTML = `<img class="gsp-spr" src="/assets/${r.sprite}.png" alt="${escapeHtml(r.name)}"><b>${escapeHtml(r.name)}</b><small>🌰${r.needRareSeed} · 🪙${r.coins}</small><small class="gsp-grow">⏱ ${escapeHtml(r.growLabel || `${Math.round((r.growMs || 0) / 60000)}분`)} · 작물 보유 ×${r.owned}${fit}</small>${b.disabled ? `<i class="gsp-lack">${lackSeed ? '희귀 씨앗 부족' : '코인 부족'}</i>` : ''}`;
-      b.onclick = () => { send({ t: 'plant', plot: ghSeedPick, crop: r.key }); ghSeedPick = -1; renderGreenhouse(); };
+      b.onclick = () => { const plot = ghSeedPick, crop = r.key; ghSeedPick = -1; renderGreenhouse(); ghWalkThen(() => send({ t: 'plant', plot, crop }), '씨앗을 심을게요'); };
       rg.appendChild(b);
     }
   }
@@ -6307,9 +6325,11 @@ function renderGhBreed(g) {
     if (!enough) return;
     sfxPlay('breed');
     const en = envEffective();
-    send({ t: 'breed', a: ghSlots.a, b: ghSlots.b, weather: en.weather, phase: en.phase });
+    const a = ghSlots.a, bKey = ghSlots.b;
     btn.disabled = true;
     btn.textContent = '✨ 교배 중…';
+    const started = ghWalkThen(() => send({ t: 'breed', a, b: bKey, weather: en.weather, phase: en.phase }), '교배할게요');
+    if (!started) { btn.disabled = false; btn.textContent = '✨ 교배 시작'; }
   };
 }
 
@@ -6359,7 +6379,7 @@ function renderGhCraft(g) {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'btn small green gh-craft-btn'; b.dataset.gift = r.id;
     b.textContent = '만들기'; b.disabled = !r.canCraft;
-    b.onclick = () => { if (r.canCraft) sfxPlay('claim'); send({ t: 'craft', id: r.id }); };
+    b.onclick = () => { if (r.canCraft) { sfxPlay('claim'); ghWalkThen(() => send({ t: 'craft', id: r.id }), '선물을 만들게요'); } };
     row.appendChild(b);
     list.appendChild(row);
   }

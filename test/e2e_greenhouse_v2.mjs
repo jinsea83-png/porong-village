@@ -16,7 +16,7 @@ import {
   RARE_BREEDS, RARE_BY_KEY, RARE_PLANTS, RARE_PLANT_SPEC, CROPS, CROP_ORDER, ITEM_INFO, RARITIES,
   findBreed, breedChance, gardenView, greenhouseMeta, GH_XP_GAIN, RARE_PLANT_ORDER
 } from '../src/greenhouse.js';
-import { plantCrop, harvestCrop, harvestAllCrops, breedCrops, missionsView } from '../src/world.js';
+import { plantCrop, harvestCrop, harvestAllCrops, breedCrops, farmPlant, missionsView } from '../src/world.js';
 import { generateVillage } from '../src/terrain.js';
 import { COOK_RECIPES, COOK_BY_ID } from '../src/cooking.js';
 import { MARKET_ITEMS, MARKET_BY_ID } from '../src/market.js';
@@ -185,6 +185,20 @@ function unitChecks() {
     const far = harvestAllCrops(setup(), null, { x: 2.5, y: 2.5 });
     check('일괄 수확도 개별 수확처럼 온실 앞 거리 검증(멀리서 거부 too-far/blocked)',
       far.ok === false && ['too-far', 'blocked'].includes(far.code), JSON.stringify(far));
+    /* 상황에 맞는 'too-far' 안내 문구 — 온실 돌보기는 온실 문구, 밭은 밭 문구, code 는 모두 'too-far' */
+    const FAR_FARM_POS = { x: 14.5, y: 26.5 }; // 서쪽 야외 밭 — 온실(23~24)과 멀지만 걸어갈 수 있는 자리
+    const pMsg = mkP(); pMsg.garden.plots = new Array(6).fill(null); pMsg.mats = { wood: 0, seed: 20, stone: 0 }; pMsg.coins = 500;
+    const farPlant = plantCrop(pMsg, null, 0, 'basil', FAR_FARM_POS);
+    const farAll = harvestAllCrops(setup(), null, FAR_FARM_POS);
+    const dIdx = pMsg.map.tiles.findIndex((t, i) => t === 'd' && (Math.abs((i % 48) + 0.5 - POS_G.x) > 1.6 || Math.abs(Math.floor(i / 48) + 0.5 - POS_G.y) > 1.6));
+    const farFarm = dIdx >= 0 ? farmPlant(pMsg, null, dIdx, 'basil', POS_G) : null;
+    check("온실 돌보기(심기·일괄 수확) 멀리서 거부 문구 = '가까이 걸어가야 온실을 돌볼 수 있어요.' (code too-far 유지)",
+      farPlant.ok === false && farPlant.code === 'too-far' && farPlant.error === '가까이 걸어가야 온실을 돌볼 수 있어요.'
+      && farAll.ok === false && farAll.code === 'too-far' && farAll.error === '가까이 걸어가야 온실을 돌볼 수 있어요.',
+      JSON.stringify({ farPlant, farAll }));
+    check("야외 밭 멀리서 거부 문구 = '가까이 걸어가야 밭을 돌볼 수 있어요.' (code too-far 유지)",
+      farFarm && farFarm.ok === false && farFarm.code === 'too-far' && farFarm.error === '가까이 걸어가야 밭을 돌볼 수 있어요.',
+      JSON.stringify(farFarm));
     /* 희귀 작물이 섞인 일괄 수확 — 코인 보상·희귀 수량·도감 유지 */
     const pR = mkP();
     pR.garden.discovered = ['dewberry'];
