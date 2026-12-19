@@ -302,6 +302,7 @@ def part_online(browser):
     ok("상단 상태 바 #onlineText = '접속 N명'만 표시(방 코드·'참여자' 문구 제거)", re.match(r"^접속 \d+명$", info["txt"]) is not None and info["txt"] == "접속 1명" and "GHV2-ON" not in info["txt"] and "참여자" not in info["txt"], json.dumps(info, ensure_ascii=False))
     ok("#onlineBar 안에 명성 배지(#repBadge) 표시 · 날씨 배지(#envBadge)는 숨김(요소는 유지 · 상단 미표시)", info["rep"] and info["env"] and (not info["envVis"]) and "Lv." in info["bar"])
     page.click("#btnSettings"); page.wait_for_timeout(420)
+    page.evaluate("window.__porong.setSettingsTab('world')"); page.wait_for_timeout(200)
     st = page.evaluate("""() => { const cb = document.getElementById('setConnBar'); const b = document.querySelector('#mSettings .mbody'); const lab = cb ? cb.closest('label') : null;
       return { exists: !!cb, checked: !!(cb && cb.checked), vis: !!(cb && cb.getBoundingClientRect().width > 0), label: lab ? lab.innerText.trim() : '', sw: b.scrollWidth, cw: b.clientWidth, txt: (document.getElementById('mSettings').innerText || '').includes('상단 접속 인원 표시') }; }""")
     ok("⚙️ 설정 모달에 [상단 접속 인원 표시] ON/OFF 체크박스 추가 · 기본 ON · 설정 본문 가로 넘침 없음",
@@ -325,6 +326,7 @@ def part_online(browser):
     re1 = page.evaluate("""() => ({ cls: document.getElementById('onlineBar').classList.contains('conn-off'), td: getComputedStyle(document.getElementById('onlineText')).display, txt: document.getElementById('onlineText').innerText.trim(), stored: localStorage.getItem('porong_conn_bar') })""")
     ok("새로고침 재접속 후에도 OFF 유지(접속 표시 숨김 · 문구는 '접속 N명' 그대로 갱신)", re1["cls"] and re1["td"] == "none" and re.match(r"^접속 \d+명$", re1["txt"]) is not None and re1["stored"] == "0", json.dumps(re1, ensure_ascii=False))
     page.click("#btnSettings"); page.wait_for_timeout(420)
+    page.evaluate("window.__porong.setSettingsTab('world')"); page.wait_for_timeout(200)
     cb2 = page.evaluate("document.getElementById('setConnBar').checked")
     page.check("#setConnBar"); page.wait_for_timeout(320)
     on = page.evaluate("""() => ({ cls: document.getElementById('onlineBar').classList.contains('conn-off'), td: getComputedStyle(document.getElementById('onlineText')).display, txt: document.getElementById('onlineText').innerText.trim(), stored: localStorage.getItem('porong_conn_bar') })""")

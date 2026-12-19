@@ -12,6 +12,7 @@ import { MARKET_ITEMS, MARKET_BY_ID, stallView } from './market.js';
 import { NPC_TEMPLATES } from './npc.js';
 import { invCount, invAdd, invTake, itemMetaOf } from './cooking.js';
 import { V3_LOTS } from './terrain.js';
+import { barterGainQty } from './job_buffs.js';
 
 const numEnv = (key, def, min, max) => {
   const n = Number(process.env[key]);
@@ -218,15 +219,19 @@ export function barterExchange(owner, buyer, listingId, now = Date.now()) {
   const have = invCount(buyer, want.kind, want.key);
   if (have < l.want.qty) return { ok: false, code: 'no-item', error: `${want.emoji} ${want.name}이(가) ${l.want.qty}개 필요해요. (보유 ${have}개)` };
   if (!invTake(buyer, want.kind, want.key, l.want.qty)) return { ok: false, code: 'no-item', error: `${want.name}이(가) 부족해요.` };
-  invAdd(owner, want.kind, want.key, l.want.qty);
-  invAdd(buyer, l.kind, l.key, l.qty);
+  /* 연금술사: 물물교환으로 받는 수량 +20%(올림) */
+  const ownerGotQty = barterGainQty(owner, l.want.qty);
+  const buyerGotQty = barterGainQty(buyer, l.qty);
+  invAdd(owner, want.kind, want.key, ownerGotQty);
+  invAdd(buyer, l.kind, l.key, buyerGotQty);
   of.barters.splice(at, 1);
   day.count += 1;
   of.stats.barters += 1; bf.stats.barters += 1;
   return {
     ok: true,
     gave: { kind: want.kind, key: want.key, name: want.name, emoji: want.emoji, qty: l.want.qty },
-    got: { kind: l.kind, key: l.key, name: item.name, emoji: item.emoji, qty: l.qty },
+    got: { kind: l.kind, key: l.key, name: item.name, emoji: item.emoji, qty: buyerGotQty },
+    ownerGotQty, ownerBonusQty: ownerGotQty - l.want.qty, buyerBonusQty: buyerGotQty - l.qty,
     ownerNick: owner.nick, buyerNick: buyer.nick, listingId: l.id,
     exchangeUsed: day.count, exchangeLimit: FLEA.barterExchangeDaily
   };

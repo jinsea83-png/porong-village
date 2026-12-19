@@ -16,7 +16,7 @@ class C { constructor(room){this.room=room;this.msgs=[];this.w=[];}
   wait(p,ms=5000){ return new Promise(res=>{ const m=this.msgs.find(p); if(m) return res(m); const x={p,res,t:setTimeout(()=>{this.w=this.w.filter(y=>y!==x);res(null);},ms)}; this.w.push(x); }); }
   close(){this.ws?.close();}
 }
-const srv = spawn(process.execPath, ['server.js'], { cwd: path.resolve(import.meta.dirname,'..'), env:{...process.env, PORT:String(PORT), DATA_DIR, NPC_TEST_HOOKS:'1', CROP_GROW_SCALE:'1'}, stdio:'ignore' });
+const srv = spawn(process.execPath, ['server.js'], { cwd: path.resolve(import.meta.dirname,'..'), env:{...process.env, PORT:String(PORT), DATA_DIR, JOB_BUFFS:'0', NPC_TEST_HOOKS:'1', CROP_GROW_SCALE:'1'}, stdio:'ignore' });
 async function health(){ for(let i=0;i<60;i++){ try{const r=await fetch(BASE+'/api/health'); if(r.ok) return;}catch{} await sleep(200);} throw new Error('health timeout'); }
 async function join(body){ const r=await fetch(BASE+'/api/join',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({room:'P10-NODE',...body})}); return {status:r.status, body:await r.json()}; }
 try {

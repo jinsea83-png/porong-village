@@ -79,13 +79,19 @@ def main():
         wood1 = pg.evaluate("window.__porong.S.me.mats.wood")
         ok("자재 구매 (+30 목재)", wood1 == wood0 + 30, f"{wood0} → {wood1}")
 
-        pg.click('#shopTabs .tab[data-tab="coupon"]'); pg.wait_for_timeout(300)
+        # 🎟 쿠폰은 상점 → ⚙️ 설정으로 옮겼다 (상점에는 쿠폰 탭·입력 없음)
+        ok("상점에 쿠폰 탭 없음", pg.locator('#shopTabs .tab[data-tab="coupon"]').count() == 0
+           and pg.locator("#mShop #couponInput").count() == 0, str(pg.locator("#mShop #couponInput").count()))
+        pg.click("#mShop .mfoot .btn.ghost"); pg.wait_for_timeout(300)
+        pg.click("#btnSettings"); pg.wait_for_timeout(450)
+        ok("⚙️ 설정에 쿠폰 입력이 있음", pg.locator("#mSettings #couponInput").count() == 1)
+        pg.evaluate("window.__porong.setSettingsTab('coupon')"); pg.wait_for_timeout(250)
         pg.fill("#couponInput", "PORONGHOME")
         coin2 = pg.evaluate("window.__porong.S.me.coins")
-        pg.click("#couponBtn"); pg.wait_for_timeout(800)
+        pg.click("#couponBtn"); pg.wait_for_timeout(900)
         coin3 = pg.evaluate("window.__porong.S.me.coins")
         ok("쿠폰 사용 (+200 코인)", coin3 == coin2 + 200, f"{coin2} → {coin3}")
-        pg.click("#mShop .mfoot .btn.ghost"); pg.wait_for_timeout(300)
+        pg.click("#mSettings .x"); pg.wait_for_timeout(300)
 
         # 1-2) 상점 🎁 선물 탭 → 선물 구매
         pg.click("#gemChip"); pg.wait_for_timeout(300)
@@ -372,10 +378,13 @@ def main():
         pg.click("#btnSettings"); pg.wait_for_timeout(300)
         settings_text = pg.inner_text("#mSettings")
         ok("설정에 어린이/취침/부모확인 없음", all(k not in settings_text for k in ["어린이", "취침", "부모", "이용 시간"]))
+        pg.evaluate("window.__porong.setSettingsTab('friend')"); pg.wait_for_timeout(200)
         ok("설정에 내 친구 코드 표시", pg.inner_text("#myFriendCode").strip().startswith("PRG-"), pg.inner_text("#myFriendCode").strip())
         pg.click("#copyFriendCode"); pg.wait_for_timeout(400)
         ok("친구코드 복사 버튼 → 안내", "복사" in pg.inner_text("#toast .t"), pg.inner_text("#toast .t"))
+        pg.evaluate("window.__porong.setSettingsTab('theme')"); pg.wait_for_timeout(200)
         pg.click('#themeGrid .theme-card[data-theme="cbb"]'); pg.wait_for_timeout(300)
+        pg.evaluate("window.__porong.setSettingsTab('profile')"); pg.wait_for_timeout(200)
         pg.fill("#setNick", "플로우2")
         pg.select_option("#setStyle", "slime")
         pg.click("#setSave"); pg.wait_for_timeout(900)
@@ -422,6 +431,7 @@ def main():
 
         # 7) 마을 나가기
         pg.click("#btnSettings"); pg.wait_for_timeout(300)
+        pg.evaluate("window.__porong.setSettingsTab('etc')"); pg.wait_for_timeout(200)
         pg.click("#btnLeave"); pg.wait_for_timeout(900)
         ok("마을 나가기 → 로비 복귀", pg.is_visible("#joinScreen") and not pg.is_visible("#game"))
         ok("나가기 후 토큰 제거", pg.evaluate("localStorage.getItem('porong_token')") is None)

@@ -1,0 +1,463 @@
+/* =========================================================================
+   포롱 온실 마을 — 🏪 상점 · ⚙️ 설정 컴팩트 UI (cd0568f 기준)
+   -------------------------------------------------------------------------
+   · 이 파일은 #mShop / #mSettings 두 모달만 다룬다.
+     HUD(#hud·#topActions·#leftActions) · 맵 · 캐릭터 · 시설 · 다른 모달은
+     건드리지 않는다 (오석진 님 측 작업과의 3-way 병합 충돌 최소화).
+   · 목표: 가로 폰 915×412 에서 상점은 스크롤 없이, 설정은 확 줄어든 스크롤로.
+     세로 폰 412×915 · 태블릿 1280×800 도 같은 규칙으로 반응형 처리.
+   · 글씨는 상점 카드 13px 안팎, 설정 11~13px 안팎으로 조밀하게 잡았다.
+   ========================================================================= */
+
+/* ---------------------------------------------------------------- 공통 카드 */
+#mShop .modal-card,
+#mSettings .modal-card {
+  width: min(920px, calc(var(--sw) * 0.97));
+  max-height: calc(var(--sh) * 0.96);
+  padding: 6px 6px 4px;
+  border-radius: 20px;
+}
+
+/* 머리글: 한 줄에 제목 + 보유 재화 + 닫기 */
+#mShop .mhead,
+#mSettings .mhead {
+  margin: 0 2px 5px;
+  padding: 4px 52px 4px 11px;
+  border-width: 2px;
+  border-radius: 12px;
+  gap: 6px;
+  min-height: 32px;
+}
+#mShop .mhead b,
+#mSettings .mhead b { font-size: 15.5px; gap: 4px; }
+#mShop .mhead b img.ui-ic,
+#mSettings .mhead b img.ui-ic { width: 1.15em; height: 1.15em; }
+#mShop .mhead .sub,
+#mSettings .mhead .sub { font-size: 11px; font-weight: 800; opacity: .85; }
+#mShop .x,
+#mSettings .x { width: 28px; height: 28px; right: 9px; font-size: 14px; border-width: 2px; }
+
+/* 상점 머리글 보유 재화 */
+#mShop .cmp-cur { display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; }
+#mShop .cmp-cur .cc {
+  display: inline-flex; align-items: center; gap: 2px;
+  padding: 1px 6px 1px 4px; border-radius: 999px;
+  border: 1.5px solid #cbb08a; background: #fffaf0;
+  font-size: 11.5px; font-weight: 900; color: #4c2f17; line-height: 1.5;
+}
+#mShop .cmp-cur .cc.gem { background: #f5f1ff; border-color: #bfaee6; color: #4f38a0; }
+#mShop .cmp-cur .cc.coin { background: #fffbe9; border-color: #e0c273; color: #7c5a12; }
+#mShop .cmp-cur .cc.mat { background: #f4fcf0; border-color: #b7d6a8; color: #2f6038; }
+#mShop .cmp-cur .cc img.ui-ic { width: 13px; height: 13px; }
+#mShop .cmp-cur .cc b { font-size: 11.5px; }
+#mShop .cmp-note { margin-left: auto; white-space: nowrap; }
+
+/* 본문: [탭 레일 | 내용] */
+#mShop .mbody.cmp-body,
+#mSettings .mbody.cmp-settings {
+  padding: 0 2px;
+  margin: 0 2px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  overflow: hidden;
+  display: flex;
+  gap: 6px;
+  min-height: 0;
+}
+#mSettings .mbody.cmp-settings { padding: 0 2px; }
+#mShop .cmp-rail,
+#mSettings .cmp-rail {
+  flex: 0 0 94px;
+  display: flex; flex-direction: column; gap: 4px;
+  overflow-y: auto; overscroll-behavior: contain;
+}
+#mShop .cmp-rail .tab,
+#mSettings .cmp-rail .tab {
+  display: flex; align-items: center; gap: 5px;
+  padding: 3px 7px; min-height: 30px;
+  border-radius: 9px; border-width: 1.5px;
+  font-size: 11.5px; font-weight: 900; letter-spacing: -.2px;
+  box-shadow: 0 2px 0 rgba(120, 80, 40, .3), inset 0 1px 0 rgba(255, 255, 255, .55);
+  justify-content: flex-start; text-align: left; line-height: 1.15;
+}
+#mShop .cmp-rail .tab i,
+#mSettings .cmp-rail .tab i { font-style: normal; font-size: 13px; width: 15px; text-align: center; flex: none; }
+#mShop .cmp-rail .tab span,
+#mSettings .cmp-rail .tab span { flex: 1; min-width: 0; }
+#mShop .cmp-rail .tab.on,
+#mSettings .cmp-rail .tab.on { font-weight: 900; }
+#mShop .cmp-pane,
+#mSettings .cmp-pane {
+  flex: 1; min-width: 0; min-height: 0;
+  overflow-y: auto; overscroll-behavior: contain;
+  padding: 7px 9px;
+  background: linear-gradient(var(--ui-card1), var(--ui-card2));
+  border: 2px dashed var(--ui-stitch);
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 3px var(--ui-card-inset);
+}
+
+/* 꼬리말 */
+@media (max-height: 620px) and (orientation: landscape) {
+  #mSettings .modal-card { min-height: calc(var(--sh) * 0.82); }
+}
+#mShop .mfoot.cmp-foot,
+#mSettings .mfoot {
+  margin-top: 4px;
+  padding: 3px 8px 0;
+  gap: 6px;
+}
+#mShop .mfoot .muted,
+#mSettings .mfoot .muted { font-size: 10.5px; }
+#mShop .mfoot .btn,
+#mSettings .mfoot .btn { min-height: 28px; padding: 2px 11px; font-size: 12px; border-width: 2px; }
+
+/* ------------------------------------------------------------ 상점 내용 공통 */
+#mShop .cmp-line {
+  font-size: 11px; font-weight: 800; color: #7a5430;
+  margin: 0 0 5px; line-height: 1.35;
+}
+#mShop .cmp-line .demo { font-size: 9.5px; padding: 0 5px; }
+#mShop .shop-grid.cmp-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+#mShop .shop-item {
+  padding: 6px 8px 7px;
+  border-radius: 11px;
+  border-width: 1.5px;
+  gap: 2px;
+}
+#mShop .shop-item .n {
+  font-size: 13px; line-height: 1.25; letter-spacing: -.2px;
+  display: flex; align-items: center; gap: 3px;
+}
+#mShop .shop-item .p { font-size: 11px; line-height: 1.3; }
+#mShop .shop-item small { font-size: 10px; line-height: 1.3; }
+#mShop .shop-item .gift-emoji { display: block; font-size: 36px; line-height: 1.05; text-align: center; margin-bottom: 2px; }
+#mShop .shop-item .item-art { display: block; width: 42px; height: 42px; object-fit: contain; margin: 0 auto 3px; }
+#mShop .shop-item .btn {
+  min-height: 22px; padding: 0 9px; font-size: 10.8px;
+  border-width: 1.5px; box-shadow: 0 2px 0 rgba(60, 90, 50, .45);
+  width: auto; align-self: center; border-radius: 999px; line-height: 1.5;
+  margin-top: auto;
+}
+#mShop .shop-item .btn small { font-size: 9.5px; }
+#mShop .shop-item.seed-item { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 8px; row-gap: 1px; }
+#mShop .shop-item.seed-item .n { grid-column: 1; }
+#mShop .shop-item.seed-item .p { grid-column: 1; }
+#mShop .shop-item.seed-item small { grid-column: 1; }
+#mShop .shop-item.seed-item .btn { grid-column: 2; grid-row: 1 / span 3; align-self: center; }
+#mShop .shop-item.locked { opacity: .78; }
+
+/* 오늘의 매입 */
+#mShop .shop-buyback-head { margin: 0 0 5px; gap: 4px 10px; }
+#mShop .shop-buyback-head b { font-size: 13px; }
+#mShop .shop-buyback-head small { font-size: 10.5px; }
+#mShop .shop-buyback-card { padding: 8px 11px; gap: 10px; border-radius: 12px; border-width: 1.5px; }
+#mShop .sbb-emoji { font-size: 40px; }
+#mShop .sbb-name { font-size: 13.5px; }
+#mShop .sbb-price-row { font-size: 10.8px; gap: 2px 9px; }
+#mShop .sbb-total { font-size: 12px; }
+#mShop .sbb-main small { font-size: 10px; }
+#mShop .shop-buyback-card .btn { min-height: 26px; font-size: 11.5px; padding: 0 10px; }
+
+/* 낚시 */
+#mShop .rod-card { padding: 6px 9px; gap: 8px; border-radius: 11px; margin-bottom: 5px; border-width: 1.5px; }
+#mShop .rod-card .rod-ico { font-size: 30px; }
+#mShop .rod-card .rod-info b { font-size: 13.5px; }
+#mShop .rod-card .rod-info small { font-size: 10.5px; line-height: 1.3; }
+#mShop .rod-card .btn { min-height: 24px; font-size: 11px; padding: 0 10px; width: auto; align-self: center; }
+#mShop .rod-card .btn small { font-size: 9.5px; }
+#mShop .rod-levels { gap: 4px; margin-bottom: 5px; }
+#mShop .rod-lv { padding: 1px 7px; font-size: 10.5px; }
+#mShop .cmp-pane > p.muted { font-size: 10.5px; line-height: 1.35; margin: 3px 0 0; }
+#mShop #shopFishLogBtn { min-height: 26px; padding: 1px 9px; font-size: 11px; margin-top: 4px; }
+
+/* 펫 — 입양 + 데리고 다니기 / 쉬게 하기 통합 */
+#mShop .pet-shop-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+#mShop .pet-shop-card {
+  padding: 6px 6px 7px; gap: 2px;
+  border-radius: 11px; border-width: 1.5px;
+  position: relative;
+}
+#mShop .pet-shop-card .pet-art { width: 86px; height: 96px; object-fit: contain; }
+#mShop .pet-shop-card b { font-size: 12.5px; }
+#mShop .pet-shop-card small { font-size: 10px; line-height: 1.25; }
+#mShop .pet-shop-card .btn {
+  min-height: 22px; font-size: 10.8px; padding: 0 9px; border-width: 1.5px;
+  margin-top: auto; width: auto; align-self: center; border-radius: 999px; line-height: 1.5;
+}
+#mShop .pet-shop-card .pet-effect { font-size: 9.6px; color: #5f7a4a; font-weight: 800; }
+#mShop .pet-shop-card .pet-state { font-size: 10px; color: #7a5430; font-weight: 800; }
+#mShop .pet-badge {
+  position: absolute; top: 4px; right: 4px;
+  font-size: 9px; font-weight: 900; line-height: 1.4;
+  padding: 0 5px; border-radius: 999px;
+  background: #efe7d5; border: 1px solid #c9b492; color: #6b4423;
+}
+#mShop .pet-badge.on { background: #d9f4c9; border-color: #5a9b4a; color: #245c1c; }
+
+/* ---------------------------------------------------------- 설정 컴팩트 */
+#mSettings .mbody.cmp-settings {
+  padding: 4px;
+  margin: 0 2px;
+  background: var(--ui-card2, #fdf3dd);
+  border: 0;
+  box-shadow: none;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+#mSettings .set-pane { display: flex; flex-direction: column; gap: 6px; }
+#mSettings .set-pane > .set-card { margin: 0; flex: 0 0 auto; }
+/* 카드 2장인 탭은 나란히 (날씨·표시 / 친구·언어 / 기타) */
+#mSettings .set-pane--cols2 {
+  display: grid; grid-template-columns: 1fr 1fr;
+  gap: 6px; align-content: start;
+}
+#mSettings .set-pane--cols2 > .set-card { margin: 0; }
+#mSettings .set-card {
+  break-inside: avoid;
+  -webkit-column-break-inside: avoid;
+  display: block;
+  margin: 0 0 5px;
+  padding: 5px 8px 6px;
+  background: linear-gradient(var(--ui-card1), var(--ui-card2));
+  border: 1.5px solid var(--ui-stitch, #dfc49a);
+  border-radius: 11px;
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .55);
+  min-width: 0;
+}
+#mSettings .sec-title {
+  font-size: 13px; font-weight: 900; color: var(--ui-head-ink, #6b4423);
+  margin: 0 0 5px; padding-bottom: 3px;
+  border-bottom: 1px dashed var(--ui-stitch, #e2cba6);
+  letter-spacing: -.2px;
+}
+#mSettings .field { margin-bottom: 5px; }
+#mSettings .field:last-child { margin-bottom: 0; }
+#mSettings .field > label,
+#mSettings .field-label { font-size: 11.5px; margin-bottom: 2px; color: var(--ink2, #7a5430); }
+#mSettings .field input[type="text"],
+#mSettings .field select,
+#mSettings .field input[type="range"] { min-height: 27px; font-size: 12.5px; border-radius: 7px; padding: 2px 7px; }
+#mSettings .field input[type="range"] { padding: 0 2px; accent-color: var(--green2); }
+#mSettings .field.two { gap: 6px; }
+#mSettings .field.two > * { min-width: 0; flex: 1 1 0; }
+/* 라벨과 입력을 한 줄에 — 세로 길이를 줄인다 */
+#mSettings .set-line {
+  display: grid; grid-template-columns: auto minmax(0, 1fr);
+  align-items: center; column-gap: 8px;
+  margin: 0 0 3px; min-width: 0;
+}
+#mSettings .set-line > label {
+  margin: 0; white-space: nowrap;
+  font-size: 11.5px; color: var(--ink2, #7a5430); font-weight: 800;
+}
+#mSettings .set-line > label.switch { grid-column: 1 / -1; }
+#mSettings .set-line > label b { color: #4c2f17; font-weight: 900; }
+#mSettings .set-line > select,
+#mSettings .set-line > input[type="text"] {
+  width: 100%; min-width: 0;
+  min-height: 27px; padding: 2px 8px; border-radius: 7px;
+  border: 1.5px solid var(--ui-head-edge, #b98a56);
+  background: var(--ui-input-bg, #fffdf6);
+  color: var(--ui-input-ink, #33200f);
+  font-size: 12.5px; font-weight: 800;
+}
+#mSettings .set-line > input[type="range"] { width: 100%; min-width: 0; accent-color: var(--green2, #6da343); height: 16px; }
+#mSettings .set-line--half { grid-template-columns: 1fr; }
+#mSettings .set-line:last-of-type { margin-bottom: 0; }
+#mSettings .set-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 7px; }
+#mSettings .set-mini { font-size: 10.2px; font-weight: 900; color: var(--ink2, #8a5a2e); margin: 3px 0 2px; letter-spacing: -.2px; }
+#mSettings .set-mini:first-of-type { margin-top: 0; }
+#mSettings .job-chip.big { font-size: 12px; padding: 3px 8px; }
+#mSettings .avatar-row { gap: 8px; align-items: center; }
+#mSettings .avatar-preview { width: 44px; height: 49px; }
+#mSettings .avatar-preview canvas { width: 44px; height: 49px; }
+#mSettings .avatar-opts { gap: 3px; }
+#mSettings .opt-line { gap: 3px; }
+#mSettings .opt-line .opt-label { font-size: 9.5px; }
+#mSettings .opt-line .sw,
+#mSettings .opt-line .opt-btn { width: 18px; height: 18px; border-width: 1.5px; }
+
+/* 친구 코드 */
+#mSettings .friend-code-box { padding: 4px 8px; border-radius: 9px; gap: 6px; border-width: 1.5px; flex-wrap: nowrap; }
+#mSettings .fc-txt { min-width: 0; }
+#mSettings .fc-txt label { font-size: 10.8px; color: var(--ink2, #8a5a2e); }
+#mSettings .fc-txt b { font-size: 16px; letter-spacing: 1px; line-height: 1.2; }
+#mSettings .fc-txt small { font-size: 10px; line-height: 1.25; }
+#mSettings .friend-code-box .btn { min-height: 26px; padding: 1px 9px; font-size: 11px; border-width: 1.5px; }
+
+/* 테마 3종 · UI 색감 4종 · 화풍 2종 */
+#mSettings .theme-grid,
+#mSettings .ui-theme-grid,
+#mSettings .art-style-grid { display: grid; gap: 4px; }
+#mSettings .theme-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#mSettings .ui-theme-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#mSettings .art-style-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#mSettings .theme-card,
+#mSettings .ui-theme-card,
+#mSettings .art-style-card {
+  padding: 4px 5px 5px; border-radius: 8px; border-width: 1.5px; gap: 6px;
+  min-width: 0; min-height: 0; justify-content: center;
+}
+#mSettings .theme-card .swatches i,
+#mSettings .ui-theme-card .swatches i,
+#mSettings .art-style-card .swatches i { width: 16px; height: 10px; border-width: 1px; border-radius: 2px; }
+#mSettings .theme-card .swatches,
+#mSettings .ui-theme-card .swatches,
+#mSettings .art-style-card .swatches { gap: 2px; }
+#mSettings .theme-card b,
+#mSettings .ui-theme-card b,
+#mSettings .art-style-card b { font-size: 11.2px; line-height: 1.15; letter-spacing: -.3px; }
+/* 좁은 조밀 화면에서는 옵션 이름만 — 설명은 카드 title(길게 누르기)로 확인.
+   세로·태블릿처럼 폭이 넓은 화면에서는 설명을 함께 보여 준다. */
+#mSettings .theme-card small,
+#mSettings .ui-theme-card small,
+#mSettings .art-style-card small { display: none; }
+
+/* 날씨 · 위치 옵트인 */
+#mSettings .weather-opt { padding: 4px 6px; border-radius: 8px; gap: 4px; border-width: 1.5px; flex-wrap: nowrap; align-items: center; }
+#mSettings .weather-opt .wo-txt { gap: 0; min-width: 0; }
+#mSettings .weather-opt .wo-txt b { font-size: 11px; line-height: 1.25; }
+#mSettings .weather-opt .wo-txt small { font-size: 9.6px; line-height: 1.2; }
+#mSettings .weather-opt .wo-txt small:not(.wo-status) { display: none; }
+#mSettings .weather-opt .btn { min-height: 24px; padding: 1px 8px; font-size: 10.3px; border-width: 1.5px; }
+
+/* 스위치 · 도움말 안내문 */
+#mSettings .switch.big { font-size: 11.8px; gap: 4px; }
+#mSettings .switch.big input { width: 15px; height: 15px; }
+#mSettings .conn-bar-note { font-size: 9.8px; line-height: 1.3; margin: 3px 0 0; }
+
+/* 효과음 미리 듣기 13종 — 접이식 */
+#mSettings .sfx-box { margin-top: 3px; }
+#mSettings .sfx-box > summary {
+  list-style: none; cursor: pointer; display: flex; align-items: center; gap: 4px;
+  font-size: 11.5px; font-weight: 900; color: #7a5430;
+}
+#mSettings .sfx-box > summary::-webkit-details-marker { display: none; }
+#mSettings .sfx-box > summary b { font-size: 10px; color: #8a5a2e; }
+#mSettings .sfx-box > summary span { margin-left: auto; font-size: 10px; }
+#mSettings .sfx-box[open] > summary { margin-bottom: 3px; }
+#mSettings .sfx-box[open] > summary span { transform: rotate(180deg); }
+#mSettings .sfx-preview { gap: 3px; }
+#mSettings .sfx-preview .btn {
+  min-height: 20px; padding: 0 5px; font-size: 9.8px;
+  border-width: 1.5px; border-radius: 999px; box-shadow: 0 1px 0 rgba(120, 80, 40, .3);
+}
+
+/* 쿠폰 (상점에서 옮겨 옴) */
+#mSettings .coupon-row { display: flex; gap: 5px; align-items: stretch; }
+#mSettings .coupon-row input {
+  flex: 1; min-width: 0; min-height: 27px;
+  font-size: 12.5px; font-weight: 800; letter-spacing: .5px;
+  border: 1.5px solid #b98a56; border-radius: 7px;
+  padding: 2px 8px; background: var(--ui-input-bg, #fffdf6); color: var(--ui-input-ink, #33200f);
+  text-transform: uppercase;
+}
+#mSettings .coupon-row .btn { min-height: 26px; padding: 1px 11px; font-size: 11.5px; border-width: 1.5px; white-space: nowrap; }
+#mSettings .coupon-note { font-size: 9.5px; margin: 3px 0 0; line-height: 1.3; }
+#mSettings .coupon-note b { color: #7a3f1c; }
+
+/* 조작 도움말 — 접이식 카드 */
+#mSettings .set-card--help { padding: 5px 8px 6px; }
+#mSettings .set-card--help > summary {
+  list-style: none; cursor: pointer; margin: 0;
+  display: flex; align-items: center; gap: 4px;
+}
+#mSettings .set-card--help > summary::-webkit-details-marker { display: none; }
+#mSettings .set-card--help > summary::after { content: "▾"; margin-left: auto; font-size: 10px; color: #8a5a2e; }
+#mSettings .set-card--help[open] > summary { margin-bottom: 4px; }
+#mSettings .set-card--help[open] > summary::after { content: "▴"; }
+#mSettings .set-card--help > summary small { font-size: 9px; font-weight: 700; color: #8a5a2e; }
+#mSettings .help-list { font-size: 10.2px; line-height: 1.4; padding-left: 12px; margin: 0; }
+#mSettings .help-list li { margin-bottom: 2px; }
+#mSettings .set-card .btn.block { min-height: 27px; font-size: 11.5px; border-width: 1.5px; }
+#mSettings .set-card > p.muted { font-size: 9.5px; line-height: 1.3; margin: 4px 0 0; }
+
+/* ------------------------------------------------------------- 세로 폰 412×915
+   · 실제 폰(412×915)에서는 앱이 강제 가로 회전(html.forced-landscape)이라
+     위 가로 레이아웃이 그대로 90° 돌아 보인다 — 아래는 회전이 꺼진 세로 화면
+     (좁은 브라우저 창·향후 세로 지원)에서도 깨지지 않게 하는 세로 전용 규칙. */
+@media (orientation: portrait) and (max-width: 620px) {
+  html:not(.forced-landscape) #mShop .modal-card,
+  html:not(.forced-landscape) #mSettings .modal-card {
+    width: calc(var(--sw) * 0.98); max-height: calc(var(--sh) * 0.94); min-height: 0; padding: 7px 7px 5px;
+  }
+  html:not(.forced-landscape) #mShop .mhead b,
+  html:not(.forced-landscape) #mSettings .mhead b { font-size: 16px; }
+  html:not(.forced-landscape) #mShop .mhead .sub,
+  html:not(.forced-landscape) #mSettings .mhead .sub { display: none; }
+  html:not(.forced-landscape) #mShop .mhead,
+  html:not(.forced-landscape) #mSettings .mhead { min-height: 36px; padding: 5px 48px 5px 11px; }
+  html:not(.forced-landscape) #mShop .cmp-note { display: none; }
+
+  /* 상점·설정: 좌측 레일을 위쪽 2줄 그리드로 */
+  html:not(.forced-landscape) #mShop .cmp-body,
+  html:not(.forced-landscape) #mSettings .cmp-body { flex-direction: column; gap: 5px; }
+  html:not(.forced-landscape) #mShop .cmp-rail,
+  html:not(.forced-landscape) #mSettings .cmp-rail {
+    flex: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px; overflow: visible;
+  }
+  html:not(.forced-landscape) #mShop .cmp-rail .tab,
+  html:not(.forced-landscape) #mSettings .cmp-rail .tab {
+    flex-direction: column; gap: 1px; justify-content: center;
+    padding: 3px 2px; min-height: 38px; font-size: 10.5px; text-align: center;
+  }
+  html:not(.forced-landscape) #mShop .cmp-rail .tab i,
+  html:not(.forced-landscape) #mSettings .cmp-rail .tab i { font-size: 14px; width: auto; }
+  html:not(.forced-landscape) #mShop .cmp-pane,
+  html:not(.forced-landscape) #mSettings .cmp-pane { padding: 8px 9px; }
+
+  /* 상점 카드 2열 · 글씨 살짝 크게 */
+  html:not(.forced-landscape) #mShop .shop-grid.cmp-grid,
+  html:not(.forced-landscape) #mShop .pet-shop-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  html:not(.forced-landscape) #mShop .shop-item .n { font-size: 13.5px; }
+  html:not(.forced-landscape) #mShop .shop-item .p { font-size: 11.5px; }
+  html:not(.forced-landscape) #mShop .shop-item .btn { min-height: 26px; font-size: 12px; }
+  html:not(.forced-landscape) #mShop .pet-shop-card .pet-art { width: 92px; height: 104px; }
+
+  /* 설정: 카드 자연 높이 (빈 공간이 늘어나지 않게) */
+  html:not(.forced-landscape) #mSettings .set-pane { display: block; }
+  html:not(.forced-landscape) #mSettings .set-pane--cols2 { display: grid; grid-template-columns: 1fr; }
+  html:not(.forced-landscape) #mSettings .set-pane > .set-card { margin-bottom: 6px; }
+  html:not(.forced-landscape) #mSettings .set-card { padding: 7px 10px 8px; }
+  html:not(.forced-landscape) #mSettings .sec-title { font-size: 12.5px; }
+  html:not(.forced-landscape) #mSettings .field input[type="text"],
+  html:not(.forced-landscape) #mSettings .field select { min-height: 28px; font-size: 13px; }
+  html:not(.forced-landscape) #mSettings .set-cols { grid-template-columns: 1fr 1fr; }
+  html:not(.forced-landscape) #mSettings .ui-theme-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  html:not(.forced-landscape) #mSettings .theme-card small,
+  html:not(.forced-landscape) #mSettings .ui-theme-card small,
+  html:not(.forced-landscape) #mSettings .art-style-card small { display: block; font-size: 9.6px; line-height: 1.2; }
+  html:not(.forced-landscape) #mSettings .theme-card b,
+  html:not(.forced-landscape) #mSettings .ui-theme-card b,
+  html:not(.forced-landscape) #mSettings .art-style-card b { font-size: 11px; }
+  html:not(.forced-landscape) #mSettings .help-list { font-size: 10.5px; }
+}
+
+/* ----------------------------------------------------------- 태블릿 1280×800 */
+@media (min-width: 900px) and (min-height: 620px) {
+  #mShop .modal-card,
+  #mSettings .modal-card { width: min(1120px, calc(var(--sw) * 0.94)); }
+  #mShop .shop-grid.cmp-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #mShop .cmp-rail { flex-basis: 108px; }
+  #mShop .cmp-rail .tab,
+#mSettings .cmp-rail .tab { min-height: 36px; font-size: 13px; }
+  #mShop .shop-item .n { font-size: 14px; }
+  #mShop .shop-item .p { font-size: 12px; }
+  #mSettings .ui-theme-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #mSettings .theme-card b,
+  #mSettings .ui-theme-card b,
+  #mSettings .art-style-card b { font-size: 12px; }
+  #mSettings .theme-card small,
+  #mSettings .ui-theme-card small,
+  #mSettings .art-style-card small { display: block; font-size: 10px; line-height: 1.2; }
+  #mSettings .field > label { font-size: 11.5px; }
+  #mSettings .field input[type="text"],
+  #mSettings .field select { min-height: 28px; font-size: 13px; }
+}

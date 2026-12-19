@@ -1166,7 +1166,7 @@ async def main():
                 assets9 = ["pet_fairy.png", "pet_shiba.png", "pet_duck.png", "stall.png", "festival_lantern.png"]
                 ast_ok = all(requests.get(f"{BASE}/assets/{u}", timeout=30).status_code == 200 for u in assets9)
                 check("🆕 Phase9 클라이언트 배포 확인: 축제 pill·불꽃놀이 캔버스·시세/가판대 모달·펫 탭/옷장·fireworks.js(28초 47발)·에셋 5종",
-                      all(k in idx9 for k in ('id="festivalPill"', 'id="fireworksLayer"', 'id="fireworksCanvas"', 'id="mMarket"', 'id="mMe"', 'id="mePetGrid"', 'data-mtab="stall"', 'data-tab="pet"', 'id="thFest"', 'id="thMarketBtn"', '/fireworks.js'))
+                      all(k in idx9 for k in ('id="festivalPill"', 'id="fireworksLayer"', 'id="fireworksCanvas"', 'id="mMarket"', 'id="mMe"', 'id="mePetGrid"', 'data-mtab="stall"', 'data-tab="pet"', 'id="thFest"', 'id="thMarketBtn"', '/fireworks.js', 'porong_compact.css'))
                       and all(k in app9 for k in ("function openFireworks(", "function renderMarket(", "function renderMarketStall(", "function renderPetWardrobe(", "function updatePetFollow(", "function syncFestivalUi("))
                       and fw9.status_code == 200 and "PorongFireworks" in fw9.text and "LOOP_SECONDS = 28" in fw9.text and ast_ok,
                       json.dumps({"idx": len(idx9), "fw": fw9.status_code, "assets": ast_ok}))

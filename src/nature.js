@@ -5,6 +5,7 @@
    등장 위치(클라이언트)는 환경·시드로 정하고, 관찰 보상·도감 기록은 서버가 검증해 지급한다. */
 import { MAP_N, idxOf, inMap } from './terrain.js';
 import { kstDate } from './dates.js';
+import { exploreReward } from './job_buffs.js';
 
 export const CREATURE_RARITIES = {
   common: { key: 'common', label: '흔함', emoji: '🍀', color: '#6d8b4e', seed: 2, rareSeeds: 0 },
@@ -178,6 +179,9 @@ export function creatureObserve(p, map, payload, pos, now = Date.now()) {
   } else {
     repeatCapped = true;
   }
+  /* 탐험 보상 버프(탐험가 +15% · 별빛 기사 +25%): 꽃씨·희귀 씨앗 */
+  if (seeds) seeds = exploreReward(p, seeds);
+  if (rareSeeds) rareSeeds = exploreReward(p, rareSeeds);
   if (seeds) { p.mats = p.mats || {}; p.mats.seed = (p.mats.seed || 0) + seeds; }
   if (rareSeeds) p.rareSeeds = (p.rareSeeds || 0) + rareSeeds;
   return {

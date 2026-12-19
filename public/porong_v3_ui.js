@@ -251,6 +251,8 @@
   }
   function dishCard(mc, id, n, pantry) {
     const r = mc.recipes.find(x => x.id === id); if (!r) return '';
+    const sellBase = r.sellBase || 120;
+    const sellPrice = (window.PorongJobBuffs && PorongJobBuffs.dishSellPrice) ? PorongJobBuffs.dishSellPrice(S.me, sellBase) : sellBase;
     return `<div class="cook-rc pantry" data-rec="${esc(id)}">
       <canvas class="dish-ic" data-dish="${esc(id)}" data-size="54"></canvas>
       <div class="rc-main"><div class="rc-name"><b>${esc(r.name)}</b><span class="rc-n">×${n}</span></div>
@@ -258,6 +260,7 @@
         <div class="rc-acts">
           <button type="button" class="btn tiny green" data-v3="eat:${esc(id)}">😋 먹기</button>
           <button type="button" class="btn tiny" data-v3="serve:${esc(id)}">🎁 대접</button>
+          <button type="button" class="btn tiny ghost rc-sell" data-v3="sell:${esc(id)}" title="허브 요리사 +15% · 황금 드래곤 +30%">🪙 판매 ${sellPrice}</button>
         </div>
       </div></div>`;
   }
@@ -290,6 +293,7 @@
     if (a.startsWith('cooktab:')) { v3().cookTab = a.slice(8); renderCook(); return; }
     if (a.startsWith('cook:')) { send({ t: 'cook', id: a.slice(5) }); sfxPlay('click'); return; }
     if (a.startsWith('eat:')) { send({ t: 'eat_dish', id: a.slice(4) }); sfxPlay('click'); return; }
+    if (a.startsWith('sell:')) { send({ t: 'cook_sell', id: a.slice(5) }); sfxPlay('coin'); return; }
     if (a.startsWith('serve:')) { const id = a.slice(6); v3().cookServe = v3().cookServe === id ? null : id; renderCook(); return; }
     if (a === 'serveclose') { v3().cookServe = null; renderCook(); return; }
     if (a.startsWith('servenpc:')) {
@@ -634,7 +638,7 @@
      ========================================================= */
   function v3Act(a) {
     if (!a) return;
-    if (/^(cooktab:|cook:|eat:|serve|servenpc:|servefriend:)/.test(a)) return cookAct(a);
+    if (/^(cooktab:|cook:|eat:|sell:|serve|servenpc:|servefriend:)/.test(a)) return cookAct(a);
     if (/^(fleatab:|fleamanual|fleastall|barter|fleabuy:)/.test(a)) return fleaAct(a);
     if (/^(posttab:|postread:|postclaim:|postdel:|postreply|postlookup|poststamp:|postsend|postreplyoff)/.test(a)) return postAct(a);
     if (/^(capsule|capnote:)/.test(a)) return postAct(a);

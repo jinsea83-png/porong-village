@@ -29,6 +29,7 @@ function startServer() {
       ...process.env,
       PORT: String(PORT),
       DATA_DIR,
+      JOB_BUFFS: '0',
       CROP_GROW_SCALE: '0.02',
       NPC_TEST_HOOKS: '1',
       NPC_PROACTIVE_SEC: '99999',

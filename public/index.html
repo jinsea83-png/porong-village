@@ -14,6 +14,8 @@
 <title>포롱 온실 마을 — 함께 가꾸는 실시간 마을</title>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/porong_v3.css">
+<link rel="stylesheet" href="/porong_compact.css">
+<link rel="stylesheet" href="/porong_job_buffs.css">
 <script>
 /* 세로 화면(폰·좁은 창)에서는 항상 90° 돌려 가로로 보여 준다 — 세로 레이아웃 없음 */
 (function () {
@@ -93,6 +95,7 @@
             <button type="button" class="btn dice-roll" id="lobbyDice">🎲 랜덤 뽑기 <small>외형·색·직업</small></button>
             <div class="rare-badge hidden" id="lobbyRareBadge" role="status"><span>✨ 5% 히든 레어!</span> <b id="lobbyRareName"></b></div>
             <div class="job-chip" id="lobbyJobChip">직업 · <b id="lobbyJob">정원사</b></div>
+            <div class="job-buff" id="lobbyJobBuff" aria-live="polite"></div>
             <div class="opt-line" id="skinOpts"><span class="opt-label">피부</span></div>
             <div class="opt-line" id="outfitOpts"><span class="opt-label">옷</span></div>
           </div>
@@ -347,6 +350,7 @@
           <span class="me-rep" id="meRep">🏅 Lv.1 새싹 살림꾼</span>
         </div>
       </div>
+      <div class="job-buff me-buffs" id="meJobBuff"></div>
       <div class="divider"></div>
       <div class="sec-title">🐾 따라다니는 펫</div>
       <div class="pet-grid" id="mePetGrid"></div>
@@ -356,26 +360,35 @@
   </div>
 </div>
 
-<!-- ================= 모달: 상점 ================= -->
+<!-- ================= 모달: 상점 (컴팩트 · 탭 레일 + 그리드) ================= -->
 <div class="modal" id="mShop">
-  <div class="modal-card wide">
-    <div class="mhead"><b><img class="ui-ic h" src="/assets/ui_shop.png" alt=""> 상점</b><span class="sub">모의 결제 · 쿠폰</span></div>
-    <button class="x" data-close>✕</button>
-    <div class="mbody">
-      <div class="tabs" id="shopTabs">
-        <button class="tab on" data-tab="gem">✦ 별빛 충전</button>
-        <button class="tab" data-tab="coin">🪙 코인 교환</button>
-        <button class="tab" data-tab="mat">🌿 자재 구매</button>
-        <button class="tab" data-tab="buyback">🛒 오늘의 매입</button>
-        <button class="tab" data-tab="gift">🎁 선물</button>
-        <button class="tab" data-tab="fish">🎣 낚시</button>
-        <button class="tab" data-tab="pet">🐾 펫</button>
-        <button class="tab" data-tab="coupon">🎟 쿠폰</button>
+  <div class="modal-card wide cmp-card">
+    <div class="mhead cmp-head">
+      <b><img class="ui-ic h" src="/assets/ui_shop.png" alt=""> 상점</b>
+      <div class="cmp-cur" id="shopCur">
+        <span class="cc gem"><img class="ui-ic" src="/assets/ui_gem.png" alt="별빛"><b id="shopCurGem">0</b></span>
+        <span class="cc coin"><img class="ui-ic" src="/assets/ui_coin.png" alt="코인"><b id="shopCurCoin">0</b></span>
+        <span class="cc mat"><img class="ui-ic" src="/assets/ui_wood.png" alt="목재"><b id="shopCurWood">0</b><img class="ui-ic" src="/assets/ui_seed.png" alt="꽃씨"><b id="shopCurSeed">0</b><img class="ui-ic" src="/assets/ui_stone.png" alt="돌"><b id="shopCurStone">0</b></span>
       </div>
-      <div id="shopBody"></div>
+      <span class="sub cmp-note">모의 결제 · 실제 청구 없음</span>
     </div>
-    <div class="mfoot">
-      <span class="muted left">사업자등록·PG 전이라 실제 청구는 없어요. <b class="demo">테스트 모드</b></span>
+    <button class="x" data-close>✕</button>
+    <div class="mbody cmp-body">
+      <div class="cmp-rail" id="shopTabs" role="tablist" aria-label="상점 메뉴">
+        <button class="tab cmp-tab on" data-tab="gem" role="tab" aria-selected="true"><i aria-hidden="true">✦</i><span>별빛 충전</span></button>
+        <button class="tab cmp-tab" data-tab="coin" role="tab" aria-selected="false"><i aria-hidden="true">🪙</i><span>코인 교환</span></button>
+        <button class="tab cmp-tab" data-tab="mat" role="tab" aria-selected="false"><i aria-hidden="true">🌿</i><span>자재 구매</span></button>
+        <button class="tab cmp-tab" data-tab="buyback" role="tab" aria-selected="false"><i aria-hidden="true">🛒</i><span>오늘의 매입</span></button>
+        <button class="tab cmp-tab" data-tab="gift" role="tab" aria-selected="false"><i aria-hidden="true">🎁</i><span>선물</span></button>
+        <button class="tab cmp-tab" data-tab="fish" role="tab" aria-selected="false"><i aria-hidden="true">🎣</i><span>낚시</span></button>
+        <button class="tab cmp-tab" data-tab="pet" role="tab" aria-selected="false"><i aria-hidden="true">🐾</i><span>펫</span></button>
+      </div>
+      <div class="cmp-pane">
+        <div id="shopBody"></div>
+      </div>
+    </div>
+    <div class="mfoot cmp-foot">
+      <span class="muted left">사업자등록·PG 전이라 실제 청구는 없어요 · <b class="demo">테스트 모드</b></span>
       <button class="btn tiny green" id="shopReqBtn" type="button">📋 오늘의 의뢰판</button>
       <button class="btn ghost" data-close>닫기</button>
     </div>
@@ -806,223 +819,267 @@
   </div>
 </div>
 
-<!-- ================= 모달: 설정 ================= -->
+<!-- ================= 모달: 설정 (컴팩트 · 좌측 탭 레일) ================= -->
 <div class="modal" id="mSettings">
-  <div class="modal-card wide">
-    <div class="mhead"><b><img class="ui-ic h" src="/assets/ui_settings.png" alt=""> 설정</b><span class="sub">프로필 · 친구 코드 · 화면 테마 · 화풍 · UI 색감 · 날씨 · 음악 · 언어</span></div>
+  <div class="modal-card wide cmp-card">
+    <div class="mhead cmp-head">
+      <b><img class="ui-ic h" src="/assets/ui_settings.png" alt=""> 설정</b>
+      <span class="sub">프로필 · 친구 · 테마 · 날씨 · 소리 · 쿠폰</span>
+    </div>
     <button class="x" data-close>✕</button>
-    <div class="mbody">
-      <div class="friend-code-box">
-        <div class="fc-txt">
-          <label>내 친구 코드</label>
-          <b id="myFriendCode">PRG-••••</b>
-          <small class="muted">친구가 이 코드를 넣으면 내 마을에 놀러 와요.</small>
-        </div>
-        <button class="btn green" id="copyFriendCode" type="button">🔗 친구코드 복사</button>
+    <div class="mbody cmp-body cmp-settings">
+      <div class="cmp-rail set-rail" id="setTabs" role="tablist" aria-label="설정 메뉴">
+        <button class="tab cmp-tab on" data-stab="profile" role="tab" aria-selected="true"><i aria-hidden="true">😊</i><span>프로필·외형</span></button>
+        <button class="tab cmp-tab" data-stab="friend" role="tab" aria-selected="false"><i aria-hidden="true">🔗</i><span>친구·언어</span></button>
+        <button class="tab cmp-tab" data-stab="theme" role="tab" aria-selected="false"><i aria-hidden="true">🎨</i><span>테마·화풍</span></button>
+        <button class="tab cmp-tab" data-stab="world" role="tab" aria-selected="false"><i aria-hidden="true">🌦️</i><span>날씨·표시</span></button>
+        <button class="tab cmp-tab" data-stab="sound" role="tab" aria-selected="false"><i aria-hidden="true">🎵</i><span>음악·소리</span></button>
+        <button class="tab cmp-tab" data-stab="coupon" role="tab" aria-selected="false"><i aria-hidden="true">🎟</i><span>쿠폰</span></button>
+        <button class="tab cmp-tab" data-stab="etc" role="tab" aria-selected="false"><i aria-hidden="true">🎮</i><span>기타</span></button>
       </div>
-      <div class="divider"></div>
-      <div class="sec-title">프로필</div>
-      <div class="field">
-        <label for="setNick">닉네임</label>
-        <input id="setNick" type="text" maxlength="12">
-      </div>
-      <div class="field">
-        <label>직업 · 칭호</label>
-        <div class="job-chip big" id="setJobChip">직업 · <b id="setJob">정원사</b></div>
-      </div>
-      <div class="field">
-        <label for="setStyle">캐릭터 외형</label>
-        <select id="setStyle">
-          <option value="gardener">🌿 정원사</option>
-          <option value="florist">🌸 꽃지기</option>
-          <option value="traveler">🧢 나그네</option>
-          <option value="leaf">🍃 잎새</option>
-          <option value="slime">💚 새싹 슬라임</option>
-          <option value="mushroom">🍄 버섯 요정</option>
-          <option value="fox">🦊 아기 여우</option>
-        </select>
-      </div>
-      <div class="field">
-        <label>도트 캐릭터 꾸미기</label>
-        <div class="avatar-row">
-          <div class="avatar-preview"><canvas id="setPreview" width="56" height="62"></canvas></div>
-          <div class="avatar-opts">
-            <div class="opt-line" id="setSkinOpts"><span class="opt-label">피부</span></div>
-            <div class="opt-line" id="setOutfitOpts"><span class="opt-label">옷</span></div>
+
+      <!-- 😊 프로필 · 외형 -->
+      <div class="cmp-pane set-pane" data-pane="profile">
+        <section class="set-card">
+          <div class="sec-title">😊 프로필 · 외형</div>
+          <div class="set-cols">
+            <div class="field">
+              <label for="setNick">닉네임</label>
+              <input id="setNick" type="text" maxlength="12">
+            </div>
+            <div class="field">
+              <label>직업 · 칭호</label>
+              <div class="job-chip big" id="setJobChip">직업 · <b id="setJob">정원사</b></div>
+            </div>
+            <div class="field">
+              <label for="setStyle">캐릭터 외형</label>
+              <select id="setStyle">
+                <option value="gardener">🌿 정원사</option>
+                <option value="florist">🌸 꽃지기</option>
+                <option value="traveler">🧢 나그네</option>
+                <option value="leaf">🍃 잎새</option>
+                <option value="slime">💚 새싹 슬라임</option>
+                <option value="mushroom">🍄 버섯 요정</option>
+                <option value="fox">🦊 아기 여우</option>
+              </select>
+            </div>
           </div>
-        </div>
+          <div class="job-buff-box" id="setJobBuff" aria-live="polite"></div>
+          <div class="field">
+            <label>도트 캐릭터 꾸미기</label>
+            <div class="avatar-row">
+              <div class="avatar-preview"><canvas id="setPreview" width="56" height="62"></canvas></div>
+              <div class="avatar-opts">
+                <div class="opt-line" id="setSkinOpts"><span class="opt-label">피부</span></div>
+                <div class="opt-line" id="setOutfitOpts"><span class="opt-label">옷</span></div>
+              </div>
+            </div>
+          </div>
+        </section>
       </div>
 
-      <div class="divider"></div>
-      <div class="sec-title">화면 테마 / 색각 배려</div>
-      <div class="theme-grid" id="themeGrid">
-        <button class="theme-card on" data-theme="default">
-          <span class="swatches"><i style="background:#a9d68e"></i><i style="background:#8ecfe7"></i><i style="background:#f7a7c2"></i><i style="background:#d9bd8b"></i></span>
-          <b>기본</b><small>파스텔 온실 톤 · 짙은 갈색 윤곽</small>
-        </button>
-        <button class="theme-card" data-theme="cba">
-          <span class="swatches"><i style="background:#1f7fa8"></i><i style="background:#59c7e0"></i><i style="background:#f2b134"></i><i style="background:#fff3d0"></i></span>
-          <b>색각 A · 적록</b><small>파랑·시안·앰버 · 물결/점 패턴</small>
-        </button>
-        <button class="theme-card" data-theme="cbb">
-          <span class="swatches"><i style="background:#0f4f52"></i><i style="background:#ff7a59"></i><i style="background:#ffe9c4"></i><i style="background:#2b1d14"></i></span>
-          <b>색각 B · 청황</b><small>코랄·딥틸·크림 · 최진한 윤곽</small>
-        </button>
+      <!-- 🔗 친구 코드 · 언어 -->
+      <div class="cmp-pane set-pane hidden" data-pane="friend">
+        <section class="set-card">
+          <div class="sec-title">🔗 친구 코드</div>
+          <div class="friend-code-box">
+            <div class="fc-txt">
+              <label>내 친구 코드</label>
+              <b id="myFriendCode">PRG-••••</b>
+              <small class="muted">친구가 이 코드를 넣으면 내 마을에 놀러 와요.</small>
+            </div>
+            <button class="btn green" id="copyFriendCode" type="button">🔗 친구코드 복사</button>
+          </div>
+        </section>
+        <section class="set-card">
+          <div class="sec-title">🗣️ 채팅 언어</div>
+          <div class="set-line"><label for="setLang">채팅 언어</label>
+            <select id="setLang">
+              <option value="ko">🇰🇷 한국어</option>
+              <option value="en">🇬🇧 English</option>
+              <option value="ja">🇯🇵 日本語</option>
+            </select>
+          </div>
+          <div class="set-line"><label class="switch big"><input type="checkbox" id="setAuto"> 자동 번역 (받는 언어로)</label></div>
+        </section>
       </div>
 
-      <div class="divider"></div>
-      <div class="sec-title">UI 색감 / 밝기</div>
-      <div class="ui-theme-grid" id="uiThemeGrid">
-        <button class="ui-theme-card on" data-ui-theme="warm" type="button">
-          <span class="swatches"><i style="background:#dba96f"></i><i style="background:#f5dcb2"></i><i style="background:#fffbf0"></i><i style="background:#33200f"></i></span>
-          <b>따뜻한 나무</b><small>기본 · 크림 보드와 나무 프레임</small>
-        </button>
-        <button class="ui-theme-card" data-ui-theme="bright" type="button">
-          <span class="swatches"><i style="background:#d3e8db"></i><i style="background:#e9f7ee"></i><i style="background:#ffffff"></i><i style="background:#1f3328"></i></span>
-          <b>화사한 아침</b><small>밝은 톤 · 파스텔 민트 크림</small>
-        </button>
-        <button class="ui-theme-card" data-ui-theme="sage" type="button">
-          <span class="swatches"><i style="background:#b0ba9e"></i><i style="background:#d6dbc7"></i><i style="background:#f2f2e8"></i><i style="background:#3c4436"></i></span>
-          <b>눈 편한 숲</b><small>차분한 톤 · 세이지·리넨</small>
-        </button>
-        <button class="ui-theme-card" data-ui-theme="dark" type="button">
-          <span class="swatches"><i style="background:#4d3826"></i><i style="background:#5d422a"></i><i style="background:#2e2519"></i><i style="background:#ffe9c2"></i></span>
-          <b>아늑한 밤나무</b><small>다크 톤 · 밤나무 프레임</small>
-        </button>
+      <!-- 🎨 테마 · 색감 · 화풍 -->
+      <div class="cmp-pane set-pane hidden" data-pane="theme">
+        <section class="set-card">
+          <div class="sec-title">🎨 테마 · 색감 · 화풍</div>
+          <div class="set-mini">화면 테마 / 색각 배려</div>
+          <div class="theme-grid" id="themeGrid">
+            <button title="파스텔 온실 톤 · 짙은 갈색 윤곽" class="theme-card on" data-theme="default">
+              <span class="swatches"><i style="background:#a9d68e"></i><i style="background:#8ecfe7"></i><i style="background:#f7a7c2"></i><i style="background:#d9bd8b"></i></span>
+              <b>기본</b><small>파스텔 온실 톤 · 짙은 갈색 윤곽</small>
+            </button>
+            <button title="파랑·시안·앰버 · 물결/점 패턴" class="theme-card" data-theme="cba">
+              <span class="swatches"><i style="background:#1f7fa8"></i><i style="background:#59c7e0"></i><i style="background:#f2b134"></i><i style="background:#fff3d0"></i></span>
+              <b>색각 A · 적록</b><small>파랑·시안·앰버 · 물결/점 패턴</small>
+            </button>
+            <button title="코랄·딥틸·크림 · 최진한 윤곽" class="theme-card" data-theme="cbb">
+              <span class="swatches"><i style="background:#0f4f52"></i><i style="background:#ff7a59"></i><i style="background:#ffe9c4"></i><i style="background:#2b1d14"></i></span>
+              <b>색각 B · 청황</b><small>코랄·딥틸·크림 · 최진한 윤곽</small>
+            </button>
+          </div>
+          <div class="set-mini">UI 색감 / 밝기</div>
+          <div class="ui-theme-grid" id="uiThemeGrid">
+            <button title="기본 · 크림 보드와 나무 프레임" class="ui-theme-card on" data-ui-theme="warm" type="button">
+              <span class="swatches"><i style="background:#dba96f"></i><i style="background:#f5dcb2"></i><i style="background:#fffbf0"></i><i style="background:#33200f"></i></span>
+              <b>따뜻한 나무</b><small>기본 · 크림 보드와 나무 프레임</small>
+            </button>
+            <button title="밝은 톤 · 파스텔 민트 크림" class="ui-theme-card" data-ui-theme="bright" type="button">
+              <span class="swatches"><i style="background:#d3e8db"></i><i style="background:#e9f7ee"></i><i style="background:#ffffff"></i><i style="background:#1f3328"></i></span>
+              <b>화사한 아침</b><small>밝은 톤 · 파스텔 민트 크림</small>
+            </button>
+            <button title="차분한 톤 · 세이지·리넨" class="ui-theme-card" data-ui-theme="sage" type="button">
+              <span class="swatches"><i style="background:#b0ba9e"></i><i style="background:#d6dbc7"></i><i style="background:#f2f2e8"></i><i style="background:#3c4436"></i></span>
+              <b>눈 편한 숲</b><small>차분한 톤 · 세이지·리넨</small>
+            </button>
+            <button title="다크 톤 · 밤나무 프레임" class="ui-theme-card" data-ui-theme="dark" type="button">
+              <span class="swatches"><i style="background:#4d3826"></i><i style="background:#5d422a"></i><i style="background:#2e2519"></i><i style="background:#ffe9c2"></i></span>
+              <b>아늑한 밤나무</b><small>다크 톤 · 밤나무 프레임</small>
+            </button>
+          </div>
+          <div class="set-mini">화풍 (비주얼 스타일)</div>
+          <div class="art-style-grid" id="artStyleGrid">
+            <button title="기본 · 부드러운 3D 미니어처 클레이 입체감" class="art-style-card on" data-art-style="diorama" type="button">
+              <span class="swatches"><i style="background:#f0d9a8"></i><i style="background:#a2ae4e"></i><i style="background:#5aa8b4"></i><i style="background:#fff3dc"></i></span>
+              <b>3D 디오라마</b><small>기본 · 부드러운 3D 미니어처 클레이 입체감</small>
+            </button>
+            <button title="선명한 검은 윤곽선 · 깔끔한 셀 채색 아이소메트릭" class="art-style-card" data-art-style="cartoon" type="button">
+              <span class="swatches"><i style="background:#1d160f"></i><i style="background:#8fd24f"></i><i style="background:#56b6e3"></i><i style="background:#fff6e0"></i></span>
+              <b>모던 카툰 벡터</b><small>선명한 검은 윤곽선 · 깔끔한 셀 채색 아이소메트릭</small>
+            </button>
+          </div>
+        </section>
       </div>
 
-      <div class="divider"></div>
-      <div class="sec-title">🖼️ 화풍 (비주얼 스타일)</div>
-      <div class="art-style-grid" id="artStyleGrid">
-        <button class="art-style-card on" data-art-style="diorama" type="button">
-          <span class="swatches"><i style="background:#f0d9a8"></i><i style="background:#a2ae4e"></i><i style="background:#5aa8b4"></i><i style="background:#fff3dc"></i></span>
-          <b>3D 디오라마</b><small>기본 · 부드러운 3D 미니어처 클레이 입체감</small>
-        </button>
-        <button class="art-style-card" data-art-style="cartoon" type="button">
-          <span class="swatches"><i style="background:#1d160f"></i><i style="background:#8fd24f"></i><i style="background:#56b6e3"></i><i style="background:#fff6e0"></i></span>
-          <b>모던 카툰 벡터</b><small>선명한 검은 윤곽선 · 깔끔한 셀 채색 아이소메트릭</small>
-        </button>
+      <!-- 🌦️ 날씨 · 시간대 · 상단 표시 -->
+      <div class="cmp-pane set-pane hidden" data-pane="world">
+        <section class="set-card">
+          <div class="sec-title">🌦️ 날씨 · 시간대</div>
+          <div class="field two">
+            <div>
+              <label for="setWeather">마을 날씨</label>
+              <select id="setWeather">
+                <option value="auto">자동 (내 위치 실제 날씨 · 계절)</option>
+                <option value="clear">☀️ 맑음</option>
+                <option value="rain">🌧️ 비</option>
+                <option value="snow">❄️ 눈</option>
+                <option value="blossom">🌸 봄꽃 (벚꽃잎)</option>
+                <option value="autumn">🍁 가을단풍</option>
+              </select>
+            </div>
+            <div>
+              <label for="setTime">시간대 미리보기</label>
+              <select id="setTime">
+                <option value="auto">🕒 자동 (내 기기 시간)</option>
+                <option value="morning">🌅 아침</option>
+                <option value="day">☀️ 낮</option>
+                <option value="sunset">🌇 노을</option>
+                <option value="night">🌙 밤 (별·달·반딧불)</option>
+              </select>
+            </div>
+          </div>
+          <div class="weather-opt" id="weatherOptBox">
+            <div class="wo-txt">
+              <b>내 지역 실제 날씨(비·눈·맑음)를 마을에 반영할까요?</b>
+              <small>위치 좌표는 날씨 조회용으로만 쓰고 서버에 저장하지 않아요.</small>
+              <small class="wo-status" id="weatherStatus">꺼짐 · 계절 기본 날씨를 보여 줘요</small>
+            </div>
+            <div class="wo-btns">
+              <button type="button" class="btn small green" id="weatherOptIn">📍 동의하고 켜기</button>
+              <button type="button" class="btn small ghost" id="weatherOptOut" disabled>끄기</button>
+            </div>
+          </div>
+        </section>
+        <section class="set-card">
+          <div class="sec-title">🌐 상단 표시</div>
+          <div class="field">
+            <label class="switch big"><input type="checkbox" id="setConnBar" checked> 상단 접속 인원 표시</label>
+            <p class="muted conn-bar-note">끄면 왼쪽 위 접속 인원 표시를 숨겨 마을 화면을 더 넓게 볼 수 있어요. 명성·날씨 배지는 그대로 보여요.</p>
+          </div>
+        </section>
       </div>
 
-      <div class="divider"></div>
-      <div class="field two">
-        <div>
-          <label for="setLang">채팅 언어</label>
-          <select id="setLang">
-            <option value="ko">🇰🇷 한국어</option>
-            <option value="en">🇬🇧 English</option>
-            <option value="ja">🇯🇵 日本語</option>
-          </select>
-        </div>
-        <div>
-          <label class="switch big"><input type="checkbox" id="setAuto"> 자동 번역 (받는 언어로)</label>
-        </div>
+      <!-- 🎵 음악 · 효과음 -->
+      <div class="cmp-pane set-pane hidden" data-pane="sound">
+        <section class="set-card">
+          <div class="sec-title">🎵 음악 · 효과음</div>
+          <div class="set-line"><label for="setBgm">배경음악</label>
+            <select id="setBgm">
+              <option value="auto">🕒 자동 (시간·날씨에 맞춰)</option>
+              <option value="sunny">☀️ 화사한 낮 — 온실 마을</option>
+              <option value="sunset">🌇 따뜻한 노을 — 어쿠스틱</option>
+              <option value="rain">🌧️ 차분한 비 — 뮤직박스</option>
+              <option value="night">🌙 별빛 밤 — 자장가</option>
+            </select>
+          </div>
+          <div class="set-line"><label for="setBgmVol">BGM 볼륨 <b id="setBgmVolVal">60%</b></label>
+            <input id="setBgmVol" type="range" min="0" max="100" step="5" value="60">
+          </div>
+          <div class="set-line set-line--half"><label class="switch big"><input type="checkbox" id="setBgmOn" checked> 🎵 배경음악</label></div>
+          <div class="set-line set-line--half"><label class="switch big"><input type="checkbox" id="setSfxOn" checked> ✨ 효과음</label></div>
+          <div class="set-line"><label for="setSfxVol">효과음 볼륨 <b id="setSfxVolVal">70%</b></label>
+            <input id="setSfxVol" type="range" min="0" max="100" step="5" value="70">
+          </div>
+          <details class="sfx-box">
+            <summary>효과음 미리 듣기 <b>13종</b> <span aria-hidden="true">▾</span></summary>
+            <div class="sfx-preview" id="sfxPreview">
+              <button type="button" class="btn tiny ghost" data-sfx="step">👣 발걸음</button>
+              <button type="button" class="btn tiny ghost" data-sfx="harvest">🌾 수확</button>
+              <button type="button" class="btn tiny ghost" data-sfx="coin">🪙 코인</button>
+              <button type="button" class="btn tiny ghost" data-sfx="plant">🌱 심기</button>
+              <button type="button" class="btn tiny ghost" data-sfx="water">💧 물 주기</button>
+              <button type="button" class="btn tiny ghost" data-sfx="build">🔨 공사</button>
+              <button type="button" class="btn tiny ghost" data-sfx="breed">✨ 교배</button>
+              <button type="button" class="btn tiny ghost" data-sfx="fanfare">🎉 성공</button>
+              <button type="button" class="btn tiny ghost" data-sfx="stamp">📅 출석 도장</button>
+              <button type="button" class="btn tiny ghost" data-sfx="claim">🎁 미션 보상</button>
+              <button type="button" class="btn tiny ghost" data-sfx="affUp">💖 호감도 ↑</button>
+              <button type="button" class="btn tiny ghost" data-sfx="affDown">💔 호감도 ↓</button>
+              <button type="button" class="btn tiny ghost" data-sfx="toast">🔔 알림</button>
+            </div>
+          </details>
+        </section>
       </div>
 
-      <div class="divider"></div>
-      <div class="sec-title">🌐 상단 표시</div>
-      <div class="field">
-        <label class="switch big"><input type="checkbox" id="setConnBar" checked> 상단 접속 인원 표시</label>
-        <p class="muted conn-bar-note">끄면 왼쪽 위 접속 인원 표시를 숨겨 마을 화면을 더 넓게 볼 수 있어요. 명성·날씨 배지는 그대로 보여요.</p>
+      <!-- 🎟 쿠폰 -->
+      <div class="cmp-pane set-pane hidden" data-pane="coupon">
+        <section class="set-card set-card--coupon">
+          <div class="sec-title">🎟 쿠폰</div>
+          <div class="coupon-row">
+            <input id="couponInput" type="text" placeholder="쿠폰 코드 (예: PORONG)" autocomplete="off" spellcheck="false">
+            <button class="btn green" id="couponBtn" type="button">쿠폰 사용</button>
+          </div>
+          <p class="muted coupon-note">테스트 쿠폰: <b>PORONG</b> (✦50) · <b>PORONGHOME</b> (🪙200)</p>
+          <p class="muted coupon-note">쿠폰은 계정당 1회만 사용할 수 있어요.</p>
+        </section>
       </div>
 
-      <div class="divider"></div>
-      <div class="sec-title">🌦️ 날씨 · 시간대</div>
-      <div class="field two">
-        <div>
-          <label for="setWeather">마을 날씨</label>
-          <select id="setWeather">
-            <option value="auto">자동 (내 위치 실제 날씨 · 계절)</option>
-            <option value="clear">☀️ 맑음</option>
-            <option value="rain">🌧️ 비</option>
-            <option value="snow">❄️ 눈</option>
-            <option value="blossom">🌸 봄꽃 (벚꽃잎)</option>
-            <option value="autumn">🍁 가을단풍</option>
-          </select>
-        </div>
-        <div>
-          <label for="setTime">시간대 미리보기</label>
-          <select id="setTime">
-            <option value="auto">🕒 자동 (내 기기 시간)</option>
-            <option value="morning">🌅 아침</option>
-            <option value="day">☀️ 낮</option>
-            <option value="sunset">🌇 노을</option>
-            <option value="night">🌙 밤 (별·달·반딧불)</option>
-          </select>
-        </div>
+      <!-- 🎮 기타 -->
+      <div class="cmp-pane set-pane hidden" data-pane="etc">
+        <details class="set-card set-card--help">
+          <summary class="sec-title">🎮 조작 도움말 <small>펼치기</small></summary>
+          <ul class="help-list">
+            <li><b>이동</b> — 한 손가락으로 끌면 화면이 움직여요. 타일을 톡 누르면 그곳으로 걸어가요.</li>
+            <li><b>수확</b> — 나무·자재(통나무·돌·꽃씨)·온실을 톡 누르면 그 앞까지 걸어가서 수확해요. 물 건너는 못 가니 🛠 길·매립으로 다리를 놓아요.</li>
+            <li><b>확대·축소</b> — 두 손가락으로 벌리거나 오므리기, 마우스 휠, 오른쪽 ＋ / － / 전체 버튼.</li>
+            <li><b>메뉴</b> — 왼쪽 아래 🛠 공사 · 😊 감정, 오른쪽 아래 🌾 수확, 위쪽 👥 참여자 · 💬 채팅 · ⛶ 전체화면.</li>
+            <li><b>건강한 채팅</b> — 욕설·개인정보는 서버 필터가 막아요.</li>
+          </ul>
+        </details>
+        <section class="set-card">
+          <div class="sec-title">🚪 마을 나가기</div>
+          <button class="btn ghost block" id="btnLeave">🚪 마을 나가기 (입장 화면으로)</button>
+          <p class="muted">테마는 이 기기에 저장되고, 프로필은 마을 전체에 실시간으로 반영돼요.</p>
+        </section>
       </div>
-      <div class="weather-opt" id="weatherOptBox">
-        <div class="wo-txt">
-          <b>내 지역 실제 날씨(비·눈·맑음)를 마을에 반영할까요?</b>
-          <small>위치 좌표는 날씨 조회용으로만 쓰고 서버에 저장하지 않아요.</small>
-          <small class="wo-status" id="weatherStatus">꺼짐 · 계절 기본 날씨를 보여 줘요</small>
-        </div>
-        <div class="wo-btns">
-          <button type="button" class="btn small green" id="weatherOptIn">📍 동의하고 켜기</button>
-          <button type="button" class="btn small ghost" id="weatherOptOut" disabled>끄기</button>
-        </div>
-      </div>
-
-      <div class="divider"></div>
-      <div class="sec-title">🎵 음악 · 효과음</div>
-      <div class="field two">
-        <div>
-          <label for="setBgm">배경음악 (BGM)</label>
-          <select id="setBgm">
-            <option value="auto">🕒 자동 (시간·날씨에 맞춰)</option>
-            <option value="sunny">☀️ 화사한 낮 — 온실 마을</option>
-            <option value="sunset">🌇 따뜻한 노을 — 어쿠스틱</option>
-            <option value="rain">🌧️ 차분한 비 — 뮤직박스</option>
-            <option value="night">🌙 별빛 밤 — 자장가</option>
-          </select>
-        </div>
-        <div>
-          <label for="setBgmVol">BGM 볼륨 <b id="setBgmVolVal">60%</b></label>
-          <input id="setBgmVol" type="range" min="0" max="100" step="5" value="60">
-        </div>
-      </div>
-      <div class="field two">
-        <div><label class="switch big"><input type="checkbox" id="setBgmOn" checked> 🎵 배경음악 켜기</label></div>
-        <div><label class="switch big"><input type="checkbox" id="setSfxOn" checked> ✨ 효과음 켜기</label></div>
-      </div>
-      <div class="field">
-        <label for="setSfxVol">효과음 볼륨 <b id="setSfxVolVal">70%</b></label>
-        <input id="setSfxVol" type="range" min="0" max="100" step="5" value="70">
-      </div>
-      <div class="field">
-        <label>효과음 미리 듣기</label>
-        <div class="sfx-preview" id="sfxPreview">
-          <button type="button" class="btn tiny ghost" data-sfx="step">👣 발걸음</button>
-          <button type="button" class="btn tiny ghost" data-sfx="harvest">🌾 수확</button>
-          <button type="button" class="btn tiny ghost" data-sfx="coin">🪙 코인</button>
-          <button type="button" class="btn tiny ghost" data-sfx="plant">🌱 심기</button>
-          <button type="button" class="btn tiny ghost" data-sfx="water">💧 물 주기</button>
-          <button type="button" class="btn tiny ghost" data-sfx="build">🔨 공사</button>
-          <button type="button" class="btn tiny ghost" data-sfx="breed">✨ 교배</button>
-          <button type="button" class="btn tiny ghost" data-sfx="fanfare">🎉 성공</button>
-          <button type="button" class="btn tiny ghost" data-sfx="stamp">📅 출석 도장</button>
-          <button type="button" class="btn tiny ghost" data-sfx="claim">🎁 미션 보상</button>
-          <button type="button" class="btn tiny ghost" data-sfx="affUp">💖 호감도 ↑</button>
-          <button type="button" class="btn tiny ghost" data-sfx="affDown">💔 호감도 ↓</button>
-          <button type="button" class="btn tiny ghost" data-sfx="toast">🔔 알림</button>
-        </div>
-      </div>
-
-      <div class="divider"></div>
-      <div class="sec-title">조작 도움말</div>
-      <ul class="help-list">
-        <li><b>이동</b> — 한 손가락으로 끌면 화면이 움직여요. 타일을 톡 누르면 그곳으로 걸어가요.</li>
-        <li><b>수확</b> — 나무·자재(통나무·돌·꽃씨)·온실을 톡 누르면 그 앞까지 걸어가서 수확해요. 물 건너는 못 가니 🛠 길·매립으로 다리를 놓아요.</li>
-        <li><b>확대·축소</b> — 두 손가락으로 벌리거나 오므리기, 마우스 휠, 오른쪽 ＋ / － / 전체 버튼.</li>
-        <li><b>메뉴</b> — 왼쪽 아래 🛠 공사 · 😊 감정, 오른쪽 아래 🌾 수확, 위쪽 👥 참여자 · 💬 채팅 · ⛶ 전체화면.</li>
-        <li><b>건강한 채팅</b> — 욕설·개인정보는 서버 필터가 막아요.</li>
-      </ul>
-
-      <div class="divider"></div>
-      <button class="btn ghost block" id="btnLeave">🚪 마을 나가기 (입장 화면으로)</button>
-      <p class="muted">테마는 이 기기에 저장되고, 프로필은 마을 전체에 실시간으로 반영돼요.</p>
     </div>
     <div class="mfoot">
+      <span class="muted left" id="setFoot">설정은 이 기기와 내 마을에 바로 저장돼요.</span>
       <button class="btn ghost" data-close>닫기</button>
       <button class="btn green" id="setSave">저장</button>
     </div>
@@ -1042,6 +1099,7 @@
 
 <script src="/fireworks.js"></script>
 <script src="/porong_v3_art.js"></script>
+<script src="/porong_job_buffs.js"></script>
 <script src="/app.js"></script>
 <script src="/porong_v3_ui.js"></script>
 </body>

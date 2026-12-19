@@ -10,6 +10,7 @@ import {
   V3_LOTS, isV3CourtTile
 } from './terrain.js';
 import { checkChat, translate, LANGS } from './filter.js';
+import * as jobBuffs from './job_buffs.js';
 import { kstDate, kstWeekKey, kstMinutes } from './dates.js';
 import {
   GIFT_ITEMS, GIFT_ORDER, CRAFT_GIFT_ITEMS, CRAFT_GIFT_ORDER, ALL_GIFT_ITEMS, NPC_TEMPLATES, TIERS, PARTY_COST, PARTY_BOOST,
@@ -60,7 +61,7 @@ import { giveNpcFishGift, templateOf, giveNpcDishGift } from './npc.js';
 import {
   COOK_CONFIG, COOK_RECIPES, COOK_BY_ID, COOK_CATEGORIES, COOK_CATEGORY_ORDER, COOK_TIERS, BUFF_TYPES, BUFF_ORDER, SPOT_KINDS, SPOT_RULES,
   ensureCooking, cookingView, cookingMeta, cookDish, eatDish, findNearbySpot, harvestBuffTick, fishZoneMul, marketBuffMul,
-  dishNpcServeInfo, serveDishFriend, markTreatRead, activeBuffsView, buffPct
+  dishNpcServeInfo, serveDishFriend, markTreatRead, activeBuffsView, buffPct, sellDish
 } from './cooking.js';
 import {
   FLEA, BARTER_ITEMS, BARTER_BY_ID, fleaMeta, fleaView, fleaStatus, fleaTick, fleaCheer, fleaManualStart,
@@ -563,6 +564,7 @@ export function meView(p) {
     },
     friendCode: p.friendCode || null,
     job: p.job || JOB_POOL[0],
+    jobBuff: jobBuffs.jobBuffView(p),
     autoTranslate: p.autoTranslate,
     gems: p.gems, coins: p.coins, mats: p.mats, rare: p.rare,
     shopBuyback: shopBuybackView(p),
@@ -869,7 +871,7 @@ export function gather(p, r, idx, pos, owner) {
   const chk = checkWalkHarvestOn(o.map, pos, [[x, y]], standNeighbors(x, y));
   if (!chk.ok) return chk;
   const kind = o.map.nodes[key];
-  const n = 1 + crypto.randomInt(0, 3);
+  const n = 1 + crypto.randomInt(0, 3) + jobBuffs.gatherMatBonus(p, kind);
   addMats(p, kind, n);
   bumpMission(p, 'gather');
   const repRes = addRep(p, REP_POINTS.gather, 'gather');
@@ -906,8 +908,8 @@ export function harvestTree(p, r, idx, pos, owner) {
   if (!chk.ok) return chk;
 
   const fruit = hash2(x, y, 91) > 0.5; // 클라이언트의 사과나무/참나무 판정과 같은 식
-  const wood = 2 + crypto.randomInt(0, 3);
-  const coins = fruit ? 6 + crypto.randomInt(0, 5) : 4 + crypto.randomInt(0, 4);
+  const wood = 2 + crypto.randomInt(0, 3) + jobBuffs.treeWoodBonus(p);
+  const coins = jobBuffs.coinGain(p, fruit ? 6 + crypto.randomInt(0, 5) : 4 + crypto.randomInt(0, 4));
   const seed = fruit ? 1 + crypto.randomInt(0, 2) : 0;
   addMats(p, 'wood', wood);
   p.coins += coins;
@@ -937,7 +939,7 @@ export function harvest(p, r, pos) {
   const chk = checkWalkHarvest(p, pos, GH, greenhouseStands());
   if (!chk.ok) return chk;
   p.harvestAt = now + CONFIG.harvestCooldownMs;
-  const coins = 40;
+  const coins = jobBuffs.coinGain(p, 40);
   p.coins += coins;
   const give = { wood: 9, seed: 8, stone: 8 };
   Object.entries(give).forEach(([k, v]) => addMats(p, k, v));
@@ -949,7 +951,7 @@ export function harvest(p, r, pos) {
     ok: true,
     events: [
       { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
-      { toPlayer: p.id, msg: { t: 'toast', text: `🌾 온실 수확! 🪙40 · 🪵9 🌸8 🪨8`, kind: 'good' } },
+      { toPlayer: p.id, msg: { t: 'toast', text: `🌾 온실 수확! 🪙${coins} · 🪵9 🌸8 🪨8`, kind: 'good' } },
       { toPlace: p.id, msg: { t: 'fx', ownerId: p.id, kind: 'harvest', by: p.nick } },
       ...repEvents(p, repRes)
     ]
@@ -1102,7 +1104,7 @@ function rewardText(r) {
 
 function grantReward(p, r) {
   if (!r) return;
-  if (r.coins) p.coins += r.coins;
+  if (r.coins) p.coins += jobBuffs.coinGain(p, r.coins);
   if (r.gems) p.gems = (p.gems || 0) + r.gems;
   for (const [k, v] of Object.entries(r.mats || {})) addMats(p, k, v);
 }
@@ -1202,16 +1204,17 @@ export function claimMission(p, kind, id) {
   if (bucket.claimed[def.id]) return { ok: false, error: '이미 보상을 받은 미션이에요.' };
   if ((bucket.prog[def.id] || 0) < def.goal) return { ok: false, error: '아직 목표를 다 채우지 못했어요.' };
   bucket.claimed[def.id] = true;
-  grantReward(p, def.reward);
+  const reward = jobBuffs.scaleMissionReward(p, def.reward);
+  grantReward(p, reward);
   const repRes = addRep(p, REP_POINTS.mission_claim, 'mission_claim');
   saveSoon();
   return {
     ok: true,
-    reward: def.reward,
+    reward,
     events: [
       { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
       { toPlayer: p.id, msg: { t: 'missions', missions: missionsView(p) } },
-      { toPlayer: p.id, msg: { t: 'toast', text: `📋 ${def.label} 완료! ${rewardText(def.reward)}`, kind: 'good' } },
+      { toPlayer: p.id, msg: { t: 'toast', text: `📋 ${def.label} 완료! ${rewardText(reward)}`, kind: 'good' } },
       ...repEvents(p, repRes)
     ]
   };
@@ -1225,7 +1228,7 @@ export function checkIn(p) {
   if (att.last === today) return { ok: false, code: 'attend-done', error: '오늘은 이미 출석 도장을 찍었어요.' };
   att.count += 1;
   att.last = today;
-  const reward = attendReward(att.count);
+  const reward = jobBuffs.scaleMissionReward(p, attendReward(att.count));
   grantReward(p, reward);
   const repRes = addRep(p, REP_POINTS.checkin, 'checkin');
   saveSoon();
@@ -1359,23 +1362,29 @@ export function speedUpCrop(p, r, plotIdx, pos) {
 function harvestOnePlot(p, g, idx, now = Date.now()) {
   const pl = g.plots[idx];
   const c = plantInfoOf(pl.crop) || CROPS.basil;
-  /* 수확 보너스: 물 2회 → +1 · 어울리는 온실 프리셋 → +1 · 친구의 품앗이 물주기 → +1 (작물이 죽지는 않는다 — 보너스만 달라진다) */
+  /* 수확 보너스: 물 2회 → +1 · 어울리는 온실 프리셋 → +1 · 친구의 품앗이 물주기 → +1 (작물이 죽지는 않는다 — 보너스만 달라진다)
+     + 직업 패시브: 온실 관리인 +1 · 히든 레어 달빛 요정 수확량 +25% */
   const waterBonus = (pl.waters || 0) >= MAX_WATERS ? 1 : 0;
   const presetBonus = !!(c.preferred && g.preset === c.preferred);
   const coopBonus = pl.helped ? 1 : 0;
-  const cropCount = 1 + waterBonus + (presetBonus ? 1 : 0) + coopBonus;
+  const keeperBonus = jobBuffs.greenhouseHarvestBonus(p);
+  const harvestGain = jobBuffs.harvestGainFor(p, 1 + waterBonus + (presetBonus ? 1 : 0) + coopBonus + keeperBonus);
+  const cropCount = harvestGain.count;
+  const moonBonus = harvestGain.bonus;
   g.plots[idx] = null;
   let rewardTextStr = '';
   const coinsGained = {};
   const matsGained = {};
   if (c.rare) {
-    p.coins += c.rewardCoins || 0;
-    coinsGained.coins = c.rewardCoins || 0;
-    rewardTextStr = `🪙${c.rewardCoins || 0}`;
+    const rareCoins = jobBuffs.coinGain(p, c.rewardCoins || 0);
+    p.coins += rareCoins;
+    coinsGained.coins = rareCoins;
+    rewardTextStr = `🪙${rareCoins}`;
   } else {
     grantReward(p, c.reward);
-    rewardTextStr = rewardText(c.reward);
-    if (c.reward.coins) coinsGained.coins = (coinsGained.coins || 0) + c.reward.coins;
+    const coinsOut = jobBuffs.coinGain(p, c.reward.coins || 0);
+    rewardTextStr = rewardText({ ...c.reward, coins: coinsOut });
+    if (coinsOut) coinsGained.coins = (coinsGained.coins || 0) + coinsOut;
     if (c.reward.gems) coinsGained.gems = (coinsGained.gems || 0) + c.reward.gems;
     for (const [k, v] of Object.entries(c.reward.mats || {})) matsGained[k] = (matsGained[k] || 0) + v;
   }
@@ -1384,11 +1393,15 @@ function harvestOnePlot(p, g, idx, now = Date.now()) {
   const hbCrop = harvestBuffTick(p);
   if (hbCrop.bonus) addCrop(p, c.key, 1);
   const totalCrop = cropCount + (hbCrop.bonus ? 1 : 0);
+  /* 온실 수확 희귀 씨앗: 기본 + 온실 관리인 +10%p → 달빛 요정 ×1.25 */
+  const seedChance = jobBuffs.greenhouseRareSeedChance(p);
+  const rareSeedDrop = (seedChance > 0 && crypto.randomInt(0, 10000) < seedChance * 100) ? 1 : 0;
+  if (rareSeedDrop) p.rareSeeds = (p.rareSeeds || 0) + rareSeedDrop;
   bumpMission(p, 'harvest');
   bumpMission(p, 'gather');
   const repRes = addRep(p, REP_POINTS.harvest_crop, 'harvest_crop');
   const xpRes = addGreenhouseXp(p, 'harvest');
-  return { crop: c.key, info: c, count: totalCrop, waterBonus: !!waterBonus, presetBonus, coopBonus: !!coopBonus, buffBonus: !!hbCrop.bonus, rewardTextStr, coinsGained, matsGained, repRes, xpRes, now };
+  return { crop: c.key, info: c, count: totalCrop, waterBonus: !!waterBonus, presetBonus, coopBonus: !!coopBonus, buffBonus: !!hbCrop.bonus, keeperBonus, moonBonus, rareSeedDrop, rewardTextStr, coinsGained, matsGained, repRes, xpRes, now };
 }
 
 export function harvestCrop(p, r, plotIdx, pos) {
@@ -1405,11 +1418,12 @@ export function harvestCrop(p, r, plotIdx, pos) {
   const h = harvestOnePlot(p, g, idx, Date.now());
   const c = h.info;
   const waterBonus = h.waterBonus, presetBonus = h.presetBonus, coopBonus = h.coopBonus, hbCrop = { bonus: h.buffBonus };
+  const keeperBonus = h.keeperBonus || 0, moonBonus = h.moonBonus || 0, rareSeedDrop = h.rareSeedDrop || 0;
   const totalCrop = h.count;
   const xpRes = h.xpRes, repRes = h.repRes;
   saveSoon();
   const pr = GH_PRESETS[c.preferred];
-  const bonusTxt = `${waterBonus ? ' · 물 2회 보너스 💧' : ''}${presetBonus ? ` · ${pr ? pr.emoji + ' ' + pr.name : '온실 환경'} 보너스 ✨` : ''}${coopBonus ? ' · 품앗이 물 보너스 🤝' : ''}${hbCrop.bonus ? ' · 🍲 풍년 버프 보너스 +1' : ''}`;
+  const bonusTxt = `${waterBonus ? ' · 물 2회 보너스 💧' : ''}${presetBonus ? ` · ${pr ? pr.emoji + ' ' + pr.name : '온실 환경'} 보너스 ✨` : ''}${coopBonus ? ' · 품앗이 물 보너스 🤝' : ''}${keeperBonus ? ' · 🪴 온실 관리인 +1' : ''}${moonBonus ? ` · 🌙 달빛 요정 +${moonBonus}` : ''}${hbCrop.bonus ? ' · 🍲 풍년 버프 보너스 +1' : ''}${rareSeedDrop ? ' · 🌰 희귀 씨앗 +1' : ''}`;
   return {
     ok: true,
     crop: c.key,
@@ -1458,7 +1472,7 @@ export function harvestAllCrops(p, r, pos) {
     rewardSum.coins += h.coinsGained.coins || 0;
     rewardSum.gems += h.coinsGained.gems || 0;
     for (const [k, v] of Object.entries(h.matsGained || {})) rewardSum.mats[k] = (rewardSum.mats[k] || 0) + v;
-    harvested.push({ plot: idx, crop: h.crop, name: h.info.name, emoji: h.info.emoji, count: h.count, waterBonus: h.waterBonus, presetBonus: h.presetBonus, coopBonus: h.coopBonus, buffBonus: h.buffBonus, rewardText: h.rewardTextStr });
+    harvested.push({ plot: idx, crop: h.crop, name: h.info.name, emoji: h.info.emoji, count: h.count, waterBonus: h.waterBonus, presetBonus: h.presetBonus, coopBonus: h.coopBonus, buffBonus: h.buffBonus, keeperBonus: h.keeperBonus, moonBonus: h.moonBonus, rareSeedDrop: h.rareSeedDrop, rewardText: h.rewardTextStr });
     repResults.push(h.repRes);
     lastXp = h.xpRes;
     if (h.xpRes.leveledUp) xpEvents.push(...ghXpEvents(p, h.xpRes));
@@ -1570,16 +1584,17 @@ export function craftGift(p, r, id, pos) {
   }
   for (const [k, need] of Object.entries(recipe.recipe)) g.crops[k] = (g.crops[k] || 0) - need;
   const item = CRAFT_GIFT_ITEMS[recipe.id];
+  const craftBonus = jobBuffs.craftBonusQty(p);
   p.gifts = p.gifts || {};
-  p.gifts[item.id] = (p.gifts[item.id] || 0) + 1;
+  p.gifts[item.id] = (p.gifts[item.id] || 0) + 1 + craftBonus;
   bumpMission(p, 'craft');
   const xpRes = addGreenhouseXp(p, 'craft');
   saveSoon();
   const view = gardenView(p).recipes.find(x => x.id === recipe.id);
   const lovers = (view.lovers || []).map(n => n.name);
   const msg = item.id === 'rainbow_wreath'
-    ? `🌈 ${item.name} 완성! 모든 주민이 최애로 여겨요!`
-    : `🎁 ${item.name} 완성! ${lovers.length ? lovers.join('·') + ' 님이 좋아해요!' : '주민에게 선물해 보세요!'}`;
+    ? `🌈 ${item.name} 완성! 모든 주민이 최애로 여겨요!${craftBonus ? ' · ⚗️ 연금술사 제작 +1' : ''}`
+    : `🎁 ${item.name} 완성! ${lovers.length ? lovers.join('·') + ' 님이 좋아해요!' : '주민에게 선물해 보세요!'}${craftBonus ? ' · ⚗️ 연금술사 제작 +1' : ''}`;
   const events = [
     { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
     { toPlayer: p.id, msg: { t: 'garden', garden: gardenView(p) } },
@@ -1690,7 +1705,7 @@ export function farmPlant(p, r, idx, cropKey, pos) {
   if (p.coins < c.coins) return { ok: false, error: `온실 코인이 부족해요. (필요 🪙${c.coins})` };
   p.mats.seed -= c.seed; p.coins -= c.coins;
   const now = Date.now();
-  const growMs = farmGrowMs(c.key);
+  const growMs = jobBuffs.farmGrowMsFor(p, farmGrowMs(c.key));
   farm[idx] = { crop: c.key, at: now, growMs, readyAt: now + growMs, planted: true, regrow: false };
   bumpMission(p, 'plant');
   saveSoon();
@@ -1724,7 +1739,11 @@ export function farmHarvest(p, r, idx, pos, weather, owner) {
   /* 야외 밭은 날씨 영향을 받는다 — 비 오는 날엔 물 보너스로 작물 +1 · 코인 +5 (가벼운 효과) · 친구의 품앗이 물주기 → +1 */
   const rainBonus = weather === 'rain';
   const coopBonus = f.helped ? 1 : 0;
-  const count = (rainBonus ? 2 : 1) + coopBonus, coins = rainBonus ? 20 : 15, seed = 1;
+  const baseCount = (rainBonus ? 2 : 1) + coopBonus;
+  /* 직업 패시브: 히든 레어 달빛 요정 수확량 +25% (분수 누적) */
+  const harvestGain = jobBuffs.harvestGainFor(p, baseCount);
+  const count = harvestGain.count, moonBonus = harvestGain.bonus;
+  const coins = jobBuffs.coinGain(p, rainBonus ? 20 : 15), seed = 1;
   addCrop(p, c.key, count);
   /* Phase 11: 🍳 '풍년' 버프 게이지 */
   const hbFarm = harvestBuffTick(p);
@@ -1734,16 +1753,16 @@ export function farmHarvest(p, r, idx, pos, weather, owner) {
   addMats(p, 'seed', seed);
   bumpMission(p, 'harvest');
   const repRes = addRep(p, REP_POINTS.farm_harvest, 'farm_harvest');
-  const regrowMs = farmRegrowMs(c.key);
+  const regrowMs = jobBuffs.farmGrowMsFor(o, farmRegrowMs(c.key));
   farm[idx] = { crop: c.key, at: now, growMs: regrowMs, readyAt: now + regrowMs, planted: false, regrow: true };
   saveSoon();
   return {
-    ok: true, crop: c.key, count: totalFarmCount, coins, seed, rainBonus, coopBonus: !!coopBonus, byOwner: o.id !== p.id, buffBonus: !!hbFarm.bonus,
+    ok: true, crop: c.key, count: totalFarmCount, coins, seed, rainBonus, coopBonus: !!coopBonus, byOwner: o.id !== p.id, buffBonus: !!hbFarm.bonus, moonBonus,
     events: [
       { toPlace: o.id, msg: { t: 'fx', ownerId: o.id, kind: 'farm', idx, x, y, crop: c.key, count: totalFarmCount, coins, seed, rainBonus, by: p.nick } },
       { toPlace: o.id, msg: { t: 'farm', ownerId: o.id, farm } },
       { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
-      { toPlayer: p.id, msg: { t: 'toast', text: `${c.emoji} 밭 ${c.name} 수확! ${c.emoji}+${totalFarmCount} 🪙+${coins} 🌸+${seed}${rainBonus ? ' · 🌧️ 비 오는 날 물 보너스!' : ''}${coopBonus ? ' · 🤝 품앗이 물 보너스 +1!' : ''}${hbFarm.bonus ? ' · 🍲 풍년 버프 보너스 +1!' : ''}${o.id !== p.id ? ` · 🤝 ${o.nick}님 마을 도와주기` : ''} · 다시 자라요`, kind: 'good' } },
+      { toPlayer: p.id, msg: { t: 'toast', text: `${c.emoji} 밭 ${c.name} 수확! ${c.emoji}+${totalFarmCount} 🪙+${coins} 🌸+${seed}${rainBonus ? ' · 🌧️ 비 오는 날 물 보너스!' : ''}${coopBonus ? ' · 🤝 품앗이 물 보너스 +1!' : ''}${moonBonus ? ` · 🌙 달빛 요정 +${moonBonus}` : ''}${hbFarm.bonus ? ' · 🍲 풍년 버프 보너스 +1!' : ''}${o.id !== p.id ? ` · 🤝 ${o.nick}님 마을 도와주기` : ''} · 다시 자라요`, kind: 'good' } },
       ...repEvents(p, repRes)
     ]
   };
@@ -1811,11 +1830,14 @@ export function shopBuybackView(p, now = Date.now()) {
   const level = Math.max(1, Number(p.rep?.level) || 1);
   const bonusPct = Math.max(0, (level - 1) * 10);
   const bonusCoins = Math.round(item.basePrice * bonusPct / 100);
+  const preJobPrice = item.basePrice + bonusCoins;
+  /* 씨앗 상인(+10%) · 황금 드래곤(+30%) 판매가·코인 획득 버프 */
+  const price = jobBuffs.saleCoins(p, preJobPrice);
   const sb = p.shopBuyback || {};
   const soldToday = sb.date === kstDate(new Date(now)) ? (sb.sold || 0) : 0;
   return {
     date: kstDate(new Date(now)), ...item,
-    level, bonusPct, bonusCoins, price: item.basePrice + bonusCoins,
+    level, bonusPct, bonusCoins, preJobPrice, price, jobBonusPct: Math.round((jobBuffs.saleMul(p) * jobBuffs.coinGainMul(p) - 1) * 100),
     owned: (p.garden?.crops?.[item.key]) || 0,
     soldToday,
     resetsAt: (() => { const ds = kstDate(new Date(now)); const [y, m, d] = ds.split('-').map(Number); return Date.UTC(y, m - 1, d + 1, 0, 0, 0) - 9 * 3600 * 1000; })()
@@ -1879,7 +1901,7 @@ export function shop(p, r, action, arg) {
       ok: true, sold: { key: view.key, name: view.name, basePrice: view.basePrice, bonusPct: view.bonusPct, price: view.price }, events: [
         { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
         { toPlayer: p.id, msg: { t: 'garden', garden: gardenView(p) } },
-        { toPlayer: p.id, msg: { t: 'toast', text: `🛒 ${view.emoji} ${view.name} 1개 매입! 🪙+${view.price} (기본 ${view.basePrice} + 🏅Lv.${view.level} 보너스 +${view.bonusPct}%)`, kind: 'good' } }
+        { toPlayer: p.id, msg: { t: 'toast', text: `🛒 ${view.emoji} ${view.name} 1개 매입! 🪙+${view.price} (기본 ${view.basePrice} + 🏅Lv.${view.level} 보너스 +${view.bonusPct}%${view.jobBonusPct ? ` + 버프 +${view.jobBonusPct}%` : ''})`, kind: 'good' } }
       ]
     };
   }
@@ -1992,18 +2014,19 @@ export function greet(p, r, fromId) {
   run.greets += 1;
   run.greetedBy.push(p.id);
   addMats(p, matKind, matN);
-  p.coins += coinForHost;
+  const hostCoins = jobBuffs.coinGain(p, coinForHost);
+  p.coins += hostCoins;
   if (sender.scout.daily.coin < CONFIG.dailyDispatchCoin) {
     const give = Math.min(coinForSender, CONFIG.dailyDispatchCoin - sender.scout.daily.coin);
     sender.scout.daily.coin += give;
-    sender.coins += give;
+    sender.coins += jobBuffs.coinGain(sender, give);
   }
   saveSoon();
   return {
     ok: true,
     events: [
       { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
-      { toPlayer: p.id, msg: { t: 'toast', text: `👋 ${sender.nick}의 소식꾼과 인사! ${MAT_INFO[matKind].icon}+${matN} 🪙+${coinForHost}`, kind: 'good' } },
+      { toPlayer: p.id, msg: { t: 'toast', text: `👋 ${sender.nick}의 소식꾼과 인사! ${MAT_INFO[matKind].icon}+${matN} 🪙+${hostCoins}`, kind: 'good' } },
       { toPlayer: p.id, msg: { t: 'village', village: villageView(r, p.id) } },
       { toPlayer: sender.id, msg: { t: 'you', me: meView(sender) } },
       { toPlayer: sender.id, msg: { t: 'scout-greeted', fromNick: p.nick, greets: run.greets, coin: coinForSender } },
@@ -2138,7 +2161,8 @@ export function tick() {
         const matsWanted = 12 + crypto.randomInt(0, 17);
         const coinGive = Math.min(coinsWanted, Math.max(0, CONFIG.dailyDispatchCoin - p.scout.daily.coin));
         p.scout.daily.coin += coinGive;
-        p.coins += coinGive;
+        const coinGiveOut = jobBuffs.coinGain(p, coinGive);
+        p.coins += coinGiveOut;
 
         const matBudget = Math.max(0, CONFIG.dailyDispatchMat - p.scout.daily.mat);
         const matGive = Math.min(matsWanted, matBudget);
@@ -2159,7 +2183,7 @@ export function tick() {
           greets: run.greets,
           rumor: RUMORS[crypto.randomInt(0, RUMORS.length)],
           preset: r.players[run.toId]?.preset || 'river',
-          reward: { coins: coinGive, mats: split, rare }
+          reward: { coins: coinGiveOut, mats: split, rare }
         };
         p.scout.news = [...(p.scout.news || []), news].slice(-8);
         p.scout.run = null;
@@ -2169,7 +2193,7 @@ export function tick() {
         events.push({ room: r.code, toPlayer: p.id, msg: { t: 'scout-returned', news } });
         events.push({
           room: r.code, toPlayer: p.id,
-          msg: { t: 'toast', text: `🏠 소식꾼 귀환! ${run.toNick} 마을 소식과 🪙${coinGive} · 자재 ${matGive}${rare ? ' · 💠희귀' : ''}`, kind: 'good' }
+          msg: { t: 'toast', text: `🏠 소식꾼 귀환! ${run.toNick} 마을 소식과 🪙${coinGiveOut} · 자재 ${matGive}${rare ? ' · 💠희귀' : ''}`, kind: 'good' }
         });
         const target = r.players[run.toId];
         if (target) events.push({ room: r.code, toPlayer: target.id, msg: { t: 'village', village: villageView(r, target.id) } });
@@ -2245,8 +2269,8 @@ export function rodAction(p, r, action) {
 export function fishCast(p, r, pos, env = {}) {
   const out = fishCastStart(p, pos, env);
   if (!out.ok) return out;
-  /* Phase 11: 🍳 '행운의 낚시' 버프 — 성공 구간 확대 */
-  const zMul = fishZoneMul(p);
+  /* Phase 11: 🍳 '행운의 낚시' 버프 + 물길지기(낚시 성공률 +15%) — 성공 구간 확대 */
+  const zMul = fishZoneMul(p) * jobBuffs.fishingSuccessMul(p);
   if (zMul > 1) {
     out.cast.zoneHalf = Math.min(0.34, Math.round(out.cast.zoneHalf * zMul * 1000) / 1000);
     if (p.fishing && p.fishing.cast) p.fishing.cast.zoneHalf = out.cast.zoneHalf;
@@ -2576,15 +2600,18 @@ export function stallUnlistMsg(p, r, id) {
 export function stallBuyMsg(owner, buyer, listingId, qty, ownerRoomCode) {
   const out = stallBuy(owner, buyer, listingId, qty);
   if (!out.ok) return out;
-  /* Phase 11: 🍳 '시세 호황' 버프 — 판매자(가판대 주인) 코인 추가 */
-  const buffCoins = Math.round(out.total * (marketBuffMul(owner) - 1));
-  if (buffCoins > 0) { owner.coins = (owner.coins || 0) + buffCoins; out.total += buffCoins; out.buffCoins = buffCoins; out.sellerCoins = owner.coins; }
+  /* Phase 11: 🍳 '시세 호황' 버프 — 판매자(가판대 주인) 코인 추가 (씨앗 상인·황금 드래곤 보정은 stallBuy 안에서 반영) */
+  const paid = out.paid ?? out.total;
+  const sellerBase = out.sellerTotal ?? out.total;
+  const buffCoins = Math.round(sellerBase * (marketBuffMul(owner) - 1));
+  if (buffCoins > 0) { owner.coins = (owner.coins || 0) + buffCoins; out.buffCoins = buffCoins; out.sellerCoins = owner.coins; }
+  out.total = sellerBase + buffCoins;
   saveSoon();
   const boostTxt = out.boosted ? ` ×${out.mult}` : '';
   const events = [
     { toPlayer: buyer.id, msg: { t: 'you', me: meView(buyer) } },
     { toPlayer: buyer.id, msg: { t: 'market', market: marketView(), daily: marketDailyView(buyer) } },
-    { toPlayer: buyer.id, msg: { t: 'toast', text: `🧺 ${owner.nick}님 가판대에서 ${out.item.emoji} ${out.item.name} ×${out.count} 구매! 🪙-${out.total - buffCoins}${boostTxt}`, kind: 'good' } },
+    { toPlayer: buyer.id, msg: { t: 'toast', text: `🧺 ${owner.nick}님 가판대에서 ${out.item.emoji} ${out.item.name} ×${out.count} 구매! 🪙-${paid}${boostTxt}`, kind: 'good' } },
     { toPlayer: owner.id, room: ownerRoomCode, msg: { t: 'you', me: meView(owner) } },
     { toPlayer: owner.id, room: ownerRoomCode, msg: { t: 'toast', text: `🧺 가판대 판매! ${out.buyerNick} 님이 ${out.item.emoji} ${out.item.name} ×${out.count}을(를) 샀어요 · 🪙+${out.total}${buffCoins ? ` (시세 호황 +${buffCoins})` : ''}`, kind: 'good' } }
   ];
@@ -2717,6 +2744,23 @@ export function eatDishMsg(p, r, id, pos, decor, now = Date.now()) {
   };
 }
 
+/** 🍳 요리 판매 — 보관함의 요리를 코인으로 (허브 요리사 +15% · 황금 드래곤 +30%) */
+export function sellDishMsg(p, r, id, now = Date.now()) {
+  const out = sellDish(p, id, now);
+  if (!out.ok) return out;
+  saveSoon();
+  const rc = out.recipe;
+  const buffPct = Math.round((jobBuffs.dishSellMul(p) - 1) * 100);
+  return {
+    ok: true, ...out,
+    events: [
+      { toPlayer: p.id, msg: { t: 'you', me: meView(p) } },
+      { toPlayer: p.id, msg: { t: 'cooking', cooking: cookingView(p, now) } },
+      { toPlayer: p.id, msg: { t: 'toast', text: `🪙 ${rc.emoji} ${rc.name} 판매! 🪙+${out.coins}${buffPct ? ` (판매가 +${buffPct}%)` : ''}`, kind: 'good' } }
+    ]
+  };
+}
+
 /** 🍳 주민 NPC에게 요리 대접 */
 export function serveNpcDishMsg(p, r, npcId, id, pos, now = Date.now()) {
   const recipe = COOK_BY_ID[String(id || '')];
@@ -2815,9 +2859,11 @@ export function fleaExchangeMsg(seller, buyer, id, owner, sellerRoomCode, buyerR
 export function fleaBuyMsg(seller, buyer, owner, id, qty, sellerRoomCode, buyerRoomCode, ownerRoomCode, now = Date.now()) {
   const out = stallBuy(seller, buyer, id, qty);
   if (!out.ok) return out;
-  const paid = out.total;
-  const buffCoins = Math.round(paid * (marketBuffMul(seller, now) - 1));
-  if (buffCoins > 0) { seller.coins = (seller.coins || 0) + buffCoins; out.total = paid + buffCoins; out.buffCoins = buffCoins; out.sellerCoins = seller.coins; }
+  const paid = out.paid ?? out.total;
+  const sellerBase = out.sellerTotal ?? out.total;
+  const buffCoins = Math.round(sellerBase * (marketBuffMul(seller, now) - 1));
+  if (buffCoins > 0) { seller.coins = (seller.coins || 0) + buffCoins; out.buffCoins = buffCoins; out.sellerCoins = seller.coins; }
+  out.total = sellerBase + buffCoins;
   const repS = addRep(seller, FLEA.offerRep, 'flea_sale');
   saveSoon();
   const ownerPlace = owner ? owner.id : seller.id;

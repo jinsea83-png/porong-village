@@ -7,6 +7,7 @@ import { MAP_N, MAP_TILES, idxOf, inMap, GH, isV3CourtTile } from './terrain.js'
 import { LANDMARK_SITE } from './landmark.js';
 import { MURAL_SITE } from './mural.js';
 import { repBuffMul } from './cooking.js';   // Phase 11: 🍳 요리 '명성 부스트' 버프 배율(활성 버프 없으면 1)
+import { coinGain } from './job_buffs.js';
 
 export const REP_LEVELS = [
   { level: 1, min: 0, title: '새싹 살림꾼' },
@@ -154,8 +155,8 @@ export function addRep(p, n, reason = '') {
     rewardList.push({ level: l, ...rw });
   }
   if (leveled) {
-    // 레벨업 즉시 계정에 지급 — 코인은 p.coins, 꽃씨는 mats.seed, 희귀 씨앗은 rareSeeds
-    if (rewards.coins) p.coins = (p.coins || 0) + rewards.coins;
+    // 레벨업 즉시 계정에 지급 — 코인은 p.coins(황금 드래곤 +30% 반영), 꽃씨는 mats.seed, 희귀 씨앗은 rareSeeds
+    if (rewards.coins) p.coins = (p.coins || 0) + coinGain(p, rewards.coins);
     if (rewards.flowerSeeds) { if (!p.mats) p.mats = { wood: 0, seed: 0, stone: 0 }; p.mats.seed = (p.mats.seed || 0) + rewards.flowerSeeds; }
     if (rewards.rareSeeds) p.rareSeeds = (p.rareSeeds || 0) + rewards.rareSeeds;
   }

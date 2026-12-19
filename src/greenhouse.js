@@ -7,6 +7,7 @@
    - 도감: 발견한 희귀 품종 / ??? 미발견 칸 + 교배 조건(재료 · 어울리는 프리셋 · 날씨/시간대) 힌트
    - 온실 레벨 1→2→3: 화단 슬롯 6→9→12칸 · 외형/배지 진화 */
 import { CRAFT_GIFT_ITEMS, NPC_TEMPLATES, templateOf } from './npc.js';
+import { breedChanceBonusPct } from './job_buffs.js';
 
 export const CROP_ORDER = ['basil', 'strawberry', 'lavender', 'goldapple'];
 
@@ -275,13 +276,14 @@ export function farmRegrowMs(cropKey) {
 }
 
 /** 이번 교배의 실제 성공 확률 — 생애 첫 교배는 반드시 성공(100%)
-    + 어울리는 온실 프리셋(+10%) + 날씨·시간대 분위기(+10%) */
+    + 어울리는 온실 프리셋(+10%) + 날씨·시간대 분위기(+10%) + 새싹 돌보미(+10%p) */
 export function breedChance(p, breed, opt = {}) {
   const g = greenhouseOf(p);
   if ((g.breedCount || 0) === 0) return 100;
   let ch = breed.chance;
   if (breed.preferred && g.preset === breed.preferred) ch += PRESET_BONUS_PCT;
   if (auraMatches(breed, opt)) ch += AURA_BONUS_PCT;
+  ch += breedChanceBonusPct(p);
   return Math.min(100, ch);
 }
 

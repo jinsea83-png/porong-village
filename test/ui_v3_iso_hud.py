@@ -156,8 +156,9 @@ with sync_playwright() as p:
     pg.goto(BASE + "/?room=V3UI-ME", wait_until="networkidle"); pg.wait_for_timeout(350)
     join(pg, "내카드주인", room="V3UI-ME")
     pg.click("#btnShop"); pg.wait_for_timeout(500)
-    s0 = pg.evaluate("({open: document.getElementById('mShop').classList.contains('open'), tabs: document.querySelectorAll('#shopTabs .tab').length, petTab: !!document.querySelector('#shopTabs .tab[data-tab=\"pet\"]')})")
-    ok("🏪 좌하단 도크 [상점] 클릭 → 상점 모달 열림 · 🐾 펫 탭 존재", s0["open"] and s0["petTab"] and s0["tabs"] >= 8, json.dumps(s0))
+    s0 = pg.evaluate("({open: document.getElementById('mShop').classList.contains('open'), tabs: document.querySelectorAll('#shopTabs .tab').length, petTab: !!document.querySelector('#shopTabs .tab[data-tab=\"pet\"]'), couponTab: !!document.querySelector('#shopTabs .tab[data-tab=\"coupon\"]')})")
+    # 🎟 쿠폰 입력은 ⚙️ 설정 탭으로 옮겼다 — 상점 탭은 7개(별빛·코인·자재·매입·선물·낚시·펫)
+    ok("🏪 좌하단 도크 [상점] 클릭 → 상점 모달 열림 · 🐾 펫 탭 존재(7탭 · 쿠폰 탭은 설정으로 이동)", s0["open"] and s0["petTab"] and s0["tabs"] == 7 and (not s0["couponTab"]), json.dumps(s0))
     pg.click('#shopTabs .tab[data-tab="pet"]'); pg.wait_for_timeout(450)
     sp0 = pg.evaluate("""() => ({ cards: document.querySelectorAll('#petShopGrid .pet-shop-card').length, btns: [...document.querySelectorAll('#petShopGrid button')].map(b => b.dataset.petAct), note: (document.querySelector('#shopBody .pet-note') || {}).innerText || '', coins: window.__porong.S.me.coins })""")
     ok("상점 🐾 펫 탭: 3종 카드 · 미보유는 [입양] 버튼 · 안내 문구 갱신(설정 → 내 캐릭터·여기서 바로)",

@@ -39,6 +39,7 @@ function startServer() {
       ...process.env,
       PORT: String(PORT),
       DATA_DIR,
+      JOB_BUFFS: '0',
       DISPATCH_ARRIVE_SEC: '2',
       DISPATCH_DURATION_SEC: '5',
       NODE_RESPAWN_SEC: '3',

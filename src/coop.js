@@ -10,6 +10,7 @@ import {
   greenhouseOf, CROPS, RARE_PLANTS, ITEM_INFO, plantInfoOf, MAX_WATERS, addCrop
 } from './greenhouse.js';
 import { templateOf, addNews } from './npc.js';
+import { waterCoinReward, coinGain } from './job_buffs.js';
 
 /* ---------- 설정 (테스트에서 env 로 단축) ---------- */
 export const COOP = {
@@ -152,7 +153,7 @@ export function tutorialComplete(p, now = Date.now()) {
     return { ok: true, already: true, reward: null, tutorial: tutorialView(p) };
   }
   t.done = true; t.rewarded = true; t.skipped = false; t.doneAt = now; t.step = TUTORIAL_STEPS.length;
-  p.coins = (p.coins || 0) + TUTORIAL_REWARD.coins;
+  p.coins = (p.coins || 0) + coinGain(p, TUTORIAL_REWARD.coins);
   p.mats = p.mats || {};
   p.mats.wood = (p.mats.wood || 0) + TUTORIAL_REWARD.mats.wood;
   p.mats.seed = (p.mats.seed || 0) + TUTORIAL_REWARD.mats.seed;
@@ -505,16 +506,19 @@ export function waterApply(actor, owner, kind, idx, pos, now = Date.now()) {
   }
 
   let rewarded = false;
+  let rewardCoins = 0;
   if (actor.coop.waterGiven < COOP.waterDailyLimit) {
     actor.coop.waterGiven += 1;
     rewarded = true;
-    actor.coins = (actor.coins || 0) + COOP.waterReward.coins;
+    /* 꽃지기: 물주기·돌봄 코인 보상 +20% (황금 드래곤 코인 +30% 중첩) */
+    rewardCoins = waterCoinReward(actor, COOP.waterReward.coins);
+    actor.coins = (actor.coins || 0) + rewardCoins;
     actor.mats.seed = (actor.mats.seed || 0) + COOP.waterReward.seed;
   }
   return {
     ok: true, kind, idx, label, crop, rewarded,
-    reward: rewarded ? { coins: COOP.waterReward.coins, mats: { seed: COOP.waterReward.seed } } : null,
-    rewardText: rewarded ? `🪙+${COOP.waterReward.coins} 🌸+${COOP.waterReward.seed}` : '',
+    reward: rewarded ? { coins: rewardCoins, mats: { seed: COOP.waterReward.seed } } : null,
+    rewardText: rewarded ? `🪙+${rewardCoins} 🌸+${COOP.waterReward.seed}` : '',
     waterGiven: actor.coop.waterGiven, dailyLimit: COOP.waterDailyLimit,
     remaining: Math.max(0, COOP.waterDailyLimit - actor.coop.waterGiven)
   };

@@ -3,6 +3,7 @@
    - 판정은 서버 시간(startAt 기준 경과 ms)으로 서버가 계산 — 합산 등급 S/A/B 보상 · 주간 최고 콤보 기록 */
 import crypto from 'node:crypto';
 import { kstWeekKey } from './dates.js';
+import { coinGain } from './job_buffs.js';
 
 export const BEAT = {
   durationMs: Math.max(3000, Math.round(Number(process.env.BEAT_DURATION_SEC || 60) * 1000)),
@@ -209,7 +210,7 @@ export function beatFinalize(owner, occupants, now = Date.now()) {
       pl.beatWeek.grade = gradeKey;
       record = { ...pl.beatWeek };
       // 보상 지급
-      pl.coins = (pl.coins || 0) + (grade.reward.coins || 0);
+      pl.coins = (pl.coins || 0) + coinGain(pl, grade.reward.coins || 0);
       pl.mats = pl.mats || {};
       for (const [k, v] of Object.entries(grade.reward.mats || {})) pl.mats[k] = (pl.mats[k] || 0) + v;
       if (grade.reward.rareSeeds) pl.rareSeeds = (pl.rareSeeds || 0) + grade.reward.rareSeeds;

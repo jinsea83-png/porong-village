@@ -5,6 +5,7 @@
    서버 권위 규칙(찌 던지기 위치·물 인접·타이밍 판정·보상). 네트워크 전달/이벤트 조립은 world.js·server.js 가 맡는다. */
 import crypto from 'node:crypto';
 import { MAP_N, MAP_TILES, idxOf, inMap, GH } from './terrain.js';
+import { coinGain, trophyThreshold } from './job_buffs.js';
 
 const uid = () => 'fc_' + crypto.randomUUID().slice(0, 8);
 
@@ -382,11 +383,12 @@ export function fishReelResolve(p, castId, posMsg, now = Date.now()) {
   if (size > (bag.bestSize || 0)) bag.bestSize = size;
   // 첫 도감 등록 보너스 + 대물 보너스
   const [lo, hi] = sp.size;
-  const trophy = size >= lo + (hi - lo) * 0.88;
+  /* 물길지기: 대물 확률 +15% — 트로피 기준을 낮춘다 */
+  const trophy = size >= lo + (hi - lo) * trophyThreshold(p, 0.88);
   let bonusCoins = 0;
   if (isNew) bonusCoins += 30 + (sp.rarity === 'uncommon' ? 20 : sp.rarity === 'rare' ? 50 : sp.rarity === 'legendary' ? 120 : 0);
   if (trophy) bonusCoins += 25;
-  if (bonusCoins) p.coins = (p.coins || 0) + bonusCoins;
+  if (bonusCoins) p.coins = (p.coins || 0) + coinGain(p, bonusCoins);
   return {
     ok: true, success: true, castId: cast.id, fish: fishPublic(sp), size, isNew, newRecord, record: rec.bestSize,
     prevBest, trophy, bonusCoins, habitat: cast.habitat, rarityLabel: r.label
@@ -402,7 +404,7 @@ export function fishSell(p, fishId, n = 1) {
   const count = Math.max(1, Math.floor(Number(n) || 1));
   if (!bag || bag.count < count) return { ok: false, code: 'no-item', error: `${sp.name}이(가) 보관함에 없어요.` };
   const unit = Math.round(sp.price * (1 + Math.max(0, (bag.bestSize - sp.size[0]) / Math.max(1, sp.size[1] - sp.size[0])) * 0.35));
-  const coins = unit * count;
+  const coins = coinGain(p, unit * count);
   bag.count -= count;
   if (bag.count <= 0) delete f.bag[fishId];
   p.coins = (p.coins || 0) + coins;

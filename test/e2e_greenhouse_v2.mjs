@@ -311,7 +311,7 @@ try {
   unitChecks();
   srv = spawn(process.execPath, ['server.js'], {
     cwd: path.resolve(import.meta.dirname, '..'),
-    env: { ...process.env, PORT: String(PORT), DATA_DIR, CROP_GROW_SCALE: '0.02', NPC_TEST_HOOKS: '1', NPC_PROACTIVE_SEC: '99999', NPC_APPROACH_SEC: '99999', NPC_FIRST_APPROACH_SEC: '99999' },
+    env: { ...process.env, PORT: String(PORT), DATA_DIR, JOB_BUFFS: '0', CROP_GROW_SCALE: '0.02', NPC_TEST_HOOKS: '1', NPC_PROACTIVE_SEC: '99999', NPC_APPROACH_SEC: '99999', NPC_FIRST_APPROACH_SEC: '99999' },
     stdio: ['ignore', 'pipe', 'pipe']
   });
   srv.stdout.on('data', d => process.stdout.write('[server] ' + d));

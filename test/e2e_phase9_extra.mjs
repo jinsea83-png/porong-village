@@ -167,7 +167,7 @@ function startServer() {
   const child = spawn(process.execPath, ['server.js'], {
     cwd: path.resolve(import.meta.dirname, '..'),
     env: {
-      ...process.env, PORT: String(PORT), DATA_DIR,
+      ...process.env, PORT: String(PORT), DATA_DIR, JOB_BUFFS: '0',
       NPC_TEST_HOOKS: '1', NPC_PROACTIVE_SEC: '99999', NPC_APPROACH_SEC: '99999', NPC_FIRST_APPROACH_SEC: '99999',
       FESTIVAL_MANUAL_SEC: '2', FESTIVAL_COOLDOWN_SEC: '3',
       MARKET_SELL_DAILY_LIMIT: '4', STALL_LIST_DAILY_LIMIT: '6', STALL_MAX_ACTIVE: '5', STALL_BUY_DAILY_LIMIT: '3', STALL_MAX_QTY: '5'

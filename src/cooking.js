@@ -10,6 +10,7 @@ import { kstDate } from './dates.js';
 import { ITEM_INFO, greenhouseOf, addCrop } from './greenhouse.js';
 import { FISH_BY_ID, ensureFishing } from './fishing.js';
 import { ALL_GIFT_ITEMS } from './npc.js';
+import { dishSellPrice } from './job_buffs.js';
 
 const numEnv = (key, def, min, max) => {
   const n = Number(process.env[key]);
@@ -398,6 +399,29 @@ export function ensureCooking(p) {
   return c;
 }
 
+/* ---------- 요리 판매 (보관함의 요리 → 코인) ----------
+   등급별 기본 판매가 · 허브 요리사(+15%) · 황금 드래곤(+30%) 판매가 버프가 붙는다 */
+export const COOK_SELL_BASE = { 1: 120, 2: 260, 3: 420, 4: 820 };
+export function dishSellBase(recipeId) {
+  const recipe = COOK_BY_ID[String(recipeId || '')];
+  if (!recipe) return 0;
+  return COOK_SELL_BASE[recipe.tier] || COOK_SELL_BASE[1];
+}
+/** 판매 1회 — 보관함 요리 1개를 팔아 코인을 받는다 (버프 반영 가격) */
+export function sellDish(p, recipeId, now = Date.now()) {
+  const recipe = COOK_BY_ID[String(recipeId || '')];
+  if (!recipe) return { ok: false, code: 'no-dish', error: '알 수 없는 요리예요.' };
+  const c = ensureCooking(p);
+  if (!(c.dishes[recipeId] > 0)) return { ok: false, code: 'no-dish', error: `${recipe.emoji} ${recipe.name}이(가) 보관함에 없어요. 먼저 요리해 주세요!` };
+  const base = dishSellBase(recipeId);
+  const coins = dishSellPrice(p, base);
+  c.dishes[recipeId] -= 1;
+  if (c.dishes[recipeId] <= 0) delete c.dishes[recipeId];
+  c.soldTotal = (c.soldTotal || 0) + 1;
+  p.coins = (p.coins || 0) + coins;
+  return { ok: true, recipe, base, coins, count: c.dishes[recipeId] || 0, dishes: { ...c.dishes }, soldTotal: c.soldTotal };
+}
+
 /* ---------- 버프 ---------- */
 export function pruneBuffs(p, now = Date.now()) {
   const c = ensureCooking(p);
@@ -604,7 +628,7 @@ export function cookingView(p, now = Date.now()) {
   const discovers = Object.keys(c.discovered || {});
   return {
     dishes: { ...c.dishes }, discovered: discovers, discoveredCount: discovers.length, totalRecipes: COOK_RECIPES.length,
-    cookedTotal: c.cookedTotal,
+    cookedTotal: c.cookedTotal, soldTotal: c.soldTotal || 0,
     activeBuffs: buffs,
     buffs: buffs,
     harvestCharge: Math.floor(c.harvestCharge || 0),
@@ -621,6 +645,7 @@ export function cookingMeta() {
     buffTypes: BUFF_ORDER.map(k => ({ ...BUFF_TYPES[k], key: k })),
     recipes: COOK_RECIPES.map(r => ({
       ...r,
+      sellBase: COOK_SELL_BASE[r.tier] || COOK_SELL_BASE[1],
       needs: needList(r)
     })),
     spotKinds: Object.values(SPOT_KINDS),

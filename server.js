@@ -28,10 +28,11 @@ import {
   marketSellMsg, stallListMsg, stallUnlistMsg, stallBuyMsg, festivalStartMsg, petBuyMsg, petEquipMsg,
   /* Phase 11 — 🍳 요리·찻집 · 🛍️ 주간 플리마켓 · ✉️ 우체국·타임캡슐 */
   TEAHOUSE_SITE, POST_SITE, V3_SITES, cookingMeta, fleaMeta, postMeta, fleaStatus, fleaView, fleaTick, fleaCheer, postView, postSummary, capsuleList, postDailyView,
-  cookDishMsg, eatDishMsg, serveNpcDishMsg, serveFriendDishMsg, treatReadMsg,
+  cookDishMsg, eatDishMsg, serveNpcDishMsg, serveFriendDishMsg, treatReadMsg, sellDishMsg,
   fleaListMsg, fleaUnlistMsg, fleaExchangeMsg, fleaBuyMsg, fleaManualStartMsg,
   postSendMsg, postReadMsg, postClaimMsg, postDeleteMsg, capsuleBuryMsg, capsuleNoteMsg, capsuleOpenMsg
 } from './src/world.js';
+import * as jobBuffs from './src/job_buffs.js';
 import { FLEA } from './src/flea.js';
 import { START_POS, MAP_N, MAP_TILES, blockCount } from './src/terrain.js';
 import {
@@ -81,6 +82,7 @@ app.get('/api/meta', (req, res) => {
     ops: Object.fromEntries(Object.entries(OPS).map(([k, v]) => [k, { ...v, matName: MAT_INFO[v.mat].name }])),
     styles: STYLE_ORDER.map(k => ({ key: k, ...STYLE_INFO[k] })),
     jobs: JOB_POOL,
+    jobBuffs: jobBuffs.jobBuffsMeta(),
     crops: Object.values(CROPS),
     gardenPlots: GARDEN_PLOTS,
     greenhouse: greenhouseMeta(),
@@ -471,8 +473,10 @@ function noteVillageAction(ws, actor, type, amount = 1) {
       const def = res.def;
       const occ = occupantsOfVkey(v.vkey);
       for (const o of occ) {
-        o.player.coins = (o.player.coins || 0) + (def.reward.coins || 0);
-        o.player.rareSeeds = (o.player.rareSeeds || 0) + (def.reward.rareSeeds || 0);
+        /* 별빛 채집가/별빛 기사(미션 보상 +%) + 황금 드래곤(코인 +30%) 중첩 */
+        const mrew = jobBuffs.scaleMissionReward(o.player, def.reward) || def.reward;
+        o.player.coins = (o.player.coins || 0) + jobBuffs.coinGain(o.player, mrew.coins || 0);
+        o.player.rareSeeds = (o.player.rareSeeds || 0) + (mrew.rareSeeds || 0);
         sendToPlayer(o.homeRoomCode, o.id, { t: 'you', me: meView(o.player) });
         sendToPlayer(o.homeRoomCode, o.id, { t: 'toast', text: `🎯 반짝 협동 미션 완료! 전원 보상 ${res.view.rewardText}`, kind: 'good' });
       }
@@ -720,7 +724,7 @@ wss.on('connection', (ws, req) => {
           if (prs) { prs.place = place; prs.x = START_POS.x; prs.y = START_POS.y; prs.moving = false; }
           const vv = villageView(r, place);
           send(ws, { t: 'place', place, village: vv, presence: roomPresences(), visit: place !== p.id });
-          if (place !== p.id) dispatchEvents(noteRep(p, REP_POINTS.visit, 'visit'), r.code);
+          if (place !== p.id) dispatchEvents(noteRep(p, jobBuffs.exploreReward(p, REP_POINTS.visit), 'visit'), r.code);
           pushPresence();
           return;
         }
@@ -733,7 +737,7 @@ wss.on('connection', (ws, req) => {
           if (out.player.id !== p.id) bumpMission(p, 'visit');
           if (prs) { prs.place = key; prs.x = START_POS.x; prs.y = START_POS.y; prs.moving = false; }
           send(ws, { t: 'place', place: key, village: villageView(r, key), presence: roomPresences(), visit: true });
-          if (out.player.id !== p.id) dispatchEvents(noteRep(p, REP_POINTS.visit, 'visit'), r.code);
+          if (out.player.id !== p.id) dispatchEvents(noteRep(p, jobBuffs.exploreReward(p, REP_POINTS.visit), 'visit'), r.code);
           pushPresence();
           return;
         }
@@ -1083,19 +1087,22 @@ wss.on('connection', (ws, req) => {
           if (!res.ok) return send(ws, { t: 'toast', text: res.error, kind: 'bad', code: res.code });
           const occ = occupantsOfVkey(v.vkey);
           const FINDER_COINS = 30, EACH_COINS = 15;
+          const finderCoins = jobBuffs.coinGain(p, FINDER_COINS);
           const finderRepEv = noteRep(p, REP_POINTS.coop_treasure, 'coop_treasure');
           for (const o of occ) {
             if (o.id === p.id) {
-              o.player.coins = (o.player.coins || 0) + FINDER_COINS;
+              o.player.coins = (o.player.coins || 0) + finderCoins;
               o.player.rareSeeds = (o.player.rareSeeds || 0) + 1;
-            } else o.player.coins = (o.player.coins || 0) + EACH_COINS;
+            } else {
+              o.player.coins = (o.player.coins || 0) + jobBuffs.coinGain(o.player, EACH_COINS);
+            }
             sendToPlayer(o.homeRoomCode, o.id, { t: 'you', me: meView(o.player) });
           }
           for (const ev of finderRepEv) sendToPlayer(v.homeRoomCode, p.id, ev.msg);
-          sendToPlayer(v.homeRoomCode, p.id, { t: 'toast', text: `💎 보물상자를 열었어요! 🪙+${FINDER_COINS} 🌰+1${res.allOpened ? ' — 모두 찾았어요!' : ` (남은 상자 ${res.remaining}개)`}`, kind: 'good' });
+          sendToPlayer(v.homeRoomCode, p.id, { t: 'toast', text: `💎 보물상자를 열었어요! 🪙+${finderCoins} 🌰+1${res.allOpened ? ' — 모두 찾았어요!' : ` (남은 상자 ${res.remaining}개)`}`, kind: 'good' });
           for (const o of occ) {
             if (o.id === p.id) continue;
-            sendToPlayer(o.homeRoomCode, o.id, { t: 'toast', text: `💎 ${p.nick} 님이 보물상자를 찾았어요! 모두 🪙+${EACH_COINS}`, kind: 'good' });
+            sendToPlayer(o.homeRoomCode, o.id, { t: 'toast', text: `💎 ${p.nick} 님이 보물상자를 찾았어요! 모두 🪙+${jobBuffs.coinGain(o.player, EACH_COINS)}`, kind: 'good' });
           }
           sendToVillage(v.vkey, { t: 'coop-treasure', treasure: res.view, villageKey: v.vkey, opened: { chestId: res.chest.id, byNick: p.nick } });
           sendToVillage(v.vkey, { t: 'coop-fx', kind: 'coopchest', ownerId: v.owner.id, chestId: res.chest.id, x: res.chest.x, y: res.chest.y, byNick: p.nick });
@@ -1405,6 +1412,13 @@ wss.on('connection', (ws, req) => {
         /* ---------- Phase 11: 🍳 요리·찻집 · 🛍️ 주간 플리마켓 · ✉️ 우체국·타임캡슐 ---------- */
         case 'cook': {
           const out = cookDishMsg(p, r, String(msg.id || ''));
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
+          return dispatchEvents(out.events, r.code);
+        }
+
+        case 'cook_sell': {
+          /* 🍳 요리 판매 — 허브 요리사 +15% · 황금 드래곤 +30% */
+          const out = sellDishMsg(p, r, String(msg.id || ''));
           if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad', code: out.code });
           return dispatchEvents(out.events, r.code);
         }

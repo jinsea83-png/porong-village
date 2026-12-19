@@ -3464,7 +3464,7 @@ function updateWalk(dt) {
   a.idle += dts;
   if (!S.path.length) { S.moving = false; return; }
   const px = S.pos.x, py = S.pos.y;
-  let left = 3.4 * dts * ((window.PorongV3UI && PorongV3UI.moveMul) ? PorongV3UI.moveMul() : 1);   // 타일 한 칸을 끊김 없이 이어서 이동 (+🍳 신바람 버프)
+  let left = 3.4 * dts * ((window.PorongV3UI && PorongV3UI.moveMul) ? PorongV3UI.moveMul() : 1) * ((window.PorongJobBuffs && PorongJobBuffs.moveSpeedMul) ? PorongJobBuffs.moveSpeedMul(S.me) : 1);   // 타일 한 칸을 끊김 없이 이어서 이동 (+🍳 신바람 버프 · 탐험가 +12%)
   let moved = 0, guard = 0;
   while (left > 1e-6 && S.path.length && guard++ < 8) {
     const t = S.path[0];
@@ -6571,24 +6571,51 @@ const GIFT_LIST = [
   { id: 'shiny_pebble', name: '반짝이는 조약돌', emoji: '💎', price: 60, desc: '빛에 따라 색이 변하는 신기한 돌' }
 ];
 let shopTab = 'gem';
+/* ⚙️ 설정 좌측 탭 레일 — 상점과 같은 방식 (프로필·친구·테마·날씨·소리·쿠폰·기타) */
+let settingsTab = 'profile';
+function setSettingsTab(name) {
+  settingsTab = name || 'profile';
+  $$('#setTabs .tab').forEach(t => {
+    const on = t.dataset.stab === settingsTab;
+    t.classList.toggle('on', on);
+    t.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  $$('#mSettings .set-pane').forEach(p => p.classList.toggle('hidden', p.dataset.pane !== settingsTab));
+}
 function openShopModal(tab) {
   shopTab = tab || 'gem';
   $$('#shopTabs .tab').forEach(x => x.classList.toggle('on', x.dataset.tab === shopTab));
   renderShop(shopTab);
   openModal('#mShop');
 }
+function shopSyncCur(me) {
+  // 상점 머리글 보유 재화 — 모달을 열 때마다 최신 값으로
+  if (!me) return;
+  if ($('#shopCurGem')) $('#shopCurGem').textContent = me.gems || 0;
+  if ($('#shopCurCoin')) $('#shopCurCoin').textContent = me.coins || 0;
+  const m = me.mats || {};
+  if ($('#shopCurWood')) $('#shopCurWood').textContent = m.wood || 0;
+  if ($('#shopCurSeed')) $('#shopCurSeed').textContent = m.seed || 0;
+  if ($('#shopCurStone')) $('#shopCurStone').textContent = m.stone || 0;
+}
 function renderShop(tab) {
   const body = $('#shopBody');
   const me = S.me;
   if (!me) return;
+  shopSyncCur(me);
+  $$('#shopTabs .tab').forEach(x => {
+    const on = x.dataset.tab === tab;
+    x.classList.toggle('on', on);
+    x.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
   body.innerHTML = '';
   if (tab === 'gem') {
-    body.innerHTML = `<p class="muted">1차 재화는 실제 과금 전용이에요. 지금은 테스트 결제로만 충전돼요.</p><div class="shop-grid" id="gemGrid"></div>`;
+    body.innerHTML = `<div class="cmp-line">1차 재화는 실제 과금 전용이에요 · 지금은 <b class="demo">테스트 결제</b>로만 충전돼요.</div><div class="shop-grid cmp-grid" id="gemGrid"></div>`;
     const grid = $('#gemGrid');
     for (const pack of [{ id: 'g100', gems: 100, price: 1200 }, { id: 'g300', gems: 330, price: 3300 }, { id: 'g1000', gems: 1150, price: 9900 }]) {
       const d = document.createElement('div');
       d.className = 'shop-item';
-      d.innerHTML = `<div class="n">✦ 별빛 ${pack.gems}</div><div class="p">₩${pack.price.toLocaleString('ko-KR')} <span class="demo">테스트</span></div>`;
+      d.innerHTML = `<img class="item-art" src="/assets/ui_gem.png" alt=""><div class="n">✦ 별빛 ${pack.gems}</div><div class="p">₩${pack.price.toLocaleString('ko-KR')} <span class="demo">테스트</span></div>`;
       const b = document.createElement('button');
       b.className = 'btn small green';
       b.textContent = '충전하기';
@@ -6598,13 +6625,13 @@ function renderShop(tab) {
     }
   } else if (tab === 'coin') {
     const spent = me.exchange?.spent || 0;
-    body.innerHTML = `<p class="muted">1✦ = 100🪙 · 보유 ✦${me.gems || 0} · 보석이 충분하면 한도 없이 자유롭게 교환! (오늘 교환 🪙${spent})</p>
-      <div class="shop-grid" id="coinGrid"></div>`;
+    body.innerHTML = `<div class="cmp-line">1✦ = 100🪙 · 보유 ✦${me.gems || 0} · 한도 없이 자유 교환 (오늘 교환 🪙${spent})</div>
+      <div class="shop-grid cmp-grid" id="coinGrid"></div>`;
     const grid = $('#coinGrid');
     for (const n of [100, 200, 500]) {
       const d = document.createElement('div');
       d.className = 'shop-item';
-      d.innerHTML = `<div class="n">🪙 코인 ${n}</div><div class="p">✦${Math.ceil(n / 100)} 소모</div>`;
+      d.innerHTML = `<img class="item-art" src="/assets/ui_coin.png" alt=""><div class="n">🪙 코인 ${n}</div><div class="p">✦${Math.ceil(n / 100)} 소모</div>`;
       const b = document.createElement('button');
       b.className = 'btn small';
       b.textContent = '교환';
@@ -6614,12 +6641,12 @@ function renderShop(tab) {
       grid.appendChild(d);
     }
   } else if (tab === 'mat') {
-    body.innerHTML = `<p class="muted">온실 코인 60🪙 = 자재 30개</p><div class="shop-grid" id="matGrid"></div>`;
+    body.innerHTML = `<div class="cmp-line">온실 코인 60🪙 = 자재 30개</div><div class="shop-grid cmp-grid" id="matGrid"></div>`;
     const grid = $('#matGrid');
     for (const [k, info] of Object.entries({ wood: ['🪵', '목재'], seed: ['🌸', '꽃씨'], stone: ['🪨', '돌'] })) {
       const d = document.createElement('div');
       d.className = 'shop-item';
-      d.innerHTML = `<div class="n">${info[0]} ${info[1]} 30</div><div class="p">🪙60 · 보유 ${me.mats[k] || 0}</div>`;
+      d.innerHTML = `<img class="item-art" src="/assets/ui_${k === 'wood' ? 'wood' : k === 'seed' ? 'seed' : 'stone'}.png" alt=""><div class="n">${info[0]} ${info[1]} 30</div><div class="p">🪙60 · 보유 ${me.mats[k] || 0}</div>`;
       const b = document.createElement('button');
       b.className = 'btn small';
       b.textContent = '구매';
@@ -6664,13 +6691,13 @@ function renderShop(tab) {
     const sb = $('#shopBuybackSell');
     if (sb) sb.onclick = () => { send({ t: 'shop', action: 'buyback_sell' }); setTimeout(() => { if (shopTab === 'buyback') renderShop('buyback'); }, 350); };
   } else if (tab === 'gift') {
-    body.innerHTML = `<p class="muted">주민에게 선물해 호감도를 올려 보세요! 좋아하는 선물이면 호감도가 크게 올라요.</p><div class="shop-grid" id="giftGrid"></div>`;
+    body.innerHTML = `<div class="cmp-line">주민에게 선물해 호감도를 올려 보세요! 좋아하는 선물이면 호감도가 크게 올라요.</div><div class="shop-grid cmp-grid" id="giftGrid"></div>`;
     const grid = $('#giftGrid');
     for (const g of GIFT_LIST) {
       const owned = (me.gifts && me.gifts[g.id]) || 0;
       const d = document.createElement('div');
       d.className = 'shop-item gift-item';
-      d.innerHTML = `<div class="n"><span class="gift-emoji">${g.emoji}</span> ${escapeHtml(g.name)}</div><div class="p">🪙${g.price} · 보유 ${owned}</div><small class="muted">${escapeHtml(g.desc || '')}</small>`;
+      d.innerHTML = `<span class="gift-emoji">${g.emoji}</span><div class="n">${escapeHtml(g.name)}</div><div class="p">🪙${g.price} · 보유 ${owned}</div>`;
       const b = document.createElement('button');
       b.className = 'btn small green';
       b.textContent = '구매';
@@ -6691,7 +6718,7 @@ function renderShop(tab) {
         <div class="rod-ico">${cur ? cur.emoji : '🎣'}</div>
         <div class="rod-info">
           <b>${cur ? `Lv.${cur.level} ${escapeHtml(cur.name)}` : '낚싯대 없음'}</b>
-          <small>${cur ? escapeHtml(cur.desc) : '물가(개울·연못)에서 찌를 던지려면 낚싯대가 필요해요. 목재+코인으로 한 번만 구매하면 평생 써요!'}</small>
+          <small class="rod-effect">${cur ? `🎯 초록 구간 ${Math.round(cur.zoneHalf * 200)}% · 🍀 희귀 확률 ×${cur.luck}` : '물가에서 찌를 던지려면 낚싯대가 필요해요 · 한 번 구매하면 평생 사용'}</small>
           <small class="rod-stat">🐟 도감 ${caughtN} / ${fm.total}종 · 🪣 보관함 ${bagN}마리</small>
         </div>
         ${cost ? `<button class="btn small green" id="rodBuyBtn" type="button">${cost.action === 'buy' ? '🛒 낚싯대 구매' : `⬆ Lv.${rod + 1} 강화`} <small>(${costTxt})</small></button>` : `<span class="rod-max">✨ 최고 단계!</span>`}
@@ -6707,45 +6734,37 @@ function renderShop(tab) {
     const list = me.pets?.pets || [];
     if (!list.length) { body.innerHTML = '<p class="muted">펫 정보를 불러오는 중이에요…</p>'; loadFeatureMeta().then(() => { if (shopTab === 'pet') renderShop('pet'); }); return; }
     const ownedN = list.filter(p => p.owned).length;
-    body.innerHTML = `<p class="muted">🐾 따라다니는 펫 3종 — 입양하면 마을을 걸어 다닐 때 뒤를 따라오고, 놀러 온 친구에게도 보여요! (보유 ${ownedN}/${list.length} · 보유 코인 🪙${me.coins})</p>
-      <div class="pet-shop-grid" id="petShopGrid"></div>
-      <p class="muted pet-note">🛒 입양한 펫은 여기서 바로 데리고 다니거나 쉬게 할 수 있어요. 맵에서 내 캐릭터를 탭해도 같은 방법으로 바꿀 수 있어요.</p>`;
+    body.innerHTML = `<div class="cmp-line">🐾 펫 3종 — 입양한 펫은 마을을 걸을 때 뒤따라오고, 여기서 바로 <b>데리고 다니기 / 쉬게 하기</b>를 바꿀 수 있어요. (보유 ${ownedN}/${list.length} · 🪙${me.coins})</div>
+      <div class="pet-shop-grid" id="petShopGrid"></div>`;
     const grid = $('#petShopGrid');
     for (const p of list) {
       const d = document.createElement('div');
       d.className = 'pet-shop-card' + (p.equipped ? ' on' : '');
       d.dataset.pet = p.id;
-      d.innerHTML = `<img src="/assets/${escapeHtml(p.sprite)}.png" alt="${escapeHtml(p.name)}"><b>${p.emoji} ${escapeHtml(p.name)}</b><small>${escapeHtml(p.desc || '')}</small><small>${p.owned ? (p.equipped ? '🐾 함께 걷는 중' : '보유 중') : `입양 🪙${p.price}`}</small>`;
+      const badge = p.equipped ? '<span class="pet-badge on">🐾 함께 걷는 중</span>' : p.owned ? '<span class="pet-badge">보유 중</span>' : '<span class="pet-badge">미보유</span>';
+      d.innerHTML = `${badge}<img class="pet-art" src="/assets/${escapeHtml(p.sprite)}.png" alt="${escapeHtml(p.name)}"><b>${p.emoji} ${escapeHtml(p.name)}</b><small class="pet-effect">🐾 걸어 다니면 뒤따라와요</small>${p.owned ? `<small class="pet-state">${p.equipped ? '지금 함께 걷는 중' : '입양 완료 · 쉬는 중'}</small>` : ''}`;
       const b = document.createElement('button');
       b.type = 'button';
       if (!p.owned) {
         b.className = 'btn small green';
-        b.textContent = `입양 🪙${p.price}`;
+        b.textContent = `🛒 입양하기 🪙${p.price}`;
         b.disabled = (me.coins || 0) < p.price;
         b.dataset.petAct = 'buy';
         b.onclick = () => { send({ t: 'pet_buy', pet: p.id }); sfxPlay('coin'); };
       } else if (p.equipped) {
         b.className = 'btn small ghost';
-        b.textContent = '🐾 쉬게 하기';
+        b.textContent = '💤 쉬게 하기';
         b.dataset.petAct = 'unequip';
         b.onclick = () => { send({ t: 'pet_equip', pet: null }); sfxPlay('click'); };
       } else {
         b.className = 'btn small green';
-        b.textContent = '🐾 함께 걷기';
+        b.textContent = '🐾 데리고 다니기';
         b.dataset.petAct = 'equip';
         b.onclick = () => { send({ t: 'pet_equip', pet: p.id }); sfxPlay('click'); };
       }
       d.appendChild(b);
       grid.appendChild(d);
     }
-  } else if (tab === 'coupon') {
-    body.innerHTML = `<p class="muted">테스트 쿠폰: <b>PORONG</b>(✦50) · <b>PORONGHOME</b>(🪙200)</p>
-      <div class="field"><label for="couponInput">쿠폰 코드</label><input id="couponInput" type="text" placeholder="PORONG"></div>
-      <button class="btn green block" id="couponBtn">쿠폰 사용</button>`;
-    $('#couponBtn').onclick = () => {
-      const v = $('#couponInput').value.trim();
-      send({ t: 'shop', action: 'coupon', arg: v });
-    };
   }
 }
 
@@ -6944,14 +6963,25 @@ function setLobbyStyle(style, save) {
   lobbyStyle = STYLE_GLYPH[style] ? style : 'gardener';
   $$('#styleGrid .style-card').forEach(x => x.classList.toggle('on', x.dataset.style === lobbyStyle));
   syncLobbyRareUi(false);
+  syncLobbyJobBuff();
   drawCharInto($('#joinPreview'), lobbyStyle, lobbyAvatar);
   if (save) saveLobbyProfile();
+}
+
+/* 직업 패시브 1줄 설명 (+ 히든 레어 외형이면 레어 전용 버프 1줄) */
+function syncLobbyJobBuff() {
+  const el = $('#lobbyJobBuff');
+  if (!el) return;
+  const J = window.PorongJobBuffs;
+  el.innerHTML = J ? J.linesHtml(lobbyJob, lobbyStyle) : '';
+  el.classList.toggle('has-rare', !!(J && J.isRare(lobbyStyle)));
 }
 
 function setLobbyJob(job, save) {
   lobbyJob = JOBS.includes(job) ? job : JOBS[0];
   const el = $('#lobbyJob');
   if (el) el.textContent = lobbyJob;
+  syncLobbyJobBuff();
   if (save) saveLobbyProfile();
 }
 
@@ -6978,6 +7008,7 @@ function rollLobbyCharacter(save) {
   $$('#outfitOpts .sw').forEach(b => b.classList.toggle('on', Number(b.dataset.i) === lobbyAvatar.outfit));
   const j = $('#lobbyJob'); if (j) j.textContent = lobbyJob;
   syncLobbyRareUi(!!rareStyle);
+  syncLobbyJobBuff();
   drawCharInto($('#joinPreview'), lobbyStyle, lobbyAvatar);
   if (save) saveLobbyProfile();
 }
@@ -6996,6 +7027,7 @@ function prefillLobbyFromProfile() {
   $$('#skinOpts .sw').forEach(b => b.classList.toggle('on', Number(b.dataset.i) === lobbyAvatar.skin));
   $$('#outfitOpts .sw').forEach(b => b.classList.toggle('on', Number(b.dataset.i) === lobbyAvatar.outfit));
   syncLobbyRareUi(false);
+  syncLobbyJobBuff();
   drawCharInto($('#joinPreview'), lobbyStyle, lobbyAvatar);
 }
 
@@ -7032,7 +7064,7 @@ function initJoinScreen() {
   });
   // 처음 열 때는 캐릭터·색·직업을 랜덤으로 뽑아 준다
   if (!loadProfile()?.job) rollLobbyCharacter(false);
-  else { setLobbyJob(lobbyJob, false); syncLobbyRareUi(false); drawCharInto($('#joinPreview'), lobbyStyle, lobbyAvatar); }
+  else { setLobbyJob(lobbyJob, false); syncLobbyRareUi(false); syncLobbyJobBuff(); drawCharInto($('#joinPreview'), lobbyStyle, lobbyAvatar); }
 
   $('#joinBtn').addEventListener('click', async () => {
     const payload = lobbyPayload();
@@ -7145,6 +7177,9 @@ function initGame() {
       renderShop(shopTab);
     };
   });
+  $$('#setTabs .tab').forEach(t => {
+    t.onclick = () => setSettingsTab(t.dataset.stab);
+  });
 
   $$('#themeGrid .theme-card').forEach(b => {
     b.onclick = () => setTheme(b.dataset.theme, true);
@@ -7186,6 +7221,15 @@ function syncSettingsStyleSelect(style) {
   sel.value = style;
 }
 
+function syncSettingsJobBuff(job, style) {
+  const el = $('#setJobBuff');
+  if (!el) return;
+  const J = window.PorongJobBuffs;
+  el.innerHTML = J ? J.linesHtml(job, style) : '';
+  el.classList.toggle('has-rare', !!(J && J.isRare(style)));
+  el.classList.toggle('hidden', !el.innerHTML);
+}
+
 function openSettings() {
   const me = S.me;
   if (!me) return;
@@ -7196,6 +7240,7 @@ function openSettings() {
   if (copyBtn) copyBtn.onclick = () => copyInvite();
   $('#setJob').textContent = me.job || JOBS[0];
   syncSettingsStyleSelect(me.style || 'gardener');
+  syncSettingsJobBuff(me.job || JOBS[0], me.style || 'gardener');
   $('#setLang').value = me.lang;
   $('#setAuto').checked = !!me.autoTranslate;
   const cbConn = $('#setConnBar');
@@ -7208,16 +7253,27 @@ function openSettings() {
   buildSwatches($('#setOutfitOpts'), 'outfit', cfg, preview);
   preview();
   PREVIEW_HOOKS = [preview];
+  // 🎟 쿠폰 — 상점에서 설정으로 옮겨 온 입력 (테스트 쿠폰: PORONG ✦50 · PORONGHOME 🪙200)
+  const couponBtn = $('#couponBtn');
+  if (couponBtn) couponBtn.onclick = () => {
+    const v = ($('#couponInput')?.value || '').trim();
+    if (!v) { toast('쿠폰 코드를 입력해 주세요.', ''); return; }
+    send({ t: 'shop', action: 'coupon', arg: v });
+  };
+  const couponInput = $('#couponInput');
+  if (couponInput) couponInput.onkeydown = (e) => { if (e.key === 'Enter' && couponBtn) couponBtn.click(); };
   renderPetWardrobe();
   $$('#themeGrid .theme-card').forEach(b => b.classList.toggle('on', b.dataset.theme === S.theme));
   $$('#uiThemeGrid .ui-theme-card').forEach(b => b.classList.toggle('on', b.dataset.uiTheme === S.uiTheme));
   $$('#artStyleGrid .art-style-card').forEach(b => b.classList.toggle('on', b.dataset.artStyle === S.artStyle));
   envSyncUi();
   audioUpdateUi();
+  setSettingsTab(settingsTab);
   openModal('#mSettings');
 
   $('#setStyle').onchange = () => {
     if (!isRareStyle($('#setStyle').value)) $$('#setStyle option[data-rare]').forEach(o => o.remove());
+    syncSettingsJobBuff(me.job || JOBS[0], $('#setStyle').value || me.style);
     preview();
   };
   $('#setSave').onclick = () => {
@@ -11461,6 +11517,12 @@ function renderMeCard() {
   if ($('#meNick')) $('#meNick').textContent = me.nick || '';
   if ($('#meJob')) $('#meJob').innerHTML = `직업 · <b>${escapeHtml(me.job || JOBS[0])}</b>`;
   if ($('#meStyle')) $('#meStyle').textContent = `${glyph} ${sName}`;
+  const meJb = $('#meJobBuff');
+  if (meJb) {
+    const J = window.PorongJobBuffs;
+    meJb.innerHTML = J ? J.linesHtml(me.job || JOBS[0], style) : '';
+    meJb.classList.toggle('has-rare', !!(J && J.isRare(style)));
+  }
   const rep = me.rep;
   if ($('#meRep')) $('#meRep').textContent = rep ? `🏅 Lv.${rep.level} ${rep.title || ''}` : '🏅 Lv.1';
   const cv = $('#mePreview');
@@ -11695,7 +11757,8 @@ window.__porong = {
   get vecReady() { return Object.keys(ART).filter(k => ART[k] && ART[k].vec && ART[k].vec.ready).length; },
   vectorizeImage, syncVectorSprites,
   get uiTheme() { return S.uiTheme; },
-  openShopModal, openTownHall, openMailbox, renderShop, renderTownhall, renderMailbox,
+  openShopModal, openTownHall, openMailbox, renderShop, renderTownhall, renderMailbox, setSettingsTab,
+  get settingsTab() { return settingsTab; },
   get npcs() { return S.npcs; },
   get buildings() { return T.buildings; },
   get giftList() { return GIFT_LIST; },

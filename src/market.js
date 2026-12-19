@@ -9,6 +9,7 @@ import { FISH_SPECIES, FISH_BY_ID, ensureFishing } from './fishing.js';
 import { ITEM_ORDER, ITEM_INFO, greenhouseOf, addCrop } from './greenhouse.js';
 import { ALL_GIFT_ITEMS } from './npc.js';
 import { V3_LOTS } from './terrain.js';
+import { saleCoins } from './job_buffs.js';
 
 const numEnv = (key, def, min, max) => {
   const n = Number(process.env[key]);
@@ -301,7 +302,8 @@ export function marketSell(p, kind, key, qty, now = Date.now()) {
   if (have < n) return { ok: false, code: 'no-item', error: `${item.emoji} ${item.name}이(가) 부족해요. (보유 ${have}개)` };
   if (!takeItemFromInventory(p, kind, key, n)) return { ok: false, code: 'no-item', error: `${item.emoji} ${item.name}이(가) 부족해요.` };
   const pr = marketPrice(kind, key, now);
-  const coins = pr.price * n;
+  /* 씨앗 상인(+10%) · 황금 드래곤 코인 획득(+30%) 판매가 보정 */
+  const coins = saleCoins(p, pr.price * n);
   p.coins = (p.coins || 0) + coins;
   m.sell.count += n;
   return {
@@ -380,11 +382,13 @@ export function stallBuy(owner, buyer, listingId, qty, now = Date.now()) {
   if ((buyer.coins || 0) < total) return { ok: false, code: 'no-coins', error: `온실 코인이 부족해요. (필요 🪙${total})` };
 
   buyer.coins = (buyer.coins || 0) - total;
-  owner.coins = (owner.coins || 0) + total;
+  /* 판매자 버프: 씨앗 상인(+10%) · 황금 드래곤(+30%) — 실수령 코인이 늘어난다 */
+  const sellerTotal = saleCoins(owner, total);
+  owner.coins = (owner.coins || 0) + sellerTotal;
   addItemToInventory(buyer, l.kind, l.key, n);
   l.qty -= n;
   if (l.qty <= 0) om.listings = om.listings.filter(x => x.id !== l.id);
-  om.incomeTotal = (om.incomeTotal || 0) + total;
+  om.incomeTotal = (om.incomeTotal || 0) + sellerTotal;
   bm.buy.count += n;
   om.soldLog.unshift({
     at: now, buyerId: buyer.id, buyerNick: buyer.nick, kind: l.kind, key: l.key,
@@ -392,7 +396,7 @@ export function stallBuy(owner, buyer, listingId, qty, now = Date.now()) {
   });
   if (om.soldLog.length > 20) om.soldLog.length = 20;
   return {
-    ok: true, total, count: n, unit: pr.price, mult: pr.mult, boosted: pr.boosted,
+    ok: true, total, paid: total, sellerTotal, count: n, unit: pr.price, mult: pr.mult, boosted: pr.boosted,
     item: { kind: item.kind, key: item.key, name: item.name, emoji: item.emoji },
     buyerCoins: buyer.coins, sellerCoins: owner.coins, sellerNick: owner.nick, buyerNick: buyer.nick,
     listingId: l.id, remaining: l.qty <= 0 ? 0 : l.qty, buyUsed: bm.buy.count, buyLimit: MARKET.stallDailyBuyLimit

@@ -58,7 +58,7 @@ function unitChecks() {
 const srv = spawn(process.execPath, ['server.js'], {
   cwd: path.resolve(import.meta.dirname, '..'),
   env: {
-    ...process.env, PORT: String(PORT), DATA_DIR,
+    ...process.env, PORT: String(PORT), DATA_DIR, JOB_BUFFS: '0',
     NPC_TEST_HOOKS: '1', NPC_PROACTIVE_SEC: '99999', NPC_APPROACH_SEC: '99999', NPC_FIRST_APPROACH_SEC: '99999',
     FLEA_FORCE_OPEN: '1', FLEA_NPC_REACT_SEC: '0.6',
     CAPSULE_OPEN_SEC: '2',

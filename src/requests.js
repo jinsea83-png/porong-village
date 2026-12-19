@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import { CROPS, CROP_ORDER, RARE_BREEDS, RARE_BY_KEY, ITEM_INFO, greenhouseOf } from './greenhouse.js';
 import { CRAFT_GIFT_ITEMS, templateOf } from './npc.js';
 import { kstDate } from './dates.js';
+import { coinGain, gemGainMul } from './job_buffs.js';
 
 export const REQUESTS_PER_DAY = 3;
 
@@ -196,8 +197,9 @@ export function claimRequest(p, r, id, now = Date.now(), meViewFn = null) {
   if (!it.delivered) return { ok: false, code: 'not-delivered', error: '먼저 납품을 완료해 주세요.' };
   if (it.claimed) return { ok: false, code: 'already-done', error: '이미 보상을 받은 의뢰예요.' };
   const rw = it.rewards;
-  if (rw.coins) p.coins += rw.coins;
-  if (rw.gems) p.gems = (p.gems || 0) + rw.gems;
+  /* 황금 드래곤 코인 획득 +30% · 별빛 채집가/별빛 기사 별빛(보석) +15%/+25% */
+  if (rw.coins) p.coins += coinGain(p, rw.coins);
+  if (rw.gems) p.gems = (p.gems || 0) + Math.round(rw.gems * gemGainMul(p));
   if (rw.rareSeed) p.rareSeeds = (p.rareSeeds || 0) + rw.rareSeed;
   for (const [k, v] of Object.entries(rw.mats || {})) {
     if (!p.mats[k]) p.mats[k] = 0;

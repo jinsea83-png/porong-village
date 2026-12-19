@@ -5,6 +5,7 @@
    - 호감도 -100 이하이면 즉시 이사(빈집) → 다음 날 새 NPC가 이사 옴 */
 import crypto from 'node:crypto';
 import { LETTER_TEMPLATES } from './letters.js';
+import { affinityGain, coinGain, gemGainMul } from './job_buffs.js';
 
 /* ---------- 호감도 구간 ---------- */
 export const AFFINITY_MIN = -150;
@@ -1105,6 +1106,8 @@ export function chooseNpcReply(p, r, npcId, choiceKey, meView, cfg = {}, now = D
   else if (choiceKey === 'playful') delta = 3 + crypto.randomInt(0, 3); // +3 ~ +5
   else if (choiceKey === 'neutral') delta = 3 + crypto.randomInt(0, 3); // +3 ~ +5
   else delta = -(25 + crypto.randomInt(0, 16));                        // -25 ~ -40
+  /* 바람 손님: 주민 호감도 획득 +20% (감소는 그대로) */
+  if (delta > 0) delta = affinityGain(p, delta);
 
   /* 일일 대화 상한: 긍정 호감도는 NPC당 하루 +20까지 — 상한에 닿으면 대화는 되지만 호감도는 오르지 않고 안내를 띄운다
      (부정 호감도는 상한과 무관하게 그대로 적용) */
@@ -1218,6 +1221,8 @@ export function visitChooseNpcReply(owner, visitor, npcId, choiceKey, now = Date
   if (choiceKey === 'warm') delta = 8 + crypto.randomInt(0, 8);        // +8 ~ +15
   else if (choiceKey === 'playful' || choiceKey === 'neutral') delta = 3 + crypto.randomInt(0, 3);
   else delta = -(25 + crypto.randomInt(0, 16));                        // -25 ~ -40
+  /* 바람 손님: 방문객의 주민 호감도 획득 +20% */
+  if (delta > 0) delta = affinityGain(visitor, delta);
   const before = npc.affinity;
   let capped = false;
   let capNotice = null;
@@ -1284,9 +1289,10 @@ export function giveNpcGift(p, r, npcId, itemId, pos, meView, cfg = {}, now = Da
   /* 선물은 일일 대화 상한과 무관하게 계속 호감도를 올린다 — 밸런스: 온실에서 만든 최애 선물이 가장 효율적,
      상점 선물은 조금씩(최애 +10~14 · 보통 +3~5) 올려 +200까지 천천히 닿게 한다 */
   const crafted = !!item.crafted;
-  const delta = favorite
+  const rawDelta = favorite
     ? (crafted ? 18 + crypto.randomInt(0, 8) : 10 + crypto.randomInt(0, 5))
     : (crafted ? 5 + crypto.randomInt(0, 4) : 3 + crypto.randomInt(0, 3));
+  const delta = affinityGain(p, rawDelta);
   const before = npc.affinity;
   npc.affinity = clampAffinity(npc.affinity + delta);
   const actualDelta = npc.affinity - before;
@@ -1326,7 +1332,7 @@ export function giveNpcFishGift(p, r, npcId, fish, pos, meView, cfg = {}, now = 
   const favorite = (fish.lovers || []).includes(t.id) || t.id === 'otter';
   bag.count -= 1;
   if (bag.count <= 0) delete p.fishing.bag[fish.id];
-  const delta = favorite ? 18 + crypto.randomInt(0, 8) : 5 + crypto.randomInt(0, 4);
+  const delta = affinityGain(p, favorite ? 18 + crypto.randomInt(0, 8) : 5 + crypto.randomInt(0, 4));
   const before = npc.affinity;
   npc.affinity = clampAffinity(npc.affinity + delta);
   const actualDelta = npc.affinity - before;
@@ -1372,7 +1378,7 @@ export function giveNpcDishGift(p, r, npcId, dish, pos, meView, cfg = {}, now = 
   if (p.cooking.dishes[dish.id] <= 0) delete p.cooking.dishes[dish.id];
   p.cooking.npcServed = (p.cooking.npcServed || 0) + 1;
   const before = npc.affinity;
-  npc.affinity = clampAffinity(npc.affinity + (Number(dish.delta) || 0));
+  npc.affinity = clampAffinity(npc.affinity + affinityGain(p, Number(dish.delta) || 0));
   const actualDelta = npc.affinity - before;
   npc.giftCount = (npc.giftCount || 0) + 1;
   if (npc.affinity >= FRIEND_AT && !npc.nextProactiveAt) npc.nextProactiveAt = now + (cfg.npcProactiveMs || 120000);
@@ -1413,8 +1419,8 @@ export function claimNpcGift(p, r, giftId, meView, now = Date.now()) {
     if (meView) events.push({ toPlayer: p.id, msg: { t: 'you', me: meView(p) } });
     return { ok: true, gift, letter: true, events };
   }
-  if (gift.items.coins) p.coins += gift.items.coins;
-  if (gift.items.gems) p.gems = (p.gems || 0) + gift.items.gems;
+  if (gift.items.coins) p.coins += coinGain(p, gift.items.coins);
+  if (gift.items.gems) p.gems = (p.gems || 0) + Math.round(gift.items.gems * gemGainMul(p));
   for (const [k, v] of Object.entries(gift.items.mats || {})) addMats(p, k, v);
   const text = giftItemsText(gift.items);
   const events = [
@@ -1492,12 +1498,13 @@ export function hostParty(p, r, meView, cfg = {}, now = Date.now()) {
   p.coins -= c.coins;
   for (const k of ['wood', 'seed', 'stone']) p.mats[k] -= c[k];
   let boosted = 0;
+  const partyBoost = affinityGain(p, PARTY_BOOST);
   const letterEvents = [];
   for (const npc of p.npcs) {
     const before = npc.affinity;
     /* 파티도 일반 상호작용 — 일일 대화 상한(+20) 안에서만 오른다 */
     const room = Math.max(0, DAILY_TALK_CAP - dailyGainOf(npc, p, now));
-    const allow = Math.min(PARTY_BOOST, room);
+    const allow = Math.min(partyBoost, room);
     npc.affinity = clampAffinity(npc.affinity + allow);
     const gained = npc.affinity - before;
     if (gained > 0) addDailyGain(npc, p, now, gained);
@@ -1506,15 +1513,15 @@ export function hostParty(p, r, meView, cfg = {}, now = Date.now()) {
     letterEvents.push(...maybeAwardLetter(p, npc, now));
   }
   p.townhall.lastPartyAt = now;
-  addNews(p, 'party', '🎉', `마을회관 파티 성공! 모든 이웃의 호감도가 +${PARTY_BOOST} 올랐어요.`, now);
+  addNews(p, 'party', '🎉', `마을회관 파티 성공! 모든 이웃의 호감도가 +${partyBoost} 올랐어요.`, now);
   const events = [
-    { toPlayer: p.id, msg: { t: 'toast', text: `🎉 마을회관 파티! 모든 이웃 호감도 +${PARTY_BOOST} (🪙${c.coins} · 🪵${c.wood} 🌸${c.seed} 🪨${c.stone})`, kind: 'good' } },
+    { toPlayer: p.id, msg: { t: 'toast', text: `🎉 마을회관 파티! 모든 이웃 호감도 +${partyBoost} (🪙${c.coins} · 🪵${c.wood} 🌸${c.seed} 🪨${c.stone})`, kind: 'good' } },
     { toPlayer: p.id, msg: { t: 'townhall', townhall: townhallView(p) } },
-    { toPlayer: p.id, msg: { t: 'npc-party', boost: PARTY_BOOST } },
+    { toPlayer: p.id, msg: { t: 'npc-party', boost: partyBoost } },
     ...letterEvents
   ];
   if (meView) events.push({ toPlayer: p.id, msg: { t: 'you', me: meView(p) } });
-  return { ok: true, boost: PARTY_BOOST, boosted, events };
+  return { ok: true, boost: partyBoost, boosted, events };
 }
 
 /* ---------- 호감도 +50 이상: 먼저 말 걸기 + 선물 보내기 / 다음 날 이사 오기 (틱) ---------- */

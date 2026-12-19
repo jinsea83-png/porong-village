@@ -174,10 +174,17 @@ ENV_THEME_PROBE_JS = r"""(theme) => {
     return Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100;
   };
   const shown = (sel) => { const e = document.querySelector(sel); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-  const ids = ['#setWeather', '#setTime', '#weatherOptIn', '#weatherOptOut', '#setBgm', '#setBgmOn', '#setSfxOn', '#setBgmVol', '#setSfxVol', '#sfxPreview [data-sfx]'];
+  // ⚙️ 설정이 좌측 탭 구조라 '날씨' 탭과 '음악' 탭을 오가며 각 컨트롤이 실제로 보이는지 확인한다
+  const P = window.__porong;
+  const sfxBox = document.querySelector('.sfx-box'); if (sfxBox) sfxBox.open = true;
+  P.setSettingsTab('world');
+  const vWorld = ['#setWeather', '#setTime', '#weatherOptIn', '#weatherOptOut'].every(shown);
+  P.setSettingsTab('sound');
+  const vSound = ['#setBgm', '#setBgmOn', '#setSfxOn', '#setBgmVol', '#setSfxVol', '#sfxPreview [data-sfx]'].every(shown);
+  const ids = ['#setWeather', '#setBgm'];
   return {
     theme: document.body.dataset.uiTheme,
-    visible: ids.every(shown),
+    visible: vWorld && vSound && ids.every(sel => document.querySelector(sel) != null),
     sfxCount: document.querySelectorAll('#sfxPreview [data-sfx]').length,
     bgmOptions: document.querySelectorAll('#setBgm option').length,
     contrast: {
@@ -527,6 +534,7 @@ def main():
             # ---------- UI 색감(밝기·톤) 4종 ----------
             if name in ("land915", "phone360"):
                 page.evaluate("document.getElementById('btnSettings').click()"); page.wait_for_timeout(300)
+                page.evaluate("window.__porong.setSettingsTab('theme')"); page.wait_for_timeout(200)
                 ok(f"{name}: 설정에 UI 색감 4종 카드", page.locator("#uiThemeGrid .ui-theme-card").count() == 4,
                    str(page.locator("#uiThemeGrid .ui-theme-card").count()))
                 for th, label in (("warm", "따뜻한 나무"), ("bright", "화사한 아침"), ("sage", "눈 편한 숲"), ("dark", "아늑한 밤나무")):
@@ -737,9 +745,10 @@ def main():
             if name in ("land915", "land844"):
                 # 쿠폰(PORONGHOME +200🪙)을 실제 상점 UI로 먼저 받아 증축 후에도 밭 심기 검수에 지장이 없게 한다
                 page.click("#mGreenhouse .x"); page.wait_for_timeout(200)
-                page.evaluate("window.__porong.openShopModal('coupon')"); page.wait_for_timeout(350)
-                page.fill("#couponInput", "PORONGHOME"); page.click("#couponBtn"); page.wait_for_timeout(700)
-                page.click("#mShop .x"); page.wait_for_timeout(200)
+                page.evaluate("window.__porong.openSettings()"); page.wait_for_timeout(400)
+                page.evaluate("window.__porong.setSettingsTab('coupon')"); page.wait_for_timeout(200)
+                page.fill("#couponInput", "PORONGHOME"); page.click("#couponBtn"); page.wait_for_timeout(800)
+                page.click("#mSettings .x"); page.wait_for_timeout(200)
                 page.evaluate("window.__porong.openGreenhouse('beds')"); page.wait_for_timeout(350)
                 coins_before_up = page.evaluate("window.__porong.S.me.coins")
                 page.click("#ghUpgradeBtn"); page.wait_for_timeout(800)
@@ -867,6 +876,7 @@ def main():
             # 테마 3종 (⚙️ 설정 모달 안) + 설정에 관계 항목 없음
             for theme in ["cba", "cbb", "default"]:
                 page.click("#btnSettings"); page.wait_for_timeout(250)
+                page.evaluate("window.__porong.setSettingsTab('theme')"); page.wait_for_timeout(200)
                 if theme == "cba":
                     ok(f"{name}: 설정 모달에 관계 태그 항목 없음", page.locator("#setRel, #setRelChips").count() == 0 and "관계" not in page.inner_text("#mSettings"))
                 page.click(f'#themeGrid .theme-card[data-theme="{theme}"]')
@@ -953,6 +963,7 @@ def main():
                 page.evaluate("window.__porong.resetCamera()")
                 page.wait_for_timeout(250)
                 page.click("#btnSettings"); page.wait_for_timeout(350)
+                page.evaluate("window.__porong.setSettingsTab('theme')"); page.wait_for_timeout(200)
                 art0 = page.evaluate("""() => { const grid = document.getElementById('artStyleGrid');
                   return { cards: document.querySelectorAll('#artStyleGrid .art-style-card').length, cur: window.__porong.artStyle, isCartoon: window.__porong.isCartoon(),
                     onCount: document.querySelectorAll('#artStyleGrid .art-style-card.on').length, onIs: (document.querySelector('#artStyleGrid .art-style-card.on')||{}).dataset?.artStyle || null,
@@ -1124,6 +1135,7 @@ def main():
         ok("출석판 20칸 3D 보상 아이콘 로드", len(aicon) == 20 and all(w > 0 for w in aicon), str(aicon[:6]))
         page.click("#mMission .x"); page.wait_for_timeout(200)
         page.click("#btnSettings"); page.wait_for_timeout(300)
+        page.evaluate("window.__porong.setSettingsTab('friend')"); page.wait_for_timeout(200)
         fc = page.inner_text("#myFriendCode").strip()
         ok("설정 모달에 내 친구 코드 표시(PRG-XXXX)", bool(re.match(r"^PRG-[A-HJ-NP-Z2-9]{4}$", fc)), fc)
         inv = page.evaluate("window.__porong.invitePayload()")
@@ -1280,6 +1292,7 @@ def main():
 
         # ⚙️ 설정 모달: 어린이/취침 관련 항목 없음, 관계 항목 없음, 테마 3종
         page.click("#btnSettings"); page.wait_for_timeout(300)
+        page.evaluate("window.__porong.setSettingsTab('profile')"); page.wait_for_timeout(200)
         html = page.inner_text("#mSettings")
         ok("설정 모달에 셧다운/어린이/취침/부모확인 없음",
            all(k not in html for k in ["어린이", "취침", "부모", "종료 시각", "이용 시간"])
@@ -1720,6 +1733,7 @@ def main():
 
             # 6-3) 설정 ⚙️ — 날씨·시간대 / 음악·효과음 UI
             pageW.click("#btnSettings"); pageW.wait_for_timeout(350)
+            pageW.evaluate("window.__porong.setSettingsTab('world')"); pageW.wait_for_timeout(200)
             ok("설정: 마을 날씨 6종(자동·맑음·비·눈·봄꽃·가을단풍)",
                pageW.evaluate("Array.from(document.querySelectorAll('#setWeather option')).map(o => o.value)") == ["auto", "clear", "rain", "snow", "blossom", "autumn"], "")
             ok("설정: 시간대 5종(자동·아침·낮·노을·밤)",
@@ -1766,6 +1780,7 @@ def main():
 
             # 6-5) 낮 비 화면 캡처 (자동 날씨=실제 비 · 수동 시간대=낮)
             pageW.click("#btnSettings"); pageW.wait_for_timeout(300)
+            pageW.evaluate("window.__porong.setSettingsTab('world')"); pageW.wait_for_timeout(200)
             pageW.select_option("#setWeather", "auto"); pageW.wait_for_timeout(180)
             pageW.select_option("#setTime", "day"); pageW.wait_for_timeout(240)
             pageW.click("#mSettings .x"); pageW.wait_for_timeout(2900)
@@ -1775,6 +1790,8 @@ def main():
 
             # 6-6) BGM 4종 직접 선택 · 켜기/끄기 · 볼륨 · 효과음 미리 듣기
             pageW.click("#btnSettings"); pageW.wait_for_timeout(300)
+            pageW.evaluate("window.__porong.setSettingsTab('sound')"); pageW.wait_for_timeout(200)
+            pageW.evaluate("() => { const b=document.querySelector('.sfx-box'); if (b) b.open = true; }"); pageW.wait_for_timeout(150)
             for tr in ("sunny", "sunset", "rain", "night"):
                 pageW.select_option("#setBgm", tr); pageW.wait_for_timeout(260)
                 ok(f"오디오: BGM 수동 '{tr}' → bgm_{tr}.mp3 전환·저장",
@@ -1811,6 +1828,7 @@ def main():
 
             # 6-7) UI 색감 4종 — 새 날씨·음악 설정 카드가 보이고 글자 대비 4.5:1 이상 + 콘솔 에러 0
             for th in ("warm", "bright", "sage", "dark"):
+                pageW.evaluate("window.__porong.setSettingsTab('theme')"); pageW.wait_for_timeout(150)
                 pageW.click(f'#uiThemeGrid .ui-theme-card[data-ui-theme="{th}"]'); pageW.wait_for_timeout(240)
                 pr = pageW.evaluate(ENV_THEME_PROBE_JS, th)
                 ok(f"UI 색감 {th}: 날씨·음악 설정 카드 표시(컨트롤 10종·미리듣기 13·BGM 5)",
@@ -1822,6 +1840,7 @@ def main():
             pageW.evaluate("window.__porong.setUiTheme('warm', false)"); pageW.wait_for_timeout(150)
 
             # 6-8) 위치 날씨 끄기 → 계절 기본 폴백 · 다시 켜기
+            pageW.evaluate("window.__porong.setSettingsTab('world')"); pageW.wait_for_timeout(200)
             pageW.select_option("#setWeather", "auto"); pageW.wait_for_timeout(200)
             pageW.click("#weatherOptOut"); pageW.wait_for_timeout(320)
             evo = pageW.evaluate("({opt: window.__porong.env.optIn, real: window.__porong.env.real, w: window.__porong.env.weather, wm: window.__porong.env.weatherMode, status: document.getElementById('weatherStatus').textContent})")
