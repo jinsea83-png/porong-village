@@ -1351,13 +1351,13 @@ function charSprite(style, cfg) {
   return out;
 }
 
-/** 걷기 스프라이트 — 상체(위 72%)와 좌우 다리(아래 28%)를 나눠 그린다.
- *  · 다리: 스프라이트 왼쪽 절반·오른쪽 절반을 각각 그려 sin(phase) / -sin(phase) 로 번갈아 앞뒤로 내딛는다.
- *          내딛는 발은 살짝 들리고 딛는 발은 지면에 붙는다. 허리 쪽이 회전축이라 이음새 없이 움직인다.
- *  · 상체: 통째로 위아래로 뜨지 않고(no floaty hop) 걸음 리듬에 맞춰 아주 살짝 기울고 흔들리며,
- *          발이 딛는 순간에만 미세하게 눌린다. 서 있을 때는 숨을 쉰다.
- *  · 그림자: 몸 전체 옅은 그림자 + 좌우 발밑 접지 그림자(딛는 발 쪽이 더 짙고 넓다).
- *  좌표는 발바닥 중심(sx, sy). opt: moving · phase · flip · idle · scale · bob */
+/** 걷기 스프라이트 — 이미지를 부위별로 자르지 않고 통째로 그린다(이음새 없음).
+ *  · 걷기: 걸음 위상(phase)에 맞춘 부드러운 상하 바운스 + 착지 순간 스쿼시&스트레치(발바닥 기준)
+ *          + 번갈아 딛는 발 쪽으로 살짝 옮겨가는 무게 이동(좌우 스웨이) + 몸 기울기, 그리고 진행 방향으로 아주 살짝 기움.
+ *  · 방향 전환: turn 이 1보다 작은 동안 가로로 좁아지며 세로로 살짝 늘었다가(관성) 제 모습으로 돌아온다.
+ *  · 그림자: 발밑 접지 그림자 하나가 걸음 주기에 맞춰 — 뜨는 순간엔 작고 옅게, 딛는 순간엔 넓고 짙게 — 따라간다.
+ *  · 서 있을 때 숨쉬기·두리번·기지개, 앉기, 도구/물주기 액션 기울기(actLean)는 그대로 유지한다.
+ *  좌표는 발바닥 중심(sx, sy). opt: moving · phase · flip · idle · turn · sit · actionLean · bob */
 function drawWalkSprite(g, img, w, h, sx, sy, opt = {}) {
   const moving = !!opt.moving;
   const phase = opt.phase || 0;
@@ -1366,99 +1366,56 @@ function drawWalkSprite(g, img, w, h, sx, sy, opt = {}) {
   const turn = opt.turn == null ? 1 : clamp(opt.turn, 0.5, 1);   // 방향을 바꿀 때 살짝 좁아졌다 펴지는 관성
   const sit = !!opt.sit;
   const actLean = opt.actionLean || 0;
-  const legFrac = 0.28;                                    // 아래 28% = 다리, 위 72% = 상체
+  const legFrac = 0.28;                                    // 아래 28% = 다리 구간, 위 72% = 상체 (흔들림 축·탄성 기준)
   const legH = Math.max(5, h * legFrac);
-  const upH = h - legH;
+  const upH = h - legH;                                    // 허리 위 상체 높이 — 바운스 탄성의 기준
   const iw = img ? (img.naturalWidth || img.width || 0) : 0;
   const ih = img ? (img.naturalHeight || img.height || 0) : 0;
-  const srcLegH = ih * legFrac, srcUpH = ih - srcLegH;
-  const headFrac = 0.30;                                  // 스프라이트 위 30% = 머리·모자
-  const srcHeadH = ih * headFrac;
-  const headH = h * headFrac;
-  const bodyH = upH - headH;
-  const pxPerSrc = h / Math.max(1, ih);
-  const halfW = w / 2;
-  const stride = moving ? Math.sin(phase) : 0;             // 왼발 앞(+)/뒤(-), 오른발은 반대
+  const srcLegH = ih * legFrac;                            // 원본 이미지의 다리 구간 높이(px)
+  const ankleY = -(srcLegH * (h / Math.max(1, ih))) * 0.35;  // 발목 축 — 발바닥 바로 위, 기울기 회전축
+  const stride = moving ? Math.sin(phase) : 0;             // 왼발(+)·오른발(−)이 번갈아 내딛는 위상
   const strideL = stride, strideR = -stride;
-  const angle = stride * 0.25;                             // 허리 축 다리 흔들림(보폭)
-  const stepLift = Math.max(1.0, h * 0.055);
-  const liftL = moving ? Math.max(0, strideL) * stepLift : 0;   // 내딛는 발만 살짝 든다
-  const liftR = moving ? Math.max(0, strideR) * stepLift : 0;
-  const contact = moving ? Math.max(0, 1 - Math.abs(stride) * 1.85) : 0;   // 두 발이 모두 지면에 닿는 찰나
-  const air = moving ? Math.abs(stride) : 0;                              // 걸음 사이 몸이 살짝 뜨는 순간
-  const breath = (moving || sit) ? 0 : Math.sin(idle * 1.6) * 0.014;     // 서 있을 때 숨쉬기
-  // 가만히 서 있을 때: 가끔 두리번거리기 + 가끔 기지개 켜기
-  const lookEnv = (moving || sit) ? 0 : Math.pow(Math.max(0, Math.sin(idle * 0.33)), 2);
-  const lookA = (moving || sit) ? 0 : Math.sin(idle * 0.95) * 0.075 * lookEnv;
-  const stretchP = (moving || sit) ? 1 : ((idle + 1.3) % 7.5) / 7.5;
+  const lift = stride * stride;                            // 0 = 발을 딛는 순간(바닥), 1 = 다리가 교차하는 꼭대기
+  const contact = 1 - lift;                                // 딛는 순간의 눌림(스쿼시)
+  const plantL = Math.max(0, -strideL), plantR = Math.max(0, -strideR);   // 지면을 딛고 체중이 실리는 발
+  // 서 있을 때: 숨쉬기 + 가끔 두리번거리기 + 가끔 기지개 켜기 (통째로 그리되 같은 리듬·세기를 유지)
+  const rest = !moving && !sit;
+  const breath = rest ? Math.sin(idle * 1.6) * 0.014 : 0;
+  const lookEnv = rest ? Math.pow(Math.max(0, Math.sin(idle * 0.33)), 2) : 0;
+  const lookA = rest ? Math.sin(idle * 0.95) * 0.075 * lookEnv : 0;
+  const stretchP = rest ? ((idle + 1.3) % 7.5) / 7.5 : 1;
   const stretch = stretchP > 0.92 ? Math.sin(((stretchP - 0.92) / 0.08) * Math.PI) : 0;
-  // 걷기: 상체 기울기 + 어깨(팔) 흔들림 + 머리·모자 까딱임 + 착지 순간 눌림(스쿼시&스트레치)
-  const lean = moving ? stride * 0.075 : actLean;
-  const sway = moving ? stride * w * 0.018 : 0;
-  const armShear = moving ? stride * 0.06 : 0;
-  const headTilt = moving ? -stride * 0.062 + Math.sin(phase * 2) * 0.02 : (lookA - stretch * 0.075);
-  const bounce = moving ? -air * h * 0.018 : 0;
-  const baseY = sy + (opt.bob || 0) + (sit ? h * 0.12 : 0);
 
-  // 1) 접지 그림자 — 몸 전체 옅은 그림자 + 좌우 발밑 그림자 (딛는 발이 더 짙고 넓다)
-  groundShadow(sx, baseY + 0.6, Math.max(8, w * (sit ? 0.5 : 0.46)), Math.max(3.1, w * 0.18), moving ? 0.2 : 0.27, g);
-  const footW = Math.max(3.8, w * 0.2), footH = Math.max(1.5, w * 0.066);
-  const footLx = -halfW * 0.44, footRx = halfW * 0.44;
-  if (moving) {
-    const aL = 0.2 + Math.max(0, -strideL) * 0.16 - Math.max(0, strideL) * 0.07;
-    const aR = 0.2 + Math.max(0, -strideR) * 0.16 - Math.max(0, strideR) * 0.07;
-    g.save();
-    g.fillStyle = `rgba(46,32,18,${aL.toFixed(3)})`;
-    g.beginPath(); g.ellipse(sx + flip * (footLx + strideL * legH * 0.21), baseY + 1.4, footW, footH, 0, 0, Math.PI * 2); g.fill();
-    g.fillStyle = `rgba(46,32,18,${aR.toFixed(3)})`;
-    g.beginPath(); g.ellipse(sx + flip * (footRx + strideR * legH * 0.21), baseY + 1.4, footW, footH, 0, 0, Math.PI * 2); g.fill();
-    g.restore();
-  }
+  // 1) 발밑 접지 그림자 — 뜨는 순간엔 작고 옅게, 딛는 순간엔 넓고 짙게. 체중이 실린 발 쪽으로 살짝 따라간다.
+  const baseY = sy + (opt.bob || 0) + (sit ? h * 0.12 : 0);
+  const shBaseX = Math.max(8, w * (sit ? 0.5 : 0.46)), shBaseY = Math.max(3.1, w * 0.18);
+  const shX = sx + (moving ? flip * (plantR - plantL) * w * 0.022 : 0);
+  const shRx = shBaseX * (moving ? 1 - lift * 0.10 + contact * 0.045 : 1);
+  const shRy = Math.max(2.2, shBaseY * (moving ? 1 - lift * 0.12 + contact * 0.05 : 1));
+  const shA = moving ? 0.235 + contact * 0.055 - lift * 0.045 : 0.27;
+  groundShadow(shX, baseY + 0.6, shRx, shRy, shA, g);
   if (!img || !iw || !ih) return;
 
-  // 2) 좌우 반전 기준 좌표계 — 원점은 발바닥 중심
+  // 2) 걷기 자세 — 통째로 그리되 발바닥을 축으로: 무게 이동(좌우) · 상하 바운스 · 기울기 · 스쿼시&스트레치
+  const bounce = moving ? lift * upH * 0.042 : 0;          // 다리가 교차하는 꼭대기에서 살짝 떠오른다
+  const swayX = moving ? stride * w * 0.045 : 0;           // 딛는 발 쪽으로 몸무게가 살짝 실린다
+  const lean = moving ? stride * 0.052 + 0.03 : 0;         // 좌우로 살짝 기울며 + 진행 방향으로 아주 살짝 기움
+  const idleTilt = rest ? lookA * 0.5 - stretch * 0.04 : 0;  // 두리번(살짝 기울기) · 기지개(뒤로 젖히기)
+  const sqX = (moving ? 1 + contact * 0.03 - lift * 0.012 : 1) * (stretch ? 1 - stretch * 0.014 : 1);
+  const sqY = (moving ? 1 - contact * 0.045 + lift * 0.02 : 1) * (1 + breath + stretch * 0.04);
+  const bulge = 1 + (1 - turn) * 0.25;                     // 방향 전환 순간 가로로 좁아진 만큼 세로로 살짝 늘어난다
+
   g.save();
   g.translate(Math.round(sx * 2) / 2, baseY);
-  g.scale(flip * turn, 1);
-  const srcHalfW = iw / 2;
-  const hipY = -legH + 0.5;
-  // 왼쪽 다리 (스프라이트 왼쪽 절반) — 허리 왼쪽을 축으로 번갈아 흔들
-  g.save();
-  g.translate(-halfW * 0.16, hipY);
-  if (moving) g.rotate(angle);
-  g.drawImage(img, 0, srcUpH, srcHalfW, srcLegH, -halfW + halfW * 0.16, -liftL, halfW, legH + 0.6);
-  g.restore();
-  // 오른쪽 다리 (스프라이트 오른쪽 절반)
-  g.save();
-  g.translate(halfW * 0.16, hipY);
-  if (moving) g.rotate(-angle);
-  g.drawImage(img, srcHalfW, srcUpH, iw - srcHalfW, srcLegH, -halfW * 0.16, -liftR, halfW, legH + 0.6);
-  g.restore();
-
-  // 3) 상체(위 72%) — 허리 위에서 기울고 흔들리며, 발이 딛는 순간 부드럽게 눌렸다가(스쿼시) 다시 펴진다(스트레치)
-  g.save();
-  g.translate(sway, -legH + 0.9 + bounce);
-  if (moving || actLean) g.rotate(lean);
-  const sqX = 1 + contact * 0.028 - stretch * 0.014;
-  const sqY = (1 + breath + stretch * 0.04) * (1 - contact * 0.045 + air * 0.02);
+  g.scale(flip, 1);
+  g.scale(turn, bulge);
+  g.translate(swayX, -bounce);
+  g.translate(0, ankleY);
+  g.rotate((moving ? lean : actLean) + idleTilt);
+  g.translate(0, -ankleY);
   g.scale(sqX, sqY);
-  // 3a) 몸통 — 어깨(팔)가 걸음에 맞춰 앞뒤로 흔들리도록 살짝 전단(shear)
-  if (bodyH > 1) {
-    g.save();
-    g.transform(1, 0, armShear, 1, 0, 0);
-    g.drawImage(img, 0, srcHeadH, iw, Math.max(1, srcUpH - srcHeadH), -halfW, -upH + headH, w, bodyH + 1.2);
-    g.restore();
-  }
-  // 3b) 머리·모자 — 목을 축으로 까딱까딱 (걸음 리듬 + 두리번 + 기지개)
-  g.save();
-  const neckY = -upH + headH;
-  const headBob = moving ? -air * h * 0.007 + Math.sin(phase * 2) * 0.5 : Math.sin(idle * 1.6) * 0.35;
-  g.translate(moving ? stride * w * 0.012 : 0, neckY + headBob);
-  g.rotate(headTilt);
-  g.drawImage(img, 0, 0, iw, srcHeadH + 1.5, -halfW, -headH, w, headH + 1.5 * pxPerSrc);
+  g.drawImage(img, -w / 2, -h + WALK_TOP_PAD, w, h);
   g.restore();
-  g.restore();   // 상체 그룹
-  g.restore();   // 루트
 }
 
 /* 방향 전환 관성 — 좌우가 뒤집히는 순간 살짝 좁아졌다가 150ms에 걸쳐 제 모습으로 돌아온다 */
