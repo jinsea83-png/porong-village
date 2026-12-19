@@ -1,0 +1,267 @@
+/* ==========================================================================
+   포롱 온실 마을 — 신규 유저 단계별 튜토리얼 (porong_tutorial.css)
+   독립 모듈 · 상단 중앙 비차단형 플로팅 가이드 카드 (#ptGuide)
+            · 모달/드로어가 열리면 슬림 독 (#ptDock) 으로 접힘
+            · 접은 상태 / 알림용 미니 필 (#ptPill)
+   핵심: 컨테이너·카드·독 배경은 모두 pointer-events:none — 버튼만 auto.
+         좌하단(공사·꾸미기·도크) 우하단(온실 버튼) HUD 는 절대 가리지 않는다.
+   색은 앱 테마 변수(--ui-card1/2 · --ui-frame-edge · --ui-stitch · --ui-green*)를
+   그대로 써서 4가지 UI 색감 + 3D 디오라마 / 모던 카툰 벡터 화풍 모두에 어울린다.
+   ========================================================================== */
+
+#ptGuide {
+  position: absolute; left: 0; right: 0; top: var(--pt-top, 54px);
+  z-index: 68;
+  display: flex; justify-content: center; align-items: flex-start;
+  padding: 0 8px;
+  pointer-events: none;
+  transition: top .16s ease;
+}
+#ptGuide.hidden, #ptDock.hidden, #ptPill.hidden { display: none !important; }
+
+.pt-card {
+  pointer-events: none;
+  position: relative;
+  width: min(376px, 100%);
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 4px 7px 4px 7px;
+  border: 2px solid var(--ui-frame-edge, #4a2f18);
+  border-radius: 15px;
+  background: linear-gradient(var(--ui-card1, #fffbf0), var(--ui-card2, #fdf3dd));
+  box-shadow: 0 3px 0 rgba(90, 56, 26, .45), 0 8px 18px rgba(40, 26, 12, .28),
+              inset 0 1px 0 rgba(255, 255, 255, .55);
+  color: var(--ink, #3b2416);
+  text-align: left;
+  animation: ptPop .18s ease-out;
+  box-sizing: border-box;
+}
+.pt-card.pt-flip { animation: ptFlip .26s ease-out; }
+@keyframes ptPop { from { opacity: 0; transform: translateY(-6px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes ptFlip { from { opacity: .35; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+.pt-head { display: flex; align-items: center; gap: 5px; min-height: 20px; }
+.pt-ico {
+  flex: none; width: 20px; height: 20px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 12.5px; line-height: 1;
+  background: linear-gradient(#e2f7bd, #a9d96c);
+  border: 1.5px solid #6d9138;
+}
+.pt-ttl {
+  flex: 1 1 auto; min-width: 0;
+  font-size: 13px; font-weight: 900; letter-spacing: -.25px; line-height: 1.2;
+  color: inherit;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.pt-num {
+  flex: none; font-size: 10.5px; font-weight: 900; line-height: 1.55;
+  color: var(--ink2, #6b4a2c);
+  background: rgba(255, 255, 255, .66);
+  border: 1px solid var(--ui-stitch, #d9b98a);
+  border-radius: 999px; padding: 0 6px;
+}
+.pt-min, .pt-x {
+  pointer-events: auto; flex: none; width: 20px; height: 20px; padding: 0;
+  display: grid; place-items: center;
+  border-radius: 50%; border: 1.5px solid var(--ui-stitch, #c7a678);
+  background: var(--ui-ghost1, #fff8ea); color: var(--ink2, #6b4a2c);
+  font-size: 10.5px; font-weight: 900; line-height: 1; cursor: pointer;
+}
+.pt-x { background: #ffe7da; border-color: #dba58c; color: #8a3b22; }
+.pt-min:active, .pt-x:active { transform: translateY(1px); }
+
+.pt-desc {
+  margin: 0; font-size: 12.3px; font-weight: 700; line-height: 1.34;
+  color: inherit; word-break: keep-all; overflow-wrap: anywhere;
+}
+
+.pt-foot { display: flex; align-items: center; gap: 4px; margin-top: 1px; }
+.pt-goals { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
+.pt-goal {
+  display: inline-flex; align-items: center; gap: 2px;
+  padding: 1px 5px 1px 4px; border-radius: 999px;
+  font-size: 10.5px; font-weight: 800; line-height: 1.35; white-space: nowrap;
+  color: var(--ink2, #6b4a2c);
+  background: rgba(255, 255, 255, .62);
+  border: 1px solid var(--ui-stitch, #d9b98a);
+}
+.pt-goal i { font-style: normal; font-size: 9px; line-height: 1; }
+.pt-goal.done { background: #e6f7d6; border-color: #79ae4c; color: #2f6b2a; }
+.pt-badge {
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 1px 7px; border-radius: 999px;
+  font-size: 11px; font-weight: 900; white-space: nowrap;
+  color: #5a3b00; background: linear-gradient(#fff3b8, #ffd86e);
+  border: 1.5px solid #c08a2a;
+}
+
+.pt-acts { flex: none; display: flex; align-items: center; gap: 3px; }
+.pt-loc, .pt-next {
+  pointer-events: auto; flex: none; height: 22px; padding: 0 7px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 9px; font-weight: 900; line-height: 1; cursor: pointer; white-space: nowrap;
+}
+.pt-loc {
+  width: 26px; padding: 0; font-size: 12px;
+  color: var(--ink, #4a2f17);
+  background: linear-gradient(var(--ui-ghost1, #ffffff), var(--ui-ghost2, #ffeccc));
+  border: 1.5px solid var(--ui-stitch, #c7a678);
+  box-shadow: 0 1.5px 0 rgba(90, 56, 26, .35);
+}
+.pt-next {
+  font-size: 11.5px;
+  color: var(--ui-green-ink, #ffffff);
+  background: linear-gradient(var(--ui-green1, #bdec93), var(--ui-green2, #77bf58) 55%, var(--ui-green3, #55a640));
+  border: 1.5px solid var(--ui-green-edge, #4c7c30);
+  box-shadow: 0 2px 0 var(--ui-green-edge, #4c7c30);
+  text-shadow: 0 1px 0 rgba(25, 65, 15, .45);
+}
+.pt-loc:active, .pt-next:active { transform: translateY(1px); box-shadow: 0 1px 0 rgba(90, 56, 26, .35); }
+
+.pt-prog { height: 2px; border-radius: 2px; background: rgba(140, 110, 70, .18); overflow: hidden; margin: 1px 2px 0; }
+.pt-prog i { display: block; height: 100%; width: 0; border-radius: 2px; background: linear-gradient(90deg, #9bcf5d, #58ab68); transition: width .3s ease; }
+
+/* ---------- 완료 카드 ---------- */
+.pt-card.pt-done-card {
+  border-color: #a26b1f;
+  background: linear-gradient(#fffbe8, #fff1c4);
+  box-shadow: 0 3px 0 rgba(140, 90, 20, .5), 0 10px 22px rgba(70, 45, 10, .3), inset 0 1px 0 rgba(255, 255, 255, .7);
+}
+.pt-done-card .pt-ico { background: linear-gradient(#ffe9a6, #ffc94d); border-color: #b7842a; }
+.pt-done-card .pt-desc { color: #5b3b10; }
+.pt-done-card .pt-prog i { background: linear-gradient(90deg, #ffcf5a, #f3a63a); }
+.pt-loc.pt-retry { width: auto; padding: 0 7px; font-size: 11.5px; }
+
+/* ---------- 모달/드로어 열림: 슬림 독 ---------- */
+#ptDock {
+  position: absolute; z-index: 69;
+  display: flex; align-items: center; gap: 5px;
+  max-width: min(480px, calc(100% - 16px));
+  padding: 3px 5px 3px 8px;
+  border: 2px solid var(--ui-frame-edge, #4a2f18);
+  border-radius: 999px;
+  background: linear-gradient(var(--ui-card1, #fffbf0), var(--ui-card2, #fdf3dd));
+  box-shadow: 0 3px 0 rgba(90, 56, 26, .45), 0 8px 18px rgba(40, 26, 12, .3);
+  color: var(--ink, #3b2416);
+  pointer-events: none;
+  animation: ptPop .16s ease-out;
+  box-sizing: border-box;
+}
+#ptDock.pt-pos-top { top: 6px; left: 50%; transform: translateX(-50%); }
+#ptDock.pt-pos-tr { top: 56px; right: 6px; }
+#ptDock.pt-pos-tl { top: var(--pt-top, 54px); left: 6px; }
+
+.ptd-ico { flex: none; font-size: 13px; line-height: 1; }
+.ptd-step {
+  flex: none; font-size: 10.5px; font-weight: 900; line-height: 1.55;
+  color: var(--ink2, #6b4a2c);
+  background: rgba(255, 255, 255, .66);
+  border: 1px solid var(--ui-stitch, #d9b98a);
+  border-radius: 999px; padding: 0 5px;
+}
+.ptd-txt {
+  flex: 1 1 auto; min-width: 0;
+  font-size: 11.5px; font-weight: 800; letter-spacing: -.2px; line-height: 1.3;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ptd-next, .ptd-x {
+  pointer-events: auto; flex: none; height: 20px; padding: 0 7px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 999px; font-weight: 900; line-height: 1; cursor: pointer; white-space: nowrap;
+}
+.ptd-next {
+  font-size: 11px;
+  color: var(--ui-green-ink, #ffffff);
+  background: linear-gradient(var(--ui-green1, #bdec93), var(--ui-green2, #77bf58) 55%, var(--ui-green3, #55a640));
+  border: 1.5px solid var(--ui-green-edge, #4c7c30);
+  text-shadow: 0 1px 0 rgba(25, 65, 15, .45);
+}
+.ptd-x {
+  width: 20px; padding: 0;
+  font-size: 10px;
+  background: #ffe7da; border: 1.5px solid #dba58c; color: #8a3b22;
+}
+
+/* ---------- 접은 상태 / 알림 미니 필 ---------- */
+#ptPill {
+  position: absolute; left: 50%; transform: translateX(-50%); top: var(--pt-top, 54px);
+  z-index: 68;
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 3px 10px 3px 8px;
+  border: 2px solid var(--ui-frame-edge, #4a2f18); border-radius: 999px;
+  background: linear-gradient(var(--ui-card1, #fffbf0), var(--ui-card2, #fdf3dd));
+  box-shadow: 0 3px 0 rgba(90, 56, 26, .45), 0 6px 14px rgba(40, 26, 12, .25);
+  color: var(--ink, #3b2416);
+  font-family: inherit; font-size: 11.5px; font-weight: 900; letter-spacing: -.2px;
+  white-space: nowrap; cursor: pointer; pointer-events: auto;
+  transition: top .16s ease;
+  animation: ptPop .16s ease-out;
+}
+#ptPill i { font-style: normal; opacity: .7; }
+
+/* ---------- 설정 > 기타 탭: 튜토리얼 카드 ---------- */
+#ptSetCard .pt-set-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+#ptSetCard .pt-set-status {
+  flex: 1 1 110px; min-width: 0;
+  font-size: 11px; font-weight: 800; line-height: 1.3; color: var(--ink2, #7a5430);
+}
+#ptSetCard .pt-replay { flex: 0 0 auto; min-height: 27px; font-size: 11.5px; padding: 2px 10px; border-width: 1.5px; }
+
+/* ---------- 큰 화면(태블릿 1280×800 등) ---------- */
+@media (min-width: 1000px) and (min-height: 680px) {
+  .pt-card { width: min(430px, 100%); padding: 6px 10px; gap: 3px; border-radius: 17px; }
+  .pt-head { min-height: 24px; gap: 6px; }
+  .pt-ico { width: 24px; height: 24px; font-size: 15px; }
+  .pt-ttl { font-size: 15px; }
+  .pt-num { font-size: 12px; padding: 0 8px; }
+  .pt-min, .pt-x { width: 24px; height: 24px; font-size: 12.5px; }
+  .pt-desc { font-size: 14.2px; line-height: 1.38; }
+  .pt-goal { font-size: 12px; padding: 2px 7px; }
+  .pt-loc, .pt-next { height: 26px; font-size: 13px; padding: 0 9px; }
+  .pt-loc { width: 30px; padding: 0; }
+  .pt-loc.pt-retry { padding: 0 9px; }
+  .pt-badge { font-size: 12.5px; padding: 2px 9px; }
+  #ptDock { max-width: min(560px, calc(100% - 20px)); padding: 5px 7px 5px 10px; gap: 6px; }
+  #ptDock.pt-pos-top { top: 8px; }
+  #ptDock.pt-pos-tr { top: 72px; right: 10px; }
+  #ptDock.pt-pos-tl { left: 10px; }
+  .ptd-ico { font-size: 15px; }
+  .ptd-step { font-size: 12px; }
+  .ptd-txt { font-size: 13.5px; }
+  .ptd-next, .ptd-x { height: 24px; font-size: 12.5px; padding: 0 9px; }
+  .ptd-x { width: 24px; padding: 0; }
+  #ptPill { font-size: 13.5px; padding: 5px 13px 5px 10px; }
+  #ptSetCard .pt-set-status { font-size: 12.5px; }
+  #ptSetCard .pt-replay { min-height: 30px; font-size: 13px; padding: 3px 12px; }
+}
+
+/* ---------- 모던 카툰 벡터 화풍: 굵은 잉크 테두리 + 하드 섀도 ---------- */
+body[data-art-style="cartoon"] .pt-card,
+body[data-art-style="cartoon"] #ptDock,
+body[data-art-style="cartoon"] #ptPill {
+  border-width: 3px; border-color: #1d160f;
+  box-shadow: 3px 3px 0 #1d160f, 0 10px 20px rgba(29, 22, 15, .25);
+}
+body[data-art-style="cartoon"] .pt-card { border-radius: 14px; }
+body[data-art-style="cartoon"] .pt-next,
+body[data-art-style="cartoon"] .ptd-next { border: 2px solid #1d160f; box-shadow: 0 2px 0 #1d160f; }
+body[data-art-style="cartoon"] .pt-loc,
+body[data-art-style="cartoon"] .pt-min,
+body[data-art-style="cartoon"] .pt-x,
+body[data-art-style="cartoon"] .ptd-x { border: 2px solid #1d160f; box-shadow: 0 2px 0 #1d160f; }
+body[data-art-style="cartoon"] .pt-ico { border: 2px solid #1d160f; }
+body[data-art-style="cartoon"] .pt-goal,
+body[data-art-style="cartoon"] .pt-num,
+body[data-art-style="cartoon"] .ptd-step { border: 1.5px solid #1d160f; }
+body[data-art-style="cartoon"] .pt-card.pt-done-card { background: linear-gradient(#fffbe8, #ffeab0); }
+body[data-art-style="cartoon"] .pt-badge { border: 2px solid #1d160f; }
+
+/* ---------- 다크 UI 색감: 어두운 카드 위 밝은 글자 ---------- */
+body[data-ui-theme="dark"] .pt-num,
+body[data-ui-theme="dark"] .pt-goal,
+body[data-ui-theme="dark"] .ptd-step { background: rgba(255, 255, 255, .08); }
+body[data-ui-theme="dark"] .pt-goal.done { background: #35472a; border-color: #6f9e4d; color: #d5f2b8; }
+body[data-ui-theme="dark"] .pt-x,
+body[data-ui-theme="dark"] .ptd-x { background: #4a2d22; border-color: #8a5a44; color: #ffd2bf; }
+body[data-ui-theme="dark"] .pt-card.pt-done-card { background: linear-gradient(#3a2f1c, #2c2415); border-color: #b7842a; box-shadow: 0 3px 0 rgba(8, 5, 3, .6), 0 10px 22px rgba(0, 0, 0, .45); }
+body[data-ui-theme="dark"] .pt-done-card .pt-desc { color: #f3ddb4; }
+body[data-ui-theme="dark"] .pt-badge { color: #3a2a00; }
