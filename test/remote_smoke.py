@@ -30,7 +30,10 @@ def check(name, ok, detail=""):
 
 
 def join(nick, style, token=None, avatar=None):
-    body = {"room": ROOM, "nick": nick, "style": style, "avatar": avatar or {"skin": 0, "outfit": 0, "hat": 0}}
+    # 🎖 직업 패시브 버프(2026-12-19) — 코인·자재·성장·호감도 보상이 직업에 따라 달라진다.
+    #    이 스모크는 그 수치를 정확히 비교하므로, 원격에서 검수하지 않는 낚시에만 걸리는
+    #    '물길지기'로 직업을 고정해 결정적으로 만든다(직업 버프 자체는 e2e_job_buffs.mjs 가 검수).
+    body = {"room": ROOM, "nick": nick, "style": style, "job": "물길지기", "avatar": avatar or {"skin": 0, "outfit": 0, "hat": 0}}
     if token is not None:
         body["token"] = token
     r = requests.post(f"{BASE}/api/join", json=body, timeout=60)
@@ -51,7 +54,7 @@ def leave_room(room, token):
 
 def join_personal(nick, style):
     """방 코드 없이 입장 → 개인 고유 마을 자동 생성 (Phase 8)"""
-    body = {"nick": nick, "style": style, "avatar": {"skin": 0, "outfit": 0, "hat": 0}}
+    body = {"nick": nick, "style": style, "job": "물길지기", "avatar": {"skin": 0, "outfit": 0, "hat": 0}}
     r = requests.post(f"{BASE}/api/join", json=body, timeout=60)
     try:
         j = r.json()
