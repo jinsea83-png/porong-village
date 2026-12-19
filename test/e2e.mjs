@@ -1307,7 +1307,7 @@ const run = async () => {
       const t3 = tendCrop(p5, room5, 1, { x: 22.5, y: 25.5 });
       check('물 주기는 두 번까지', t1.ok && t2.ok && !t3.ok, JSON.stringify(t3.error));
       const tooFarPlant = plantCrop(p5, room5, 2, 'basil', { x: 2.5, y: 2.5 });
-      check('온실에서 멀리서는 심기 불가', !tooFarPlant.ok, JSON.stringify(tooFarPlant.error || ''));
+      check('온실 심기는 온실과 멀리서도 거리 검증 없이 바로 성공', tooFarPlant.ok === true && p5.garden.plots[2] && p5.garden.plots[2].crop === 'basil', JSON.stringify({ ok: tooFarPlant.ok, code: tooFarPlant.code, error: tooFarPlant.error }));
       check('화분 수는 6칸', gardenView(p5).plots.length === GARDEN_PLOTS && GARDEN_PLOTS === 6);
 
       // 희귀 교배 단위 검증 (확률 주입: 0 = 항상 성공, 99 = 항상 실패)
@@ -1328,8 +1328,11 @@ const run = async () => {
         JSON.stringify(breedAgain.error || { isNew: breedAgain.isNew, crops: pB.garden.crops }));
       const breedNoRecipe = breedCrops(pB, roomB, 'goldapple', 'moonlav', { x: 22.5, y: 25.5 }, () => 0);
       check('레시피 없는 조합은 no-recipe', !breedNoRecipe.ok && breedNoRecipe.code === 'no-recipe', JSON.stringify(breedNoRecipe.error));
+      pB.garden.crops.basil = 1;
       const breedFar = breedCrops(pB, roomB, 'basil', 'strawberry', { x: 2.5, y: 2.5 }, () => 0);
-      check('온실에서 멀리서는 교배 불가', !breedFar.ok && ['too-far', 'blocked'].includes(breedFar.code), JSON.stringify(breedFar.error));
+      check('온실 교배는 온실과 멀리서도 거리 검증 없이 바로 성공', breedFar.ok === true && breedFar.success === true,
+        JSON.stringify({ ok: breedFar.ok, success: breedFar.success, code: breedFar.code, error: breedFar.error }));
+      pB.garden.crops.strawberry = 3; // 이후 같은 작물 2개(딸기×2) 검사에 영향 없도록 되돌림
       const breedSame = breedCrops(pB, roomB, 'strawberry', 'strawberry', { x: 22.5, y: 25.5 }, () => 0);
       check('같은 작물 2개(딸기×2) → 루비 베리 (재료 2개 소모)', breedSame.ok === true && breedSame.breed.key === 'rubyberry' && pB.garden.crops.strawberry === 1 && pB.garden.crops.rubyberry === 1, JSON.stringify(breedSame.error || pB.garden.crops));
 

@@ -2,7 +2,7 @@
    🌾 일괄 수확(harvest_all) · 🧬 교배 조합 확장(24종) · 📈 뷰포트 계측은 UI 테스트(test/ui_greenhouse_v2.py)에서
    ① 순수 모듈: 확장 교배 데이터(24종 · 기본 4종 조합 10/10 · 중급/희귀 조합 · 스프라이트 파일) · 시세/요리 연계
       - harvestAllCrops 가 개별 harvestCrop 과 보상·도감·XP·명성·미션까지 똑같이 반영하는지(쌍둥이 플레이어 비교)
-      - 수확 가능한 화분 없음(none-ready) · 멀리서 거부(too-far) · 희귀 작물 수확
+      - 수확 가능한 화분 없음(none-ready) · 온실과 멀리서도 거리 제한 없이 즉시 성공(원격 심기·물 주기·시간 단축·수확·일괄 수확·교배·제작·증축·온실 수확) · 희귀 작물 수확
       - 확장 교배 실행: 기본×기본(숲속 바질 · 보랏빛 라벤더 · 은빛 사과) · 기본×희귀(달빛 딸기) · 2차 유전(달빛 백합) · 전설 조합(은하 왕관)
    ② 실제 서버 + WebSocket: 일괄 수확(준비된 화분만 · 자라는 화분 유지 · 중복 호출 안전) · 확장 도감 24칸 진행
    실행: node test/e2e_greenhouse_v2.mjs */
@@ -16,7 +16,7 @@ import {
   RARE_BREEDS, RARE_BY_KEY, RARE_PLANTS, RARE_PLANT_SPEC, CROPS, CROP_ORDER, ITEM_INFO, RARITIES,
   findBreed, breedChance, gardenView, greenhouseMeta, GH_XP_GAIN, RARE_PLANT_ORDER
 } from '../src/greenhouse.js';
-import { plantCrop, harvestCrop, harvestAllCrops, breedCrops, farmPlant, missionsView } from '../src/world.js';
+import { plantCrop, tendCrop, speedUpCrop, harvestCrop, harvestAllCrops, breedCrops, craftGift, upgradeGreenhouse, harvest, farmPlant, missionsView } from '../src/world.js';
 import { generateVillage } from '../src/terrain.js';
 import { COOK_RECIPES, COOK_BY_ID } from '../src/cooking.js';
 import { MARKET_ITEMS, MARKET_BY_ID } from '../src/market.js';
@@ -182,23 +182,42 @@ function unitChecks() {
     const again = harvestAllCrops(pAll, null, POS_G);
     check('일괄 수확 중복 호출 안전: 수확 가능한 화분이 없으면 none-ready 거부 · 상태 변화 없음',
       again.ok === false && again.code === 'none-ready' && pAll.coins === pSingle.coins && pAll.garden.plots[3]?.crop === 'goldapple', JSON.stringify(again.error));
-    const far = harvestAllCrops(setup(), null, { x: 2.5, y: 2.5 });
-    check('일괄 수확도 개별 수확처럼 온실 앞 거리 검증(멀리서 거부 too-far/blocked)',
-      far.ok === false && ['too-far', 'blocked'].includes(far.code), JSON.stringify(far));
-    /* 상황에 맞는 'too-far' 안내 문구 — 온실 돌보기는 온실 문구, 밭은 밭 문구, code 는 모두 'too-far' */
+    /* 온실 돌보기는 거리 제한 없음 — 온실과 멀리(서쪽 밭 14.5,26.5)에서도 걷기 없이 즉시 성공 */
     const FAR_FARM_POS = { x: 14.5, y: 26.5 }; // 서쪽 야외 밭 — 온실(23~24)과 멀지만 걸어갈 수 있는 자리
-    const pMsg = mkP(); pMsg.garden.plots = new Array(6).fill(null); pMsg.mats = { wood: 0, seed: 20, stone: 0 }; pMsg.coins = 500;
-    const farPlant = plantCrop(pMsg, null, 0, 'basil', FAR_FARM_POS);
-    const farAll = harvestAllCrops(setup(), null, FAR_FARM_POS);
-    const dIdx = pMsg.map.tiles.findIndex((t, i) => t === 'd' && (Math.abs((i % 48) + 0.5 - POS_G.x) > 1.6 || Math.abs(Math.floor(i / 48) + 0.5 - POS_G.y) > 1.6));
-    const farFarm = dIdx >= 0 ? farmPlant(pMsg, null, dIdx, 'basil', POS_G) : null;
-    check("온실 돌보기(심기·일괄 수확) 멀리서 거부 문구 = '가까이 걸어가야 온실을 돌볼 수 있어요.' (code too-far 유지)",
-      farPlant.ok === false && farPlant.code === 'too-far' && farPlant.error === '가까이 걸어가야 온실을 돌볼 수 있어요.'
-      && farAll.ok === false && farAll.code === 'too-far' && farAll.error === '가까이 걸어가야 온실을 돌볼 수 있어요.',
-      JSON.stringify({ farPlant, farAll }));
-    check("야외 밭 멀리서 거부 문구 = '가까이 걸어가야 밭을 돌볼 수 있어요.' (code too-far 유지)",
-      farFarm && farFarm.ok === false && farFarm.code === 'too-far' && farFarm.error === '가까이 걸어가야 밭을 돌볼 수 있어요.',
-      JSON.stringify(farFarm));
+    {
+      const pFar = setup();
+      const farAll = harvestAllCrops(pFar, null, FAR_FARM_POS);
+      check('일괄 수확은 온실과 멀리서도 거리 검증 없이 즉시 성공(준비된 3칸 · 화분 3 유지)',
+        farAll.ok === true && farAll.count === 3 && pFar.garden.plots[3]?.crop === 'goldapple' && pFar.garden.plots[0] === null,
+        JSON.stringify({ ok: farAll.ok, count: farAll.count, code: farAll.code, error: farAll.error }));
+      const pMsg = mkP(); pMsg.garden.plots = new Array(6).fill(null); pMsg.mats = { wood: 0, seed: 20, stone: 0 }; pMsg.coins = 500;
+      const farPlant = plantCrop(pMsg, null, 0, 'basil', FAR_FARM_POS);
+      check('온실 심기는 온실과 멀리서도 거리 검증 없이 즉시 성공',
+        farPlant.ok === true && pMsg.garden.plots[0]?.crop === 'basil', JSON.stringify(farPlant));
+      const farTend = tendCrop(pMsg, null, 0, FAR_FARM_POS);
+      const farSpeed = speedUpCrop(pMsg, null, 0, FAR_FARM_POS);
+      const farHarv = harvestCrop(pMsg, null, 0, FAR_FARM_POS);
+      check('온실 물 주기·시간 단축·개별 수확도 멀리서 바로 성공',
+        farTend.ok === true && farSpeed.ok === true && farHarv.ok === true && pMsg.garden.plots[0] === null,
+        JSON.stringify({ tend: farTend.ok, tendE: farTend.error, speed: farSpeed.ok, speedE: farSpeed.error, harv: farHarv.ok, harvE: farHarv.error }));
+      const pGhFar = mkP(); pGhFar.harvestAt = 0; const coinsGh = pGhFar.coins;
+      const farGh = harvest(pGhFar, null, FAR_FARM_POS);
+      check('온실 건물 수확(harvest)도 멀리서 바로 성공(코인·자재 지급)', farGh.ok === true && pGhFar.coins > coinsGh, JSON.stringify({ ok: farGh.ok, code: farGh.code, error: farGh.error }));
+      const pBf = mkP(); pBf.garden.crops = { basil: 1, strawberry: 1 };
+      const farBreed = breedCrops(pBf, null, 'basil', 'strawberry', FAR_FARM_POS, () => 0);
+      check('온실 교배도 멀리서 바로 성공(교배 결과·도감 등록)', farBreed.ok === true && farBreed.success === true && !!farBreed.isNew, JSON.stringify({ ok: farBreed.ok, success: farBreed.success, code: farBreed.code, error: farBreed.error }));
+      const pCraftFar = mkP(); pCraftFar.garden.crops = { dewberry: 1, strawberry: 1 };
+      const farCraft = craftGift(pCraftFar, null, 'dewberry_jam', FAR_FARM_POS);
+      check('온실 선물 제작(craftGift)도 멀리서 바로 성공(보유 선물 +1)', farCraft.ok === true && pCraftFar.gifts?.dewberry_jam === 1, JSON.stringify({ ok: farCraft.ok, code: farCraft.code, error: farCraft.error }));
+      const pUpFar = mkP();
+      const farUp = upgradeGreenhouse(pUpFar, null, FAR_FARM_POS);
+      check('온실 증축(upgradeGreenhouse)도 멀리서 바로 성공(Lv.2 · 9칸)', farUp.ok === true && pUpFar.garden.level === 2 && gardenView(pUpFar).slots === 9, JSON.stringify({ ok: farUp.ok, code: farUp.code, error: farUp.error }));
+      const dIdx = pMsg.map.tiles.findIndex((t, i) => t === 'd' && (Math.abs((i % 48) + 0.5 - POS_G.x) > 1.6 || Math.abs(Math.floor(i / 48) + 0.5 - POS_G.y) > 1.6));
+      const farFarm = dIdx >= 0 ? farmPlant(pMsg, null, dIdx, 'basil', POS_G) : null;
+      check("야외 밭 멀리서 거부 문구 = '가까이 걸어가야 밭을 돌볼 수 있어요.' (code too-far 유지)",
+        farFarm && farFarm.ok === false && farFarm.code === 'too-far' && farFarm.error === '가까이 걸어가야 밭을 돌볼 수 있어요.',
+        JSON.stringify(farFarm));
+    }
     /* 희귀 작물이 섞인 일괄 수확 — 코인 보상·희귀 수량·도감 유지 */
     const pR = mkP();
     pR.garden.discovered = ['dewberry'];
@@ -304,20 +323,20 @@ async function wsChecks(meta) {
   check('WS crop_all 재호출: 수확 가능한 화분 없음 → bad 토스트(none-ready) · 보유·코인 변화 없음',
     !!noneToast && noneToast.code === 'none-ready' && me2.coins === me1.coins && JSON.stringify(me2.garden.crops) === JSON.stringify(me1.garden.crops),
     JSON.stringify(noneToast));
-  /* 멀리서 호출 → 거부 (자라 있던 라벤더가 다 자란 뒤 멀리서 호출) */
+  /* 멀리서 호출 → 거리 제한 없이 바로 수확 (자라 있던 라벤더가 다 자란 뒤 멀리서 호출) */
   send({ t: 'move', x: 2.5, y: 2.5, dir: 'down', moving: false });
   await sleep(1900);
   mk = mark();
   send({ t: 'crop_all' });
-  const farToast = await waitFor('toast', m => m.kind === 'bad', 3000, mk);
-  check('WS crop_all: 온실에서 멀리서 호출 → 거부(too-far/blocked)', !!farToast && ['too-far', 'blocked'].includes(farToast.code), JSON.stringify(farToast));
-  /* 온실 앞으로 돌아오면 다 자란 라벤더 1칸만 수확 */
-  send({ t: 'move', x: POS_G.x, y: POS_G.y, dir: 'down', moving: false });
-  await sleep(250);
+  const oneRes = await waitFor('harvest-all-result', null, 4000, mk);
+  check('WS crop_all: 온실에서 멀리(2.5,2.5)서 호출해도 거리 검증 없이 바로 수확 — 다 자란 라벤더 1칸(count=1)',
+    !!oneRes && oneRes.count === 1 && oneRes.harvested[0].crop === 'lavender',
+    JSON.stringify({ res: oneRes && { count: oneRes.count, harvested: oneRes.harvested } }));
+  /* 같은 자리에서 한 번 더 → 수확 가능한 화분 없음(none-ready) — 멀리 있다는 이유로 막히지 않는다 */
   mk = mark();
   send({ t: 'crop_all' });
-  const oneRes = await waitFor('harvest-all-result', null, 4000, mk);
-  check('WS crop_all: 나중에 다 자란 라벤더 1칸만 수확(count=1)', !!oneRes && oneRes.count === 1 && oneRes.harvested[0].crop === 'lavender', JSON.stringify(oneRes && oneRes.harvested));
+  const farAgain = await waitFor('toast', m => m.kind === 'bad', 3000, mk);
+  check('WS crop_all: 멀리서 재호출 → none-ready(too-far 아님)', !!farAgain && farAgain.code === 'none-ready', JSON.stringify(farAgain));
   try { ws.close(); } catch (e) { /* ignore */ }
 }
 

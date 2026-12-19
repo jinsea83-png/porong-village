@@ -5157,26 +5157,17 @@ function walkToTarget(targetTiles, standTiles, cb) {
 function harvestGreenhouse() {
   if (!S.me) return;
   if (!isMyVillage()) { toast('내 마을 온실에서만 가꿀 수 있어요.', 'bad'); return; }
-  // HUD/도크의 🌿 온실 버튼은 어디에 있든 바로 온실 모달을 연다 (건물 자체를 탭하면 기존처럼 걸어가서 엽니다)
+  // 도크의 🌿 온실 버튼도, 맵 위 온실 건물을 직접 터치해도 어디에 있든 바로 온실 모달을 연다
   openGreenhouse();
 }
 
-/* ---------- 온실 모달 액션 자동 이동 ----------
-   도크의 🌿 온실 버튼은 어디에 있든 바로 모달을 열기 때문에, 캐릭터가 온실과 멀리 있으면
-   서버(checkWalkHarvest)가 거리 때문에 막는다. 심기·물 주기·시간 단축·수확·일괄 수확·교배·선물 제작·증축처럼
-   온실 앞에서만 되는 액션은, 캐릭터가 온실 근처에 없으면 온실 앞까지 먼저 걸어간 뒤 요청을 보낸다. */
-function isNearGreenhouse() {
-  return GH_TILES.some(([x, y]) => isNearTile(x, y));
-}
-function ghWalkThen(action, verb = '돌볼게요') {
+/* ---------- 온실 모달 액션 즉시 실행 ----------
+   온실 돌보기(심기·물 주기·시간 단축·수확·일괄 수확·교배·선물 제작·증축)는 거리 제한이 없다 —
+   캐릭터가 마을 어디에 있든 온실 앞까지 걸어가지 않고 누른 즉시 요청을 보낸다. */
+function ghWalkThen(action) {
   if (!S.me) return false;
-  if (isNearGreenhouse()) { action(); return true; }
-  if (S.pending && S.pending._ghWalk) { toast('🌿 온실 앞으로 걸어가는 중이에요…', ''); return false; }
-  const cb = () => action();
-  cb._ghWalk = true;
-  const started = walkToTarget(GH_TILES, greenhouseStands(), cb);
-  if (started) toast(`🌿 온실 앞으로 걸어가서 ${verb}`, '');
-  return started;
+  action();
+  return true;
 }
 
 function tapNode(idx) {
@@ -5373,20 +5364,20 @@ function handleTap(clientX, clientY) {
   //    깊이(x+y)가 큰(화면 앞쪽) 것부터 판정해 겹쳐 있어도 앞의 것을 탭한 셈이 된다.
   if (tapObjectAt(x, y)) return;
 
-  // 3) 온실 수확 (픽셀 알파 판정 — 지붕/몸통을 탭해도 인식) → 온실 앞까지 걸어간 뒤 수확
+  // 3) 👤 내 캐릭터 탭 → 내 캐릭터 카드(프로필 · 🐾 펫 장착/해제).
+  //      다른 오브젝트(NPC·건물·나무)를 먼저 판정한 뒤에 두고, 온실 알파 히트박스보다 먼저다 —
+  //      캐릭터가 온실 앞에 서 있을 때 내 캐릭터를 눌러도 온실이 가로채지 않는다.
+  //      드래그 팬은 handleTap 이 호출되지 않으며, 가로 ±14px 로 좁혀 옆 타일 탭을 가로채지 않는다.
+  if (myCharHit(x, y)) { openMePopup(); return; }
+
+  // 3-5) 온실 건물 직접 터치 (픽셀 알파 판정 — 지붕·몸통 어디를 눌러도 인식) → 어디에 있든 바로 온실 모달
   const tapTile = pickTile(x, y);
   const onGhTile = !!(tapTile && GH_TILES.some(([gx, gy]) => tapTile.x === gx && tapTile.y === gy));
-  const inFrontOfGh = !!(tapTile && (tapTile.x + tapTile.y) >= GH_CX + GH_CY - 0.01);
-  const onGreenhouse = onGhTile || (inFrontOfGh && ghContains(x, y));
+  const onGreenhouse = onGhTile || ghContains(x, y);
   if (onGreenhouse) {
     harvestGreenhouse();
     return;
   }
-
-  // 3-5) 👤 내 캐릭터 탭 → 내 캐릭터 카드(프로필 · 🐾 펫 장착/해제).
-  //      다른 오브젝트(NPC·건물·나무·온실)를 먼저 판정한 뒤라 그들을 가로채지 않고, 타일 이동보다는 먼저다.
-  //      드래그 팬은 handleTap 이 호출되지 않으며, 가로 ±14px 로 좁혀 옆 타일 탭을 가로채지 않는다.
-  if (myCharHit(x, y)) { openMePopup(); return; }
 
   // 4) 타일로 걸어가기 — 물 타일을 탭했으면 낚시 시작(낚싯대 보유 시)
   const t = tapTile;

@@ -824,9 +824,9 @@ function nearTile(pos, tx, ty, max = ADJ_TILES) {
   return Math.abs(pos.x - (tx + 0.5)) <= max && Math.abs(pos.y - (ty + 0.5)) <= max;
 }
 
-/* 걸어가서 해야 하는 행동의 '너무 멀어요' 안내 문구 — 맥락에 맞게 골라 쓴다 (code 는 항상 'too-far') */
+/* 걸어가서 해야 하는 행동의 '너무 멀어요' 안내 문구 — 맥락에 맞게 골라 쓴다 (code 는 항상 'too-far')
+   ※ 온실 돌보기(심기·물 주기·시간 단축·수확·일괄 수확·교배·선물 제작·증축·온실 수확)는 거리 제한 없이 마을 어디서든 원격으로 실행된다. */
 const FAR_HARVEST_MSG = '가까이 걸어가야 수확할 수 있어요.';
-const FAR_GREENHOUSE_MSG = '가까이 걸어가야 온실을 돌볼 수 있어요.';
 const FAR_FARM_MSG = '가까이 걸어가야 밭을 돌볼 수 있어요.';
 
 /** 목표 타일들까지 걸어갈 수 있는지 + 지금 가까이 있는지 검증 (지도 지정 버전 — 놀러 온 친구 마을에서도)
@@ -853,18 +853,6 @@ function checkWalkHarvest(p, pos, targetTiles, standTiles, farError = FAR_HARVES
 function standNeighbors(x, y) {
   return [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1], [x, y]];
 }
-/** 온실 주변 4방향 광장 타일 */
-function greenhouseStands() {
-  const out = [];
-  for (const [gx, gy] of GH) {
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const nx = gx + dx, ny = gy + dy;
-      if (inMap(nx, ny) && !GH.some(([a, b]) => a === nx && b === ny) && !out.some(([a, b]) => a === nx && b === ny)) out.push([nx, ny]);
-    }
-  }
-  return out;
-}
-
 /** 아직 유효한 나무 쿨다운만 남긴다 */
 function liveTreeCd(p) {
   const now = Date.now();
@@ -949,8 +937,6 @@ export function harvest(p, r, pos) {
     const left = Math.ceil((p.harvestAt - now) / 1000);
     return { ok: false, error: `온실이 쉬는 중이에요. ${left}초 뒤에 수확할 수 있어요.` };
   }
-  const chk = checkWalkHarvest(p, pos, GH, greenhouseStands(), FAR_GREENHOUSE_MSG);
-  if (!chk.ok) return chk;
   p.harvestAt = now + CONFIG.harvestCooldownMs;
   const coins = jobBuffs.coinGain(p, 40);
   p.coins += coins;
@@ -1279,8 +1265,6 @@ export function plantCrop(p, r, plotIdx, cropKey, pos) {
   if (!c) return { ok: false, error: '심을 작물을 골라 주세요.' };
   const g = greenhouseOf(p);
   if (!Number.isInteger(idx) || idx < 0 || idx >= g.plots.length) return { ok: false, error: '화분 자리를 찾을 수 없어요.' };
-  const chk = checkWalkHarvest(p, pos, GH, greenhouseStands(), FAR_GREENHOUSE_MSG);
-  if (!chk.ok) return chk;
   if (g.plots[idx]) return { ok: false, error: '이미 작물이 자라고 있어요.' };
   if (c.rare) {
     /* 온실 전용 · 계절 초월 희귀 작물: 발견한 희귀 품종만 · 🌰 희귀 씨앗 1개 + 코인 */
@@ -1322,8 +1306,6 @@ export function tendCrop(p, r, plotIdx, pos) {
   const g = greenhouseOf(p);
   const pl = g.plots[idx];
   if (!pl) return { ok: false, error: '그 화분에는 작물이 없어요.' };
-  const chk = checkWalkHarvest(p, pos, GH, greenhouseStands(), FAR_GREENHOUSE_MSG);
-  if (!chk.ok) return chk;
   if (pl.endAt <= Date.now()) return { ok: false, error: '이미 다 자랐어요! 수확해 보세요.' };
   if ((pl.waters || 0) >= MAX_WATERS) return { ok: false, error: '물은 두 번까지 줄 수 있어요.' };
   pl.waters = (pl.waters || 0) + 1;
@@ -1350,8 +1332,6 @@ export function speedUpCrop(p, r, plotIdx, pos) {
   const g = greenhouseOf(p);
   const pl = g.plots[idx];
   if (!pl) return { ok: false, error: '그 화분에는 작물이 없어요.' };
-  const chk = checkWalkHarvest(p, pos, GH, greenhouseStands(), FAR_GREENHOUSE_MSG);
-  if (!chk.ok) return chk;
   const now = Date.now();
   const remain = Math.max(0, pl.endAt - now);
   if (remain <= 0) return { ok: false, error: '이미 다 자랐어요! 수확해 보세요.' };
@@ -1422,8 +1402,6 @@ export function harvestCrop(p, r, plotIdx, pos) {
   const g = greenhouseOf(p);
   const pl = g.plots[idx];
   if (!pl) return { ok: false, error: '그 화분에는 작물이 없어요.' };
-  const chk = checkWalkHarvest(p, pos, GH, greenhouseStands(), FAR_GREENHOUSE_MSG);
-  if (!chk.ok) return chk;
   if (pl.endAt > Date.now()) {
     const left = Math.ceil((pl.endAt - Date.now()) / 1000);
     return { ok: false, code: 'growing', error: `아직 자라는 중이에요 · ${left}초 뒤 수확할 수 있어요` };
@@ -1469,8 +1447,6 @@ export function harvestAllCrops(p, r, pos) {
     if (pl && pl.crop && pl.endAt <= now) readyIdx.push(i);
   }
   if (!readyIdx.length) return { ok: false, code: 'none-ready', error: '지금 수확할 수 있는 작물이 없어요. 다 자란 작물을 기다려 주세요!' };
-  const chk = checkWalkHarvest(p, pos, GH, greenhouseStands(), FAR_GREENHOUSE_MSG);
-  if (!chk.ok) return chk;
   const harvested = [];
   const repResults = [];
   const xpEvents = [];
@@ -1529,8 +1505,6 @@ export function breedCrops(p, r, aKey, bKey, pos, rollFn, opt = {}) {
   if (!a || !b) return { ok: false, code: 'empty', error: '교배할 두 작물을 골라 주세요.' };
   const infoA = ITEM_INFO[a], infoB = ITEM_INFO[b];
   if (!infoA || !infoB) return { ok: false, error: '알 수 없는 작물이에요.' };
-  const chk = checkWalkHarvest(p, pos, GH, greenhouseStands(), FAR_GREENHOUSE_MSG);
-  if (!chk.ok) return chk;
   const g = greenhouseOf(p);
   const needA = a === b ? 2 : 1;
   if ((g.crops[a] || 0) < needA) return { ok: false, code: 'no-crop', error: `${infoA.name}이(가) 부족해요. (필요 ${needA}개)` };
@@ -1587,8 +1561,6 @@ export function breedCrops(p, r, aKey, bKey, pos, rollFn, opt = {}) {
 export function craftGift(p, r, id, pos) {
   const recipe = CRAFT_RECIPES.find(x => x.id === String(id || ''));
   if (!recipe) return { ok: false, code: 'no-recipe', error: '그런 선물 레시피가 없어요.' };
-  const chk = checkWalkHarvest(p, pos, GH, greenhouseStands(), FAR_GREENHOUSE_MSG);
-  if (!chk.ok) return chk;
   const g = greenhouseOf(p);
   for (const [k, need] of Object.entries(recipe.recipe)) {
     if ((g.crops[k] || 0) < need) {
@@ -1643,8 +1615,6 @@ export function upgradeGreenhouse(p, r, pos) {
   const g = greenhouseOf(p);
   const top = GH_LEVELS[GREENHOUSE_MAX_LEVEL];
   if (g.level >= GREENHOUSE_MAX_LEVEL) return { ok: false, code: 'max', error: `온실은 이미 최고 단계(${GREENHOUSE_MAX_LEVEL}단계 · ${top.badge} ${top.name})예요!` };
-  const chk = checkWalkHarvest(p, pos, GH, greenhouseStands(), FAR_GREENHOUSE_MSG);
-  if (!chk.ok) return chk;
   const nx = GH_LEVELS[g.level].next;
   if (p.coins < nx.coins) return { ok: false, code: 'no-coin', error: `온실 코인이 부족해요. (증축 필요 🪙${nx.coins})` };
   const lacks = [];
