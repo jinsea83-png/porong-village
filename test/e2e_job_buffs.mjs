@@ -283,7 +283,7 @@ const srv = spawn(process.execPath, ['server.js'], {
     JOB_RARE_SEED_BASE_PCT: '100',     // 고정 드롭으로 희귀 씨앗 지급 경로 검증 (확률 수치는 ①에서 검증)
     HARVEST_COOLDOWN_SEC: '0', TREE_COOLDOWN_SEC: '0', NODE_RESPAWN_SEC: '1',
     NPC_TEST_HOOKS: '1', NPC_PROACTIVE_SEC: '99999', NPC_APPROACH_SEC: '99999', NPC_FIRST_APPROACH_SEC: '99999',
-    FLEA_FORCE_OPEN: '1', CAPSULE_OPEN_SEC: '2'
+    FLEA_FORCE_OPEN: '1', CAPSULE_OPEN_SEC: '2', PHASE11_ENABLED: '1'
   },
   stdio: ['ignore', 'pipe', 'pipe']
 });

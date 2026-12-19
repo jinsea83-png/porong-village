@@ -236,10 +236,11 @@ function unitChecks() {
 
 /* ---------- ② 서버 + WS ---------- */
 async function wsChecks(meta) {
-  check('API meta: /api/meta greenhouse.breeds 24종 · rareCount 24 · cooking 34종 · market 66종',
+  const p11 = meta.features?.phase11 === true;
+  check('API meta: /api/meta greenhouse.breeds 24종 · rareCount 24 · cooking 34종(Phase 11 켜짐 시) · market 66종',
     meta.greenhouse?.breeds?.length === 24 && meta.greenhouse?.rareCount === 24 && meta.greenhouse?.rarePlants?.length === 24
-    && meta.cooking?.recipes?.length === 34 && meta.market?.catalog?.length === 66,
-    JSON.stringify({ b: meta.greenhouse?.breeds?.length, c: meta.cooking?.recipes?.length, m: meta.market?.catalog?.length }));
+    && (p11 ? meta.cooking?.recipes?.length === 34 : meta.cooking === null) && meta.market?.catalog?.length === 66,
+    JSON.stringify({ b: meta.greenhouse?.breeds?.length, c: meta.cooking?.recipes?.length, p11, m: meta.market?.catalog?.length }));
 
   const jr = await fetch(`${BASE}/api/join`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ room: 'GHV2-WS', nick: '일괄수확', style: 'gardener' }) });
   const jb = await jr.json();

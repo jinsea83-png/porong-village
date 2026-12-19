@@ -187,6 +187,9 @@ def run_cook_sell_ui(browser):
     errs = []
     pg.on("pageerror", lambda e: errs.append(str(e)))
     enter_game(pg, "요리사검수", "허브 요리사", "traveler")
+    if not pg.evaluate("window.__PORONG_PHASE11__ === true"):
+        print("  (건너뜀: PHASE11_ENABLED=false — 요리 보관함 판매 UI 숨김 상태. 켜서 검수하려면 PHASE11_ENABLED=1)", flush=True)
+        ctx.close(); return
     pg.click("#btnCook"); pg.wait_for_timeout(500)
     pg.locator("#cookBody .rc-cook:not([disabled])").first.click(); pg.wait_for_timeout(700)
     pg.click('#cookTabs [data-v3="cooktab:pantry"]'); pg.wait_for_timeout(400)

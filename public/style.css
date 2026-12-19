@@ -4457,3 +4457,240 @@ body, button, input, select, textarea, .btn, .tab, .lbl, .npc-bubble, .chat-bubb
   #mRequests .req-card-item .btn { min-height: 21px; padding: 0 5px; font-size: 11px; }
   #mRequests .req-done { font-size: 11.4px; }
 }
+
+/* =========================================================
+   🏡 로비(#joinScreen) 레이아웃 개편
+   좌: 캐릭터 미리보기 스테이지 · 직업/버프 · 닉네임 / 우: 외형 7종 · 랜덤 뽑기 · 피부/옷 · (방 코드)
+   ========================================================= */
+#joinScreen.join { padding: 12px; }
+#joinScreen .join-card { width: min(980px, 100%); border-radius: 22px; }
+#joinScreen .join-body {
+  display: grid;
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+  column-gap: 18px;
+  row-gap: 10px;
+  align-items: stretch;
+  padding: 14px 18px 14px;
+}
+#joinScreen .lobby-side { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+
+/* ── 왼쪽: 캐릭터 스테이지 ── */
+#joinScreen .lobby-stage {
+  position: relative;
+  display: flex; align-items: center; justify-content: center;
+  min-height: 252px;
+  padding: 10px 12px 16px;
+  border-radius: 20px;
+  border: 3px solid var(--line);
+  background:
+    radial-gradient(58% 46% at 50% 34%, rgba(255, 255, 255, .92) 0%, rgba(255, 255, 255, 0) 72%),
+    linear-gradient(180deg, #eaf8ff 0%, #e1f5e6 46%, #c6e9c3 100%);
+  box-shadow: inset 0 0 0 3px rgba(255, 255, 255, .5), inset 0 -26px 28px -20px rgba(76, 132, 66, .42), 0 3px 0 var(--line2);
+  overflow: hidden;
+}
+#joinScreen .lobby-stage::after {
+  content: '';
+  position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);
+  width: 62%; height: 28px; border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(72, 124, 62, .32), rgba(72, 124, 62, 0));
+  pointer-events: none; z-index: 0;
+}
+#joinScreen .stage-deco {
+  position: absolute; pointer-events: none; user-select: none; z-index: 0;
+  line-height: 1; filter: drop-shadow(0 2px 0 rgba(60, 90, 40, .18)); opacity: .9;
+}
+#joinScreen .stage-deco.d1 { left: 7%; top: 9%; font-size: 30px; transform: rotate(-14deg); }
+#joinScreen .stage-deco.d2 { right: 8%; top: 13%; font-size: 24px; transform: rotate(18deg) scaleX(-1); }
+#joinScreen .stage-deco.d3 { right: 11%; bottom: 12%; font-size: 24px; transform: rotate(8deg); }
+#joinScreen .stage-deco.d4 { left: 11%; bottom: 11%; font-size: 22px; }
+
+#joinScreen #lobbyAvatarPreview {
+  position: relative; z-index: 1;
+  width: 166px; height: 188px;
+  flex: none;
+  display: grid; place-items: center;
+  overflow: hidden;
+  border-radius: 18px;
+}
+#joinScreen #lobbyAvatarPreview:not(.rare) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+#joinScreen #lobbyAvatarPreview.rare { border-radius: 20px; }
+#joinScreen #joinPreview {
+  display: block;
+  width: 152px; height: 173px;
+  max-width: 100%; max-height: 100%;
+  image-rendering: auto;
+  object-fit: contain;
+}
+#joinScreen .avatar-preview.rare #joinPreview { filter: drop-shadow(0 0 8px rgba(255, 240, 170, .95)); }
+#joinScreen .rare-sparkles i { font-size: 24px; }
+#joinScreen .lobby-stage .rare-badge {
+  position: absolute; z-index: 3;
+  top: 10px; left: 0; right: 0;
+  margin: 0 auto; width: fit-content; max-width: calc(100% - 16px);
+  justify-content: center;
+  font-size: 15px; padding: 4px 12px;
+  white-space: nowrap;
+}
+
+/* ── 직업·버프 칩 ── */
+#joinScreen .lobby-traits { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
+#joinScreen .lobby-traits .job-chip { font-size: 16.5px; padding: 5px 14px; }
+#joinScreen .lobby-traits #lobbyJobBuff { width: 100%; align-items: center; gap: 3px; margin-top: 0; }
+#joinScreen .lobby-traits #lobbyJobBuff .jb-line {
+  width: auto; max-width: 100%;
+  font-size: 12.6px; line-height: 1.3; padding: 3px 11px; text-align: center;
+}
+
+/* ── 닉네임 ── */
+#joinScreen .lobby-nick-field { margin-bottom: 0; }
+#joinScreen .lobby-nick-field > label { margin-bottom: 5px; font-size: 17px; }
+#joinScreen .lobby-nick-field .nick-row { gap: 8px; }
+#joinScreen .lobby-nick-field #nickInput { min-height: 48px; font-size: 20px; }
+#joinScreen .lobby-nick-field #nickDice { min-width: 48px; min-height: 48px; font-size: 23px; }
+#joinScreen .lobby-nick-field .hint { margin-top: 4px; font-size: 14.5px; }
+
+/* ── 오른쪽: 외형·랜덤·색 ── */
+#joinScreen .lobby-customize { gap: 8px; justify-content: center; }
+#joinScreen .lobby-style-field { margin-bottom: 0; }
+#joinScreen .lobby-style-field > label { margin-bottom: 6px; font-size: 17px; }
+#joinScreen .style-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-bottom: 10px; }
+#joinScreen .style-card { min-height: 100px; padding: 6px 2px 5px; gap: 2px; border-radius: 12px; }
+#joinScreen .style-card img { width: 42px; height: 51px; }
+#joinScreen .style-card b { font-size: 12.8px; line-height: 1.15; letter-spacing: -.5px; white-space: normal; word-break: keep-all; text-align: center; }
+#joinScreen .lobby-dice-row { display: flex; }
+#joinScreen #lobbyDice { flex: 1; min-height: 46px; font-size: 18px; border-radius: 12px; }
+#joinScreen #lobbyDice small { font-size: 14px; }
+#joinScreen .lobby-palettes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin-top: 10px; }
+#joinScreen .lobby-palettes .opt-line { gap: 6px; flex-wrap: wrap; }
+#joinScreen .lobby-palettes .opt-label { font-size: 15px; width: auto; min-width: 30px; white-space: nowrap; line-height: 1.1; }
+#joinScreen .lobby-palettes .sw { width: 34px; height: 34px; border-radius: 9px; }
+
+/* ── 고급 옵션(방 코드) — ?room= 링크일 때만 노출 ── */
+#joinScreen .lobby-customize .room-adv { margin: 0; }
+#joinScreen .room-adv-fields { min-width: 0; }
+
+/* ── 하단 버튼 ── */
+#joinScreen .join-body > #joinErr { grid-column: 1 / -1; margin: 0; }
+#joinScreen .join-body > #joinBtn { grid-column: 1 / -1; min-height: 54px; font-size: 21.5px; border-radius: 16px; }
+#joinScreen .join-body > .join-note { grid-column: 1 / -1; margin: 0; font-size: 15px; }
+
+/* ── 모바일 가로(높이 ≤600) · 세로 폰(회전 무대 포함) ── */
+@media (orientation: landscape) and (max-height: 600px), (orientation: portrait) and (max-width: 600px) {
+  #joinScreen.join { padding: 4px; }
+  #joinScreen .join-card { width: min(920px, 100%); border-radius: 16px; }
+  #joinScreen .join-head { padding: 2px 10px; gap: 8px; }
+  #joinScreen .join-logo { width: 30px; height: 30px; font-size: 16px; border-radius: 8px; }
+  #joinScreen .join-head h1 { font-size: 19px; }
+  #joinScreen .join-sub { display: none; }
+  #joinScreen .join-body {
+    padding: 5px 10px 6px;
+    grid-template-columns: minmax(0, .86fr) minmax(0, 1.14fr);
+    column-gap: 12px;
+    row-gap: 5px;
+  }
+  #joinScreen .lobby-side { gap: 5px; }
+  #joinScreen .lobby-stage {
+    min-height: 0; height: 148px; padding: 4px 8px 6px;
+    border-radius: 15px; border-width: 2.5px;
+    box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .5), 0 2px 0 var(--line2);
+  }
+  #joinScreen .lobby-stage::after { height: 16px; bottom: 4px; }
+  #joinScreen .stage-deco.d1 { font-size: 20px; left: 6%; top: 8%; }
+  #joinScreen .stage-deco.d2 { font-size: 16px; right: 6%; top: 12%; }
+  #joinScreen .stage-deco.d3 { font-size: 16px; right: 8%; bottom: 8%; }
+  #joinScreen .stage-deco.d4 { font-size: 15px; left: 8%; bottom: 7%; }
+  #joinScreen #lobbyAvatarPreview { width: 112px; height: 128px; border-radius: 12px; }
+  #joinScreen #joinPreview { width: 102px; height: 116px; }
+  #joinScreen .rare-sparkles i { font-size: 16px !important; }
+  #joinScreen .lobby-stage .rare-badge {
+    top: 5px; font-size: 11.6px; padding: 2px 8px; border-width: 1.5px;
+    box-shadow: 0 1px 0 #a66808, 0 0 10px rgba(255, 196, 46, .5);
+  }
+  #joinScreen .lobby-traits { gap: 2px; }
+  #joinScreen .lobby-traits .job-chip { font-size: 13.2px; padding: 2px 10px; gap: 4px; }
+  #joinScreen .lobby-traits #lobbyJobBuff { gap: 1px; }
+  #joinScreen .lobby-traits #lobbyJobBuff .jb-line { font-size: 10.6px; line-height: 1.25; padding: 1px 8px; border-radius: 6px; }
+  #joinScreen .lobby-nick-field > label { margin-bottom: 1px; font-size: 15px; }
+  #joinScreen .lobby-nick-field .nick-row { gap: 6px; }
+  #joinScreen .lobby-nick-field #nickInput { min-height: 34px; padding: 3px 9px; font-size: 17px; border-radius: 9px; }
+  #joinScreen .lobby-nick-field #nickDice { min-width: 40px; min-height: 34px; font-size: 18px; border-radius: 9px; }
+  #joinScreen .lobby-nick-field .hint { display: none; }
+  #joinScreen .lobby-customize { gap: 5px; justify-content: center; }
+  #joinScreen .lobby-style-field > label { margin-bottom: 2px; font-size: 15px; }
+  #joinScreen .style-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-bottom: 5px; }
+  #joinScreen .style-card { min-height: 68px; padding: 4px 1px 3px; gap: 1px; border-radius: 10px; box-shadow: 0 2px 0 var(--line2); }
+  #joinScreen .style-card img { width: 32px; height: 39px; }
+  #joinScreen .style-card b { font-size: 11.4px; line-height: 1.08; letter-spacing: -.5px; }
+  #joinScreen #lobbyDice { min-height: 32px; font-size: 15px; padding: 2px 10px; gap: 4px; }
+  #joinScreen #lobbyDice small { display: none; }
+  #joinScreen .lobby-palettes { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 5px; }
+  #joinScreen .lobby-palettes .opt-line { gap: 4px; flex-wrap: nowrap; }
+  #joinScreen .lobby-palettes .opt-label { font-size: 13.5px; min-width: 0; }
+  #joinScreen .lobby-palettes .sw { width: 26px; height: 26px; border-radius: 7px; font-size: 16px; }
+  #joinScreen .lobby-customize .room-adv details { padding: 4px 8px; border-radius: 10px; }
+  #joinScreen .room-adv summary { font-size: 13.5px; }
+  #joinScreen .room-adv details[open] summary { margin-bottom: 2px; }
+  #joinScreen .room-adv-fields { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 6px; align-items: center; }
+  #joinScreen .room-adv label { margin: 0; font-size: 12.5px; white-space: nowrap; }
+  #joinScreen .room-adv label .opt-label-inline { display: none; }
+  #joinScreen .room-adv input { min-height: 30px; padding: 2px 7px; font-size: 15px; border-radius: 8px; }
+  #joinScreen .room-adv .hint { display: none; }
+  #joinScreen .join-visit { margin: 0 8px 2px; padding: 3px 9px; font-size: 14px; gap: 6px; border-radius: 10px; border-width: 1.5px; }
+  #joinScreen .join-visit img.ui-ic { width: 20px; height: 20px; }
+  #joinScreen .join-body > #joinBtn { min-height: 38px; font-size: 18px; border-radius: 12px; }
+  #joinScreen .join-body > .join-note { display: none; }
+  #joinScreen .join-body > #joinErr { font-size: 14px; padding: 4px 8px; }
+}
+
+/* 낮은 모바일 가로(844×390·800×360 포함) */
+@media (orientation: landscape) and (max-height: 400px), (orientation: portrait) and (max-width: 400px) {
+  #joinScreen .lobby-stage { height: 124px; }
+  #joinScreen #lobbyAvatarPreview { width: 92px; height: 106px; }
+  #joinScreen #joinPreview { width: 84px; height: 96px; }
+  #joinScreen .rare-sparkles i { font-size: 13px !important; }
+  #joinScreen .lobby-stage .rare-badge { top: 3px; font-size: 10.8px; padding: 1px 7px; }
+  #joinScreen .style-card { min-height: 60px; padding: 3px 1px 2px; }
+  #joinScreen .style-card img { width: 27px; height: 33px; }
+  #joinScreen .style-card b { font-size: 11px; }
+  #joinScreen .lobby-traits #lobbyJobBuff .jb-line { font-size: 10.2px; }
+}
+
+/* 아주 낮은 모바일 가로(800×360·360×800 포함) */
+@media (orientation: landscape) and (max-height: 370px), (orientation: portrait) and (max-width: 370px) {
+  #joinScreen .join-body { row-gap: 4px; }
+  #joinScreen .lobby-stage { height: 102px; }
+  #joinScreen #lobbyAvatarPreview { width: 78px; height: 91px; }
+  #joinScreen #joinPreview { width: 72px; height: 82px; }
+  #joinScreen .lobby-customize .room-adv details { padding: 2px 6px; }
+  #joinScreen .room-adv summary { font-size: 12.2px; }
+  #joinScreen .room-adv input { min-height: 26px; font-size: 14px; }
+  #joinScreen .stage-deco.d1, #joinScreen .stage-deco.d2 { display: none; }
+  #joinScreen .style-card { min-height: 54px; padding: 2px 1px 2px; }
+  #joinScreen .style-card img { width: 23px; height: 28px; }
+  #joinScreen .style-card b { font-size: 10.2px; line-height: 1.05; letter-spacing: -.6px; }
+  #joinScreen .lobby-traits .job-chip { font-size: 12.4px; padding: 1px 8px; }
+  #joinScreen .lobby-traits #lobbyJobBuff .jb-line { font-size: 9.6px; padding: 0 6px; }
+  #joinScreen .lobby-palettes .sw { width: 23px; height: 23px; border-radius: 6px; }
+  #joinScreen .join-visit { font-size: 12.8px; padding: 2px 8px; margin: 0 6px 2px; }
+  #joinScreen .join-body > #joinBtn { min-height: 34px; font-size: 16.5px; }
+}
+
+/* 세로 폰(회전 꺼짐) — 한 열 세로 배치 */
+@media (orientation: portrait) and (max-width: 600px) {
+  html:not(.forced-landscape) #joinScreen .join-body { grid-template-columns: minmax(0, 1fr); row-gap: 8px; }
+  html:not(.forced-landscape) #joinScreen .lobby-stage { height: 236px; }
+  html:not(.forced-landscape) #joinScreen #lobbyAvatarPreview { width: 162px; height: 184px; }
+  html:not(.forced-landscape) #joinScreen #joinPreview { width: 148px; height: 169px; }
+  html:not(.forced-landscape) #joinScreen .rare-sparkles i { font-size: 22px !important; }
+  html:not(.forced-landscape) #joinScreen .lobby-stage .rare-badge { top: 8px; font-size: 14px; padding: 3px 10px; }
+  html:not(.forced-landscape) #joinScreen .lobby-traits #lobbyJobBuff .jb-line { font-size: 12px; padding: 2px 9px; }
+  html:not(.forced-landscape) #joinScreen .style-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+  html:not(.forced-landscape) #joinScreen .style-card { min-height: 64px; padding: 4px 1px 3px; }
+  html:not(.forced-landscape) #joinScreen .style-card img { width: 30px; height: 36px; }
+  html:not(.forced-landscape) #joinScreen .style-card b { font-size: 10.8px; line-height: 1.08; }
+  html:not(.forced-landscape) #joinScreen .lobby-palettes .sw { width: 32px; height: 32px; }
+}

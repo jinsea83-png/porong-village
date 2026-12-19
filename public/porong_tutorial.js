@@ -2,8 +2,9 @@
    ------------------------------------------------------------------------
    독립 모듈: app.js · index.html 수정 없이(로드 태그 제외) 동작한다.
    · 비차단형 상단 중앙 플로팅 가이드 카드 (래퍼·카드 본체 pointer-events:none · 버튼만 auto)
-   · 7단계 미션 — ① 이동·야외 밭  ② 온실 화단·희귀 교배  ③ 주민 대화·선물
+   · 단계 미션 — ① 이동·야외 밭  ② 온실 화단·희귀 교배  ③ 주민 대화·선물
                    ④ 마을 꾸미기  ⑤ 요리·찻집  ⑥ 주간 플리마켓  ⑦ 마을 우체국
+                   (⑤~⑦은 PHASE11_ENABLED=1 일 때만 — 기본값 false 면 4단계로 완주)
    · 목표를 실제 플레이로 달성하면 자동 다음 단계 · 수동 [다음 →] · [✕] 건너뛰기
    · 진행 상태 localStorage('porong_tour_v1') 저장 (새로고침해도 이어서)
    · 기존 토토 할머니 첫 시작 안내(#tutorial)가 닫힌 뒤에만 자동 시작
@@ -20,6 +21,8 @@
   var STEP_TIMEOUT_MS = 1150;
 
   function P() { return window.__porong || null; }
+  /* Phase 11(요리·플리마켓·우체국) 숨김 플래그 — 꺼져 있으면 해당 단계를 자연스럽게 건너뛴다 */
+  function phase11On() { return window.__PORONG_PHASE11__ === true; }
   function $(sel, root) { return (root || document).querySelector(sel); }
   function v3() {
     try { return (window.PorongV3UI && typeof window.PorongV3UI.v3 === 'function') ? window.PorongV3UI.v3() : null; } catch (e) { return null; }
@@ -33,7 +36,7 @@
   /* ---------------------------------------------------------------------
      단계 정의
      --------------------------------------------------------------------- */
-  var STEPS = [
+  var ALL_STEPS = [
     {
       key: 'farm', icon: '🌾', title: '이동 & 야외 밭 농사',
       desc: '화면을 톡 누르면 그곳으로 걸어가요. 빈 밭을 눌러 씨앗을 심고, 다 자란 작물을 눌러 수확해 보세요!',
@@ -100,6 +103,10 @@
       ]
     }
   ];
+
+  /* Phase 11 단계(⑤ 요리·찻집 · ⑥ 주간 플리마켓 · ⑦ 마을 우체국)는 플래그가 켜졌을 때만 포함 */
+  var PHASE11_STEP_KEYS = ['cook', 'flea', 'post'];
+  var STEPS = ALL_STEPS.filter(function (st) { return phase11On() || PHASE11_STEP_KEYS.indexOf(st.key) < 0; });
 
   /* ---------------------------------------------------------------------
      상태 저장
@@ -497,7 +504,7 @@
         '<div class="pt-head">' +
           '<span class="pt-ico" id="ptIco" aria-hidden="true">🌾</span>' +
           '<b class="pt-ttl" id="ptTitle">이동 &amp; 야외 밭 농사</b>' +
-          '<span class="pt-num" id="ptNum">1/7</span>' +
+          '<span class="pt-num" id="ptNum">1/' + STEPS.length + '</span>' +
           '<button type="button" class="pt-min" id="ptMin" title="잠시 접기" aria-label="잠시 접기">▾</button>' +
           '<button type="button" class="pt-x" id="ptSkip" title="그만 보기 (건너뛰기)" aria-label="튜토리얼 건너뛰기">✕</button>' +
         '</div>' +
@@ -518,7 +525,7 @@
     dock.className = 'hidden';
     dock.innerHTML =
       '<span class="ptd-ico" id="ptdIco" aria-hidden="true">🌾</span>' +
-      '<b class="ptd-step" id="ptdStep">1/7</b>' +
+      '<b class="ptd-step" id="ptdStep">1/' + STEPS.length + '</b>' +
       '<span class="ptd-txt" id="ptdTxt"></span>' +
       '<button type="button" class="ptd-next" id="ptdNext">다음 →</button>' +
       '<button type="button" class="ptd-x" id="ptdSkip" title="그만 보기 (건너뛰기)" aria-label="튜토리얼 건너뛰기">✕</button>';
@@ -575,7 +582,7 @@
     sec.innerHTML =
       '<div class="sec-title">🌱 튜토리얼</div>' +
       '<div class="pt-set-row">' +
-        '<span class="pt-set-status" id="ptSetStatus">아직 안 봤어요 · 7단계</span>' +
+        '<span class="pt-set-status" id="ptSetStatus">아직 안 봤어요 · ' + STEPS.length + '단계</span>' +
         '<button type="button" class="btn small green pt-replay" id="ptReplayBtn">▶ 튜토리얼 다시 보기</button>' +
       '</div>';
     var help = pane.querySelector('.set-card--help');
@@ -640,7 +647,7 @@
     $('#ptTitle').textContent = done ? '튜토리얼 완료!' : st.title;
     $('#ptNum').textContent = done ? (STEPS.length + '/' + STEPS.length) : ((state.step + 1) + '/' + STEPS.length);
     $('#ptDesc').textContent = done
-      ? '7가지 마을 안내를 모두 해 봤어요! 이제 자유롭게 마음을 가꿔 보세요.'
+      ? (STEPS.length + '가지 마을 안내를 모두 해 봤어요! 이제 자유롭게 마음을 가꿔 보세요.')
       : st.desc;
     var goalsEl = $('#ptGoals');
     if (done) {

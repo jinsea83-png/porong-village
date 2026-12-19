@@ -56,9 +56,9 @@ const GH_CX = 23.5, GH_CY = 23.5;
 const START = { x: 22.5, y: 25.5 };
 const ZOOM = { min: 0.2, max: 2.5, defMobile: 1.7 };
 const STORAGE = { token: 'porong_token', theme: 'porong_theme', room: 'porong_room', profile: 'porong_profile', uiTheme: 'porong_ui_theme', tutorial: 'porong_tutorial_done', artStyle: 'porong_art_style', connBar: 'porong_conn_bar' };
-const STYLE_GLYPH = { gardener: '🌿', florist: '🌸', traveler: '🧢', leaf: '🍃', slime: '💚', mushroom: '🍄', fox: '🦊', starlight_knight: '✨', moon_fairy: '🌙', golden_dragon: '👑' };
-const STYLE_SPRITE = { gardener: 'char_gardener', florist: 'char_florist', traveler: 'char_traveler', leaf: 'char_leaf', slime: 'char_slime', mushroom: 'char_mushroom', fox: 'char_fox', starlight_knight: 'rare_starlight_knight', moon_fairy: 'rare_moon_fairy', golden_dragon: 'rare_golden_dragon' };
-const STYLE_LABEL = { gardener: '정원사', florist: '꽃지기', traveler: '나그네', leaf: '잎새', slime: '새싹 슬라임', mushroom: '버섯 요정', fox: '아기 여우' };
+const STYLE_GLYPH = { gardener: '🌿', florist: '🌸', traveler: '🧢', leaf: '🍃', slime: '💚', mushroom: '🍄', fox: '🦊', rabbit: '🐰', cat: '🐱', squirrel: '🐿️', bear: '🐻', cactus: '🌵', duck: '🦆', frog: '🐸', starlight_knight: '✨', moon_fairy: '🌙', golden_dragon: '👑' };
+const STYLE_SPRITE = { gardener: 'char_gardener', florist: 'char_florist', traveler: 'char_traveler', leaf: 'char_leaf', slime: 'char_slime', mushroom: 'char_mushroom', fox: 'char_fox', rabbit: 'char_rabbit', cat: 'char_cat', squirrel: 'char_squirrel', bear: 'char_bear', cactus: 'char_cactus', duck: 'char_duck', frog: 'char_frog', starlight_knight: 'rare_starlight_knight', moon_fairy: 'rare_moon_fairy', golden_dragon: 'rare_golden_dragon' };
+const STYLE_LABEL = { gardener: '정원사', florist: '꽃지기', traveler: '나그네', leaf: '잎새', slime: '새싹 슬라임', mushroom: '버섯 요정', fox: '아기 여우', rabbit: '아기 토끼', cat: '아기 고양이', squirrel: '다람쥐', bear: '아기 곰', cactus: '선인장 요정', duck: '아기 오리', frog: '개구리' };
 const RARE_STYLE_ORDER = ['starlight_knight', 'moon_fairy', 'golden_dragon'];
 const RARE_STYLE_LABEL = { starlight_knight: '별빛 기사', moon_fairy: '달빛 요정', golden_dragon: '황금 드래곤' };
 const isRareStyle = s => RARE_STYLE_ORDER.includes(s);
@@ -800,6 +800,13 @@ const ART_DEF = {
   char_slime: 'char_slime.png',
   char_mushroom: 'char_mushroom.png',
   char_fox: 'char_fox.png',
+  char_rabbit: 'char_rabbit.png',
+  char_cat: 'char_cat.png',
+  char_squirrel: 'char_squirrel.png',
+  char_bear: 'char_bear.png',
+  char_cactus: 'char_cactus.png',
+  char_duck: 'char_duck.png',
+  char_frog: 'char_frog.png',
   rare_starlight_knight: 'rare_starlight_knight.png',
   rare_moon_fairy: 'rare_moon_fairy.png',
   rare_golden_dragon: 'rare_golden_dragon.png',
@@ -844,6 +851,13 @@ const ART_SIZE = {
   log: { w: 30 },
   seeds: { w: 26 },
   char_fox: { w: 36 },
+  char_rabbit: { w: 30 },
+  char_cat: { w: 40 },
+  char_squirrel: { w: 38 },
+  char_bear: { w: 34 },
+  char_cactus: { w: 48 },
+  char_duck: { w: 38 },
+  char_frog: { w: 40 },
   rare_starlight_knight: { w: 41 },
   rare_moon_fairy: { w: 35 },
   rare_golden_dragon: { w: 40 },
@@ -1202,13 +1216,15 @@ const HATS = ['없음', '🌿', '🍄', '👒'];
 const CHAR_STYLE = {
   gardener: 'char_gardener', florist: 'char_florist', traveler: 'char_traveler', leaf: 'char_leaf',
   slime: 'char_slime', mushroom: 'char_mushroom', fox: 'char_fox',
+  rabbit: 'char_rabbit', cat: 'char_cat', squirrel: 'char_squirrel', bear: 'char_bear',
+  cactus: 'char_cactus', duck: 'char_duck', frog: 'char_frog',
   starlight_knight: 'rare_starlight_knight', moon_fairy: 'rare_moon_fairy', golden_dragon: 'rare_golden_dragon'
 };
 /* 인게임 표시 높이 (월드 단위) — 부드러운 3D 피규어라 사람은 조금 크게 */
-const CHAR_SIZE = { gardener: 47, florist: 46, traveler: 47, leaf: 38, slime: 34, mushroom: 37, fox: 31, starlight_knight: 49, moon_fairy: 47, golden_dragon: 43 };
+const CHAR_SIZE = { gardener: 47, florist: 46, traveler: 47, leaf: 38, slime: 34, mushroom: 37, fox: 31, rabbit: 40, cat: 32, squirrel: 36, bear: 40, cactus: 37, duck: 33, frog: 32, starlight_knight: 49, moon_fairy: 47, golden_dragon: 43 };
 const CHAR_WORK_H = 132;  // 색 변환 작업 해상도(세로)
 /* 사람이 아닌 귀여운 생물 스프라이트 — 몸 전체 색을 바꿔도 윤곽 밖으로 번지지 않는다 */
-const CREATURE_SPRITES = new Set(['char_slime', 'char_mushroom', 'char_fox', 'char_leaf']);
+const CREATURE_SPRITES = new Set(['char_slime', 'char_mushroom', 'char_fox', 'char_leaf', 'char_rabbit', 'char_cat', 'char_squirrel', 'char_bear', 'char_cactus', 'char_duck', 'char_frog']);
 /* 5% 히든 레어 — 원본 특유의 색(별빛·달빛·황금)을 지키기 위해 피부/옷 색 변환을 하지 않는다 */
 const RARE_SPRITES = new Set(['rare_starlight_knight', 'rare_moon_fairy', 'rare_golden_dragon']);
 const CHAR_CACHE = new Map();

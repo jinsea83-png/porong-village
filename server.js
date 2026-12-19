@@ -47,6 +47,15 @@ const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
 
 const PORT = Number(process.env.PORT || 4173);
+/* Phase 11 기능 3종(🍳 요리·찻집 · 🛍️ 플리마켓·장터 · ✉️ 우체국·타임캡슐) — 기본 숨김.
+   코드는 그대로 두고 이 플래그로만 켜고 끈다. 켜기: PHASE11_ENABLED=1 node server.js */
+const PHASE11_ENABLED = /^(1|true|on|yes)$/i.test(String(process.env.PHASE11_ENABLED || '').trim());
+const PHASE11_MSG_TYPES = new Set([
+  'cook', 'cook_sell', 'eat_dish', 'serve_npc', 'serve_friend', 'treat_read',
+  'flea', 'flea_list', 'flea_unlist', 'flea_exchange', 'flea_buy', 'flea_manual_start',
+  'post', 'post_lookup', 'post_send', 'post_read', 'post_claim', 'post_delete',
+  'capsule_bury', 'capsule_note', 'capsule_open'
+]);
 
 loadState();
 
@@ -104,11 +113,12 @@ app.get('/api/meta', (req, res) => {
     market: marketMeta(),
     festival: festivalMeta(),
     pets: petsMeta(),
-    /* Phase 11 — 신규 3종 메타 */
-    cooking: cookingMeta(),
-    flea: fleaMeta(),
-    post: postMeta(),
-    v3sites: { teahouse: TEAHOUSE_SITE, post: POST_SITE, capsule: V3_SITES.capsule, flea: V3_SITES.flea },
+    /* Phase 11 — 신규 3종 메타 (PHASE11_ENABLED=false 기본값이면 숨김) */
+    features: { phase11: PHASE11_ENABLED },
+    cooking: PHASE11_ENABLED ? cookingMeta() : null,
+    flea: PHASE11_ENABLED ? fleaMeta() : null,
+    post: PHASE11_ENABLED ? postMeta() : null,
+    v3sites: PHASE11_ENABLED ? { teahouse: TEAHOUSE_SITE, post: POST_SITE, capsule: V3_SITES.capsule, flea: V3_SITES.flea } : null,
     config: {
       dispatchCost: CONFIG.dispatchCost,
       dispatchDurationMs: CONFIG.dispatchDurationMs,
@@ -241,9 +251,12 @@ function renderIndex(req, res) {
 `;
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache');
-  res.send(INDEX_HTML.replace('<!--OG_META-->', meta));
+  const flags = `<script>window.__PORONG_PHASE11__ = ${PHASE11_ENABLED ? 'true' : 'false'};</script>`;
+  res.send(INDEX_HTML.replace('<!--OG_META-->', meta).replace('<!--FEATURE_FLAGS-->', flags));
 }
 
+/* 첫 화면(/)·index.html 은 항상 renderIndex 로 보내 기능 플래그 스크립트를 주입한다 */
+app.get(['/', '/index.html'], renderIndex);
 /* 정적 파일 */
 app.use(express.static(path.join(__dirname, 'public'), {
   index: false,
@@ -255,7 +268,6 @@ app.use(express.static(path.join(__dirname, 'public'), {
     else if (filePath.endsWith('.mp3')) res.setHeader('Cache-Control', 'public, max-age=86400');
   }
 }));
-app.get(['/', '/index.html'], renderIndex);
 app.get('*', renderIndex);
 
 /* ---------- 실시간 ---------- */
@@ -524,8 +536,8 @@ function coopTick() {
       }
       festivalCache.set(vkey, sig);
     } catch (e) { /* ignore */ }
-    // 🛍️ Phase 11 — 주간 플리마켓: 열림 상태 변화·거래 변화 시 마을에 flea 뷰 푸시 + NPC 구경·흥정 반응
-    try {
+    // 🛍️ Phase 11 — 주간 플리마켓: 열림 상태 변화·거래 변화 시 마을에 flea 뷰 푸시 + NPC 구경·흥정 반응 (플래그 켰을 때만)
+    if (PHASE11_ENABLED) try {
       const fsig = fleaSigOf(vkey, owner);
       const prevFsig = fleaCache.get(vkey);
       if (prevFsig !== undefined && prevFsig !== fsig) pushFleaToVillage(vkey, owner);
@@ -691,6 +703,10 @@ wss.on('connection', (ws, req) => {
     const prs = presence.get(p.id);
 
     try {
+      /* Phase 11 히든 처리 — 플래그가 꺼져 있으면 요리·플리마켓·우체국 관련 요청을 모두 막는다 */
+      if (!PHASE11_ENABLED && PHASE11_MSG_TYPES.has(msg.t)) {
+        return send(ws, { t: 'error', error: '지금은 사용할 수 없는 기능이에요.', code: 'phase11-off' });
+      }
       switch (msg.t) {
         case 'ping':
           return send(ws, { t: 'pong', serverTime: Date.now() });

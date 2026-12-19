@@ -11,6 +11,8 @@
 <link rel="icon" type="image/png" href="/assets/icon-192.png">
 <!--OG_META-->
 <link rel="apple-touch-icon" href="/assets/icon-192.png">
+<!--FEATURE_FLAGS-->
+<script>window.__PORONG_PHASE11__ = window.__PORONG_PHASE11__ === true;</script>
 <title>포롱 온실 마을 — 함께 가꾸는 실시간 마을</title>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/porong_v3.css">
@@ -61,47 +63,68 @@
     <div id="joinVisit" class="join-visit hidden"></div>
 
     <div class="join-body">
-      <div class="field room-adv" id="roomAdvBox">
-        <details id="roomAdv">
-          <summary>⚙️ 고급 옵션 · 테스트 방 코드로 들어가기</summary>
-          <label for="roomCode">방 코드 <small class="opt-label-inline">비우면 내 마을이 새로 만들어져요</small></label>
-          <input id="roomCode" type="text" value="" maxlength="20" placeholder="비워 두면 내 전용 마을" autocomplete="off" spellcheck="false">
-          <p class="hint">비워 두면 이름·외형만 정하고 바로 <b>나만의 온실 마을</b>이 만들어져요. 친구와 같은 방 코드를 넣으면 옛 방식처럼 같은 마을로 입장해요.</p>
-        </details>
-      </div>
-
-      <div class="field">
-        <label for="nickInput">닉네임 <small class="opt-label-inline">이름 짓기</small></label>
-        <div class="nick-row">
-          <input id="nickInput" type="text" maxlength="12" placeholder="예: 포롱이" autocomplete="off">
-          <button type="button" class="btn ghost dice" id="nickDice" aria-label="닉네임 추천">🎲</button>
+      <section class="lobby-side lobby-showcase" aria-label="내 캐릭터 미리보기">
+        <div class="lobby-stage" id="lobbyStage">
+          <span class="stage-deco d1" aria-hidden="true">🌿</span>
+          <span class="stage-deco d2" aria-hidden="true">🍃</span>
+          <span class="stage-deco d3" aria-hidden="true">🌼</span>
+          <span class="stage-deco d4" aria-hidden="true">🌱</span>
+          <div class="avatar-preview big" id="lobbyAvatarPreview"><canvas id="joinPreview" width="144" height="164"></canvas><span class="rare-sparkles" aria-hidden="true"><i>✦</i><i>✧</i><i>✦</i><i>✧</i></span></div>
+          <div class="rare-badge hidden" id="lobbyRareBadge" role="status"><span>✨ 5% 히든 레어!</span> <b id="lobbyRareName"></b></div>
         </div>
-        <p class="hint">비워 두면 자동으로 이름을 지어 드려요. 나중에 ⚙️ 설정에서 바꿀 수 있어요.</p>
-      </div>
-
-      <div class="field">
-        <label>캐릭터 외형 <small class="opt-label-inline">외형만 고르는 거예요</small></label>
-        <div class="style-grid" id="styleGrid">
-          <button type="button" class="style-card on" data-style="gardener"><img src="/assets/char_gardener.png" alt="정원사"><b>정원사</b></button>
-          <button type="button" class="style-card" data-style="florist"><img src="/assets/char_florist.png" alt="꽃지기"><b>꽃지기</b></button>
-          <button type="button" class="style-card" data-style="traveler"><img src="/assets/char_traveler.png" alt="나그네"><b>나그네</b></button>
-          <button type="button" class="style-card" data-style="leaf"><img src="/assets/char_leaf.png" alt="잎새"><b>잎새</b></button>
-          <button type="button" class="style-card" data-style="slime"><img src="/assets/char_slime.png" alt="새싹 슬라임"><b>슬라임</b></button>
-          <button type="button" class="style-card" data-style="mushroom"><img src="/assets/char_mushroom.png" alt="버섯 요정"><b>버섯 요정</b></button>
-          <button type="button" class="style-card" data-style="fox"><img src="/assets/char_fox.png" alt="아기 여우"><b>아기 여우</b></button>
+        <div class="lobby-traits">
+          <div class="job-chip" id="lobbyJobChip">직업 · <b id="lobbyJob">정원사</b></div>
+          <div class="job-buff" id="lobbyJobBuff" aria-live="polite"></div>
         </div>
-        <div class="avatar-row">
-          <div class="avatar-preview" id="lobbyAvatarPreview"><canvas id="joinPreview" width="72" height="82"></canvas><span class="rare-sparkles" aria-hidden="true"><i>✦</i><i>✧</i><i>✦</i><i>✧</i></span></div>
-          <div class="avatar-opts">
+        <div class="field lobby-nick-field">
+          <label for="nickInput">닉네임 <small class="opt-label-inline">이름 짓기</small></label>
+          <div class="nick-row">
+            <input id="nickInput" type="text" maxlength="12" placeholder="예: 포롱이" autocomplete="off">
+            <button type="button" class="btn ghost dice" id="nickDice" aria-label="닉네임 추천">🎲</button>
+          </div>
+          <p class="hint">비워 두면 자동으로 이름을 지어 드려요. 나중에 ⚙️ 설정에서 바꿀 수 있어요.</p>
+        </div>
+      </section>
+
+      <section class="lobby-side lobby-customize" aria-label="캐릭터 꾸미기">
+        <div class="field lobby-style-field">
+          <label>캐릭터 외형 <small class="opt-label-inline">외형만 고르는 거예요</small></label>
+          <div class="style-grid" id="styleGrid">
+            <button type="button" class="style-card on" data-style="gardener"><img src="/assets/char_gardener.png" alt="정원사"><b>정원사</b></button>
+            <button type="button" class="style-card" data-style="florist"><img src="/assets/char_florist.png" alt="꽃지기"><b>꽃지기</b></button>
+            <button type="button" class="style-card" data-style="traveler"><img src="/assets/char_traveler.png" alt="나그네"><b>나그네</b></button>
+            <button type="button" class="style-card" data-style="leaf"><img src="/assets/char_leaf.png" alt="잎새"><b>잎새</b></button>
+            <button type="button" class="style-card" data-style="slime"><img src="/assets/char_slime.png" alt="새싹 슬라임"><b>슬라임</b></button>
+            <button type="button" class="style-card" data-style="mushroom"><img src="/assets/char_mushroom.png" alt="버섯 요정"><b>버섯 요정</b></button>
+            <button type="button" class="style-card" data-style="fox"><img src="/assets/char_fox.png" alt="아기 여우"><b>아기 여우</b></button>
+            <button type="button" class="style-card" data-style="rabbit"><img src="/assets/char_rabbit.png" alt="아기 토끼"><b>아기 토끼</b></button>
+            <button type="button" class="style-card" data-style="cat"><img src="/assets/char_cat.png" alt="아기 고양이"><b>아기 고양이</b></button>
+            <button type="button" class="style-card" data-style="squirrel"><img src="/assets/char_squirrel.png" alt="다람쥐"><b>다람쥐</b></button>
+            <button type="button" class="style-card" data-style="bear"><img src="/assets/char_bear.png" alt="아기 곰"><b>아기 곰</b></button>
+            <button type="button" class="style-card" data-style="cactus"><img src="/assets/char_cactus.png" alt="선인장 요정"><b>선인장 요정</b></button>
+            <button type="button" class="style-card" data-style="duck"><img src="/assets/char_duck.png" alt="아기 오리"><b>아기 오리</b></button>
+            <button type="button" class="style-card" data-style="frog"><img src="/assets/char_frog.png" alt="개구리"><b>개구리</b></button>
+          </div>
+          <div class="lobby-dice-row">
             <button type="button" class="btn dice-roll" id="lobbyDice">🎲 랜덤 뽑기 <small>외형·색·직업</small></button>
-            <div class="rare-badge hidden" id="lobbyRareBadge" role="status"><span>✨ 5% 히든 레어!</span> <b id="lobbyRareName"></b></div>
-            <div class="job-chip" id="lobbyJobChip">직업 · <b id="lobbyJob">정원사</b></div>
-            <div class="job-buff" id="lobbyJobBuff" aria-live="polite"></div>
+          </div>
+          <div class="lobby-palettes">
             <div class="opt-line" id="skinOpts"><span class="opt-label">피부</span></div>
             <div class="opt-line" id="outfitOpts"><span class="opt-label">옷</span></div>
           </div>
         </div>
-      </div>
+
+        <div class="field room-adv" id="roomAdvBox">
+          <details id="roomAdv">
+            <summary>⚙️ 초대 방 코드로 들어가기</summary>
+            <div class="room-adv-fields">
+              <label for="roomCode">초대 방 코드 <small class="opt-label-inline">초대 링크로 받은 코드만 넣어요</small></label>
+              <input id="roomCode" type="text" value="" maxlength="20" placeholder="비워 두면 내 전용 마을" autocomplete="off" spellcheck="false">
+              <p class="hint">초대 링크로 받은 방 코드가 있을 때만 넣어 주세요. 비워 두면 이름·외형만 정하고 바로 <b>나만의 온실 마을</b>이 만들어져요.</p>
+            </div>
+          </details>
+        </div>
+      </section>
 
       <div id="joinErr" class="join-err"></div>
       <button id="joinBtn" class="btn big green block">🌱 내 마을 시작하기</button>
@@ -862,6 +885,13 @@
                 <option value="slime">💚 새싹 슬라임</option>
                 <option value="mushroom">🍄 버섯 요정</option>
                 <option value="fox">🦊 아기 여우</option>
+                <option value="rabbit">🐰 아기 토끼</option>
+                <option value="cat">🐱 아기 고양이</option>
+                <option value="squirrel">🐿️ 다람쥐</option>
+                <option value="bear">🐻 아기 곰</option>
+                <option value="cactus">🌵 선인장 요정</option>
+                <option value="duck">🦆 아기 오리</option>
+                <option value="frog">🐸 개구리</option>
               </select>
             </div>
           </div>

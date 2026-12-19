@@ -168,9 +168,9 @@ const run = async () => {
     const meta = await (await fetch(`${BASE}/api/meta`)).json();
     check('지형 프리셋 5종 제공', meta.presets?.length === 5, JSON.stringify(meta.presets?.map(p => p.name)));
     check('테라포밍 4종 비용표 제공', !!meta.ops?.path && !!meta.ops?.water);
-    check('캐릭터 외형 7종(사람 4 + 귀여운 생물 3)', meta.styles?.length === 7, JSON.stringify(meta.styles?.map(s => s.key)));
-    check('귀여운 생물 외형 포함(slime·mushroom·fox)',
-      ['slime', 'mushroom', 'fox'].every(k => meta.styles.some(s => s.key === k)));
+    check('캐릭터 외형 14종(사람 4 + 귀여운 생물 10 · 2줄 × 7)', meta.styles?.length === 14, JSON.stringify(meta.styles?.map(s => s.key)));
+    check('새 동물·요정 외형 7종 포함(rabbit·cat·squirrel·bear·cactus·duck·frog) · 기존 생물 유지(slime·mushroom·fox)',
+      ['slime', 'mushroom', 'fox', 'rabbit', 'cat', 'squirrel', 'bear', 'cactus', 'duck', 'frog'].every(k => meta.styles.some(s => s.key === k)));
     check('관계 프리셋 없음(관계 설정 제거)', !('relationshipPresets' in meta), JSON.stringify(Object.keys(meta)));
     check('나무 쿨다운 설정 노출(30초)', meta.config?.treeCooldownMs === 30000, String(meta.config?.treeCooldownMs));
     check('정원 8명 · 기본 방 PORONG-HOME', meta.maxPlayers === 8 && meta.defaultRoom === 'PORONG-HOME');
@@ -1745,7 +1745,7 @@ const run = async () => {
     const uiAll = ['public/index.html', 'public/app.js', 'public/style.css'].map(f => fs.readFileSync(path.join(root, f), 'utf8')).join('\n');
     check('관계 태그 UI·라벨 없음', !['관계 태그', 'relChips', 'relChip', 'rel-badge', 'relationship'].some(w => uiAll.includes(w)), 'found relationship UI');
     check('세로 회전 안내 배너 제거(강제 가로 회전)', !uiAll.includes('rotateHint') && !uiAll.includes('rotate-hint') && uiAll.includes('forced-landscape'), 'rotate-hint should be gone');
-    check('캐릭터 스프라이트 파일 존재', ['char_gardener', 'char_florist', 'char_traveler', 'char_leaf', 'char_slime', 'char_mushroom', 'char_fox']
+    check('캐릭터 스프라이트 파일 존재', ['char_gardener', 'char_florist', 'char_traveler', 'char_leaf', 'char_slime', 'char_mushroom', 'char_fox', 'char_rabbit', 'char_cat', 'char_squirrel', 'char_bear', 'char_cactus', 'char_duck', 'char_frog']
       .every(n => fs.existsSync(path.join(root, 'public', 'assets', n + '.png'))));
 
     // ---- 🌦️ 날씨·시간대(위치 옵트인) · 🎵 BGM 4종/효과음 · 🪵 낮은 울타리 ----

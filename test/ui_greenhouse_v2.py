@@ -445,7 +445,9 @@ def part_audit(browser):
         total = 0
         fails = []
         missing = []
-        for (name, js, root) in PANELS:
+        p11_on = page.evaluate("window.__PORONG_PHASE11__ === true")
+        panels = [p for p in PANELS if p11_on or not p[0].startswith(("cook-", "post-", "flea-"))]
+        for (name, js, root) in panels:
             try:
                 page.evaluate("() => { " + js + " }")
             except Exception as e:
@@ -471,7 +473,7 @@ def part_audit(browser):
             if res["issues"]:
                 fails.append({"panel": name, "n": len(res["issues"]), "items": res["issues"][:4]})
             close_all(page)
-        ok(f"{tag}: 열어 본 패널 {total}종 — 텍스트·버튼 클리핑 0건(overflow hidden 잘림·ellipsis·부모 밖 삐져나감)", len(fails) == 0 and total >= 30, json.dumps({"total": total, "fails": fails, "missing": missing}, ensure_ascii=False)[:1500])
+        ok(f"{tag}: 열어 본 패널 {total}종 — 텍스트·버튼 클리핑 0건(overflow hidden 잘림·ellipsis·부모 밖 삐져나감)", len(fails) == 0 and total >= (30 if p11_on else 22), json.dumps({"total": total, "p11": p11_on, "fails": fails, "missing": missing}, ensure_ascii=False)[:1500])
         ok(f"{tag}: 콘솔 에러 없음(전체 감사)", not errs, "; ".join(errs[:3]))
         ctx.close()
 

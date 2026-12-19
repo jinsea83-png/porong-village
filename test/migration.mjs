@@ -23,7 +23,7 @@ function check(name, ok, detail) {
 function startServer() {
   const child = spawn(process.execPath, ['server.js'], {
     cwd: path.resolve(import.meta.dirname, '..'),
-    env: { ...process.env, PORT: String(PORT), DATA_DIR, JOB_BUFFS: '0', NPC_TEST_HOOKS: '1', NPC_PROACTIVE_SEC: '99999', NPC_APPROACH_SEC: '99999', NPC_FIRST_APPROACH_SEC: '99999' },
+    env: { ...process.env, PORT: String(PORT), DATA_DIR, JOB_BUFFS: '0', NPC_TEST_HOOKS: '1', NPC_PROACTIVE_SEC: '99999', NPC_APPROACH_SEC: '99999', NPC_FIRST_APPROACH_SEC: '99999', PHASE11_ENABLED: '1' },
     stdio: ['ignore', 'pipe', 'pipe']
   });
   child.stdout.on('data', d => process.stdout.write('[server] ' + d));

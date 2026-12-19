@@ -21,6 +21,8 @@
   };
   const BUFF_NAME = { move: '신바람', harvest: '풍년', fish: '행운의 낚시', rep: '명성 부스트', market: '시세 호황' };
 
+  /* Phase 11 기능 3종(요리·플리마켓·우체국) 표시 스위치 — 서버 PHASE11_ENABLED 와 같은 값(기본 false) */
+  function phase11On() { return window.__PORONG_PHASE11__ === true; }
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const esc = s => (typeof escapeHtml === 'function' ? escapeHtml(String(s == null ? '' : s)) : String(s == null ? '' : s));
@@ -95,14 +97,15 @@
       const dock = document.createElement('div');
       dock.id = 'v3Actions';
       dock.innerHTML = `
-        <button type="button" class="v3-act shop-act" id="btnShop" aria-label="상점" title="상점 · 별빛 충전 · 코인 교환 · 펫"><span class="ic"><img src="/assets/ui_shop.png" alt=""></span><span class="lb">상점</span></button>
+        <button type="button" class="v3-act shop-act" id="btnShop" aria-label="상점" title="상점 · 별빛 충전 · 코인 교환 · 펫"><span class="ic"><img src="/assets/ui_shop.png" alt=""></span><span class="lb">상점</span></button>` +
+        (phase11On() ? `
         <button type="button" class="v3-act" id="btnCook" title="포롱 마을 요리 · 찻집"><span class="ic">🍳</span><span class="lb">요리</span></button>
         <button type="button" class="v3-act" id="btnPost" title="마을 우체국 · 타임캡슐"><span class="ic">✉️</span><span class="lb">우체국</span><i id="v3PostDot" class="v3-dot hidden"></i></button>
-        <button type="button" class="v3-act" id="btnFlea" title="포롱 주간 플리마켓"><span class="ic">🛍️</span><span class="lb">장터</span><i id="v3FleaDot" class="v3-dot open hidden"></i></button>`;
+        <button type="button" class="v3-act" id="btnFlea" title="포롱 주간 플리마켓"><span class="ic">🛍️</span><span class="lb">장터</span><i id="v3FleaDot" class="v3-dot open hidden"></i></button>` : '');
       app.appendChild(dock);
     }
-    /* 버프 바 — #topLeft 세로 스택 맨 아래 */
-    if (!$('#buffBar')) {
+    /* 버프 바 — #topLeft 세로 스택 맨 아래 (요리 버프 전용 — 플래그 켰을 때만) */
+    if (phase11On() && !$('#buffBar')) {
       const tl = $('#topLeft') || app;
       const bar = document.createElement('div');
       bar.id = 'buffBar'; bar.className = 'buff-bar hidden';
@@ -126,6 +129,7 @@
       });
       return el;
     };
+    if (phase11On()) {
     mk('mCook', 'cook-card', `
       <div class="mhead"><b>🍳 포롱 마을 요리 · 찻집</b><span class="sub" id="cookSub">수확물·희귀 작물·물고기로 요리하고, 소품 곁에서 먹으면 버프가 커져요!</span><button class="x" data-close type="button">✕</button></div>
       <div class="mbody"><div class="tabs" id="cookTabs"></div><div id="cookBody"></div></div>
@@ -138,8 +142,9 @@
       <div class="mhead"><b>🛍️ 포롱 주간 플리마켓</b><span class="sub" id="fleaSub">토·일 10:00~22:00 · 물물교환과 이웃 가판대!</span><button class="x" data-close type="button">✕</button></div>
       <div class="mbody"><div class="tabs" id="fleaTabs"></div><div id="fleaBody"></div></div>
       <div class="mfoot"><span class="muted left" id="fleaFoot"></span><button class="btn ghost" data-close type="button">닫기</button></div>`);
+    }
     /* 타임캡슐 열림 팝업 */
-    if (!$('#v3Pop')) {
+    if (phase11On() && !$('#v3Pop')) {
       const pop = document.createElement('div');
       pop.id = 'v3Pop'; pop.className = 'v3-pop hidden';
       app.appendChild(pop);
@@ -161,6 +166,7 @@
     if (typeof loadFeatureMeta === 'function') { try { loadFeatureMeta(); } catch (e) { /* ignore */ } }
   }
   function openCook(tab) {
+    if (!phase11On()) return false;
     v3(); loadMeta();
     if (tab) v3().cookTab = tab;
     if (cookingNow().unreadTreats > 0) send({ t: 'treat_read' });
@@ -169,6 +175,7 @@
     sfxPlay('click');
   }
   function openPost(tab) {
+    if (!phase11On()) return false;
     v3(); loadMeta();
     if (tab) v3().postTab = tab;
     send({ t: 'post' });
@@ -177,6 +184,7 @@
     sfxPlay('click');
   }
   function openFlea(tab) {
+    if (!phase11On()) return false;
     v3(); loadMeta();
     if (tab) v3().fleaTab = tab;
     send({ t: 'flea' });
@@ -658,7 +666,9 @@
     }
     return null;
   }
+  const PHASE11_WS_TYPES = new Set(['cooking', 'treat-in', 'v3-fx', 'flea', 'flea-fx', 'flea-npc', 'post', 'post-in', 'post-lookup', 'post-sent-read', 'capsule-opened']);
   function v3Handle(m) {
+    if (!phase11On()) return !!(m && PHASE11_WS_TYPES.has(m.t));   // Phase 11 숨김 상태 — 관련 WS 메시지만 무시하고 나머지는 app.js 로 넘긴다
     const V = v3();
     switch (m.t) {
       case 'cooking': {
@@ -766,6 +776,7 @@
      배지 · 버프 바 · 틱
      ========================================================= */
   function updatePostBadge() {
+    if (!phase11On()) return;
     const d = $('#v3PostDot'); if (!d) return;
     const sm = postSummaryNow();
     const n = (sm.unread || 0) + (sm.capsuleReady || 0);
@@ -773,11 +784,13 @@
     d.textContent = n > 9 ? '9+' : String(n || '');
   }
   function updateV3Badges() {
+    if (!phase11On()) return;
     updatePostBadge();
     const fd = $('#v3FleaDot');
     if (fd) fd.classList.toggle('hidden', !fleaOpenNow());
   }
   function renderBuffBar() {
+    if (!phase11On()) return;
     const bar = $('#buffBar'); if (!bar) return;
     const now = nowSrv();
     const buffs = ((cookingNow().activeBuffs) || []).filter(b => b.until > now);
@@ -793,7 +806,7 @@
     }).join('');
   }
   function v3Tick() {
-    if (!S.me) return;
+    if (!phase11On() || !S.me) return;
     renderBuffBar();
     updateV3Badges();
     const cf = $('#mCook');
@@ -820,6 +833,7 @@
     }
   }
   function onMe() {
+    if (!phase11On()) return;
     const me = S.me;
     if (!me) return;
     if (me.cooking) v3().cooking = me.cooking;
@@ -828,6 +842,7 @@
     updateV3Badges();
   }
   function onMeta() {
+    if (!phase11On()) return;
     const V = v3();
     const cat = barterCatalog();
     if (cat.length) {
@@ -847,6 +862,7 @@
      월드 드로잉 훅 (app.js drawScene 이 호출)
      ========================================================= */
   function addWorldObjects(objs, ts, inView) {
+    if (!phase11On()) return;
     const cartC = cart();
     const push = (kind, x, y, w, hUp, depth, extra) => {
       const z = T.heights[idxOf(x, y)] || 0;
@@ -869,6 +885,7 @@
   }
   /* 시설 구역 바닥(court) — buildTerrainLayer 에서 terrainCtx 로 한 번만 그린다 */
   function paintWorldGround(g) {
+    if (!phase11On()) return;
     if (typeof tileScreen !== 'function' || typeof isCartoon !== 'function') return;
     const cart = isCartoon();
     const M = 0;
@@ -943,6 +960,7 @@
     }
   }
   function drawWorldObject(o, ts) {
+    if (!phase11On()) return false;
     if (!o || typeof o.kind !== 'string' || o.kind.indexOf('v3-') !== 0) return false;
     if (!A) return true;
     const g = ctx, C = cart(), gy = o.sy + 12;
@@ -976,7 +994,7 @@
     return true;
   }
   function afterObject(o, ts) {
-    if (!o || !A) return;
+    if (!phase11On() || !o || !A) return;
     if (o.kind === 'avatar' && o.person) {
       const p = o.person;
       let types = [];
@@ -992,7 +1010,7 @@
     }
   }
   function drawFx(ts) {
-    if (!A) return;
+    if (!phase11On() || !A) return;
     const g = ctx, C = cart(), now = performance.now();
     const F = v3().fx;
     for (let i = F.length - 1; i >= 0; i--) {
@@ -1016,7 +1034,7 @@
     }
   }
   function moveMul() {
-    if (!S.me) return 1;
+    if (!phase11On() || !S.me) return 1;
     const now = nowSrv();
     let mul = 1;
     for (const b of ((cookingNow().activeBuffs) || [])) {
@@ -1037,6 +1055,7 @@
     return Math.abs(x - sx) <= w && y >= gy - hUp && y <= gy + hDown;
   }
   function v3Tap(x, y) {
+    if (!phase11On()) return false;
     if (boxHit(x, y, CAPSULE_SITE.x, CAPSULE_SITE.y, 20, 58, 12)) { openPost('capsule'); return true; }
     if (boxHit(x, y, POSTSITE.x, POSTSITE.y, 42, 96, 14)) { openPost('inbox'); return true; }
     if (boxHit(x, y, TEAHOUSE.x, TEAHOUSE.y, 52, 112, 14)) { openCook('recipes'); return true; }
@@ -1056,7 +1075,7 @@
      아이콘 캔버스 그리기
      ========================================================= */
   function paintIcons(root) {
-    if (!A || !root) return;
+    if (!phase11On() || !A || !root) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const mc = metaC();
     $$('canvas[data-dish]', root).forEach(cv => {
@@ -1090,7 +1109,7 @@
   }
 
   function v3After(m) {
-    if (!m) return;
+    if (!phase11On() || !m) return;
     if (m.t === 'village') {
       const pf = $('#mPost');
       if (pf && pf.classList.contains('open') && v3().postTab === 'capsule') renderPost();

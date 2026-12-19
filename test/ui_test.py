@@ -274,13 +274,17 @@ NPC_LABEL_JS = r"""async () => {
     const trim = await trimOf(it.sprite);
     // 실제로 그려지는 머리 꼭대기: 바닥(sy+12) - 높이 + drawWalkSprite 상체 여백 0.9 + 위쪽 투명 여백
     const headTop = P.worldToClient(sx, sy + 12 - h + 0.9 + trim * h).y;
-    const labelBottom = it.label.b;
+    // await 로 이미지를 읽는 동안 카메라·이름표가 한 프레임 더 갱신될 수 있으므로 라벨 사각형은 지금 다시 잰다
+    const freshLg = P.labelGeometry();
+    const freshIt = freshLg.npcs.find(x => x.id === it.id) || it;
+    const labelBottom = freshIt.label.b;
     const gap = headTop - labelBottom;
     out.npcs.push({ id: it.id, name: it.name, sprite: it.sprite, h: Math.round(h * 10) / 10,
                     labelBottom: Math.round(labelBottom * 10) / 10, headTop: Math.round(headTop * 10) / 10,
                     gap: Math.round(gap * 10) / 10, overlap: labelBottom > headTop + 0.25 });
   }
-  for (const it of lg.people) {
+  const lgP = P.labelGeometry();
+  for (const it of lgP.people) {
     out.people.push({ id: it.id, style: it.style, mine: !!it.mine, gap: Math.round(it.gap * 10) / 10, overlap: it.gap < -0.25 });
   }
   return out;
@@ -379,7 +383,7 @@ def main():
                 ok("PWA manifest: 이름·아이콘", lm.get("name") == "포롱 온실 마을" and len(lm.get("icons", [])) >= 2, json.dumps(lm.get("icons")))
                 icons_ok = page.evaluate("Promise.all(['/assets/icon-192.png','/assets/icon-512.png','/assets/splash-bg.png'].map(u => fetch(u).then(r => r.ok))).then(a => a.every(Boolean))")
                 ok("PWA 아이콘·스플래시 이미지 서빙", icons_ok is True)
-            ok(f"{name}: 캐릭터 외형 7종 카드", page.locator("#styleGrid .style-card").count() == 7,
+            ok(f"{name}: 캐릭터 외형 14종 카드(2줄 × 7)", page.locator("#styleGrid .style-card").count() == 14,
                str(page.locator("#styleGrid .style-card").count()))
             ok(f"{name}: 관계 태그 UI 없음(제거됨)",
                page.locator("#relChips, #relCustom, .rel-chip, .rel-badge").count() == 0
@@ -902,6 +906,8 @@ def main():
             }""")
             ok(f"{name}: 야외 밭(대표 16칸 + 집 8채 16~20칸 확장) · 다 자란 밭 작물", 144 <= farm_info["d"] <= 176 and farm_info["n"] >= 100 and farm_info["ready"] >= 1, json.dumps(farm_info))
             if name in ("land915", "land844"):
+                # 밭 탭 전에 돌아다니는 주민을 집 앞으로 돌려보내 밭 타일을 가리거나 탭을 가로채지 않게 한다
+                page.evaluate("""() => { const P = window.__porong, S = P.S; for (const n of S.npcs) { const rp = S.npcRoam.get(n.id); if (rp) { rp.x = n.x + 0.5; rp.y = n.y + 0.5; rp.tx = rp.x; rp.ty = rp.y; rp.nextAt = performance.now() + 60000; rp.act = null; rp.npcPath = null; rp.moving = false; } } }""")
                 # 대표 밭(광장 옆 4×2 두 곳)에서 고른다 — 주민 집 밭 확장과 무관하게 늘 대로변에 있어 주민·건물에 가려지지 않는다
                 idx = page.evaluate("""(() => { const P = window.__porong; const base = k => { const x = Number(k) % 48, y = Math.floor(Number(k) / 48); return y >= 25 && y <= 26 && ((x >= 13 && x <= 16) || (x >= 31 && x <= 34)); };
                   const keys = Object.keys(P.farm).filter(k => base(k) && P.farm[k].readyAt === 0);

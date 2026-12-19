@@ -81,7 +81,7 @@ const run = async () => {
     check('지형 프리셋 5종', meta.presets?.length === 5, JSON.stringify(meta.presets?.map(p => p.name)));
     check('테라포밍 4종', !!meta.ops?.path && !!meta.ops?.water && !!meta.ops?.flower && !!meta.ops?.land);
     const styles = (meta.styles || []).map(s => s.key);
-    check('캐릭터 외형 7종(사람 4 + 생물 3)', styles.length === 7 && ['slime', 'mushroom', 'fox'].every(k => styles.includes(k)), JSON.stringify(styles));
+    check('캐릭터 외형 14종(사람 4 + 생물 10)', styles.length === 14 && ['slime', 'mushroom', 'fox', 'rabbit', 'cat', 'squirrel', 'bear', 'cactus', 'duck', 'frog'].every(k => styles.includes(k)), JSON.stringify(styles));
     check('관계 태그 선택사항 프리셋', Array.isArray(meta.relationshipPresets) && meta.relationshipPresets.length >= 4);
     check('역할(role) 목록 없음 · 정원 8명', !('roles' in meta) && meta.maxPlayers === 8);
 

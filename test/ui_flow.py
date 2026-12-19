@@ -450,7 +450,7 @@ def main():
           const shown = (id) => { const e = document.getElementById(id); if (!e) return false; const r = e.getBoundingClientRect(); return getComputedStyle(e).display !== 'none' && r.width > 1 && r.height > 1; };
           const DOCK_BTNS = ['btnShop', 'btnCook', 'btnPost', 'btnFlea'];
           return { vis: vis, adv: document.getElementById('roomAdv').open, val: el.value, btn: document.getElementById('joinBtn').innerText.trim(),
-            advBox: shown('roomAdvBox'), dock: shown('v3Actions'), dockBtns: DOCK_BTNS.filter(shown) };
+            advBox: shown('roomAdvBox'), dock: shown('v3Actions'), dockBtns: DOCK_BTNS.filter(shown), p11: window.__PORONG_PHASE11__ === true };
         })()""")
         ok("Phase8: 로비 — 방 코드 입력칸은 고급 옵션에 접혀 숨고 기본값 없음 · 버튼 '내 마을 시작하기'",
            lob8["vis"] is False and lob8["adv"] is False and lob8["val"] == "" and "내 마을 시작하기" in lob8["btn"], json.dumps(lob8, ensure_ascii=False))
@@ -464,8 +464,9 @@ def main():
         p8.wait_for_selector("#tutorial:not(.hidden)", timeout=5000)
         t8 = p8.evaluate("({room: window.__porong.S.room, step: document.getElementById('tutStep').innerText.trim(), title: document.getElementById('tutTitle').innerText.trim(), skip: document.getElementById('tutSkip').innerText.trim(), dots: document.querySelectorAll('#tutDots i').length})")
         dock8 = p8.evaluate("""() => { const e = document.getElementById('v3Actions'); if (!e) return null; const r = e.getBoundingClientRect(); return { vis: getComputedStyle(e).display !== 'none' && r.width > 1 && r.height > 1, btns: [...e.querySelectorAll('.v3-act')].map(b => b.innerText.replace(/[\\s\\u00a0]+/g, ' ').trim()) }; }""")
-        ok("입장 후: 좌하단 도크(#v3Actions — 상점·요리·우체국·장터) 정상 표시",
-           bool(dock8) and dock8["vis"] is True and len(dock8["btns"]) == 4 and all(k in " ".join(dock8["btns"]) for k in ("상점", "요리", "우체국", "장터")), json.dumps(dock8, ensure_ascii=False))
+        exp_dock = ["상점", "요리", "우체국", "장터"] if lob8.get("p11") else ["상점"]
+        ok("입장 후: 좌하단 도크(#v3Actions — " + ("상점·요리·우체국·장터" if lob8.get("p11") else "상점만 · Phase 11 숨김") + ") 정상 표시",
+           bool(dock8) and dock8["vis"] is True and len(dock8["btns"]) == len(exp_dock) and all(k in " ".join(dock8["btns"]) for k in exp_dock), json.dumps(dock8, ensure_ascii=False))
         ok("Phase8: 방 코드 없이 입장 → 내 고유 마을 자동 생성(V-코드 · '플로우P의 온실 마을') · 토토 할머니 튜토리얼 1/4 자동 표시",
            re.match(r"^V-[A-Z0-9]{6}$", t8["room"].get("code", "")) and t8["room"].get("name") == "플로우P의 온실 마을" and t8["room"].get("personal") is True
            and t8["step"] == "1 / 4" and "밭" in t8["title"] and t8["dots"] == 4, json.dumps(t8, ensure_ascii=False))

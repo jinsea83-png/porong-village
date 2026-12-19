@@ -22,8 +22,8 @@ async function join(body){ const r=await fetch(BASE+'/api/join',{method:'POST',h
 try {
   await health();
   const meta = await (await fetch(BASE+'/api/meta')).json();
-  check('P10 meta: /api/meta.styles에는 일반 7종만 노출(히든 레어 3종 미노출)',
-    meta.styles?.length === 7 && !meta.styles.some(s=>['starlight_knight','moon_fairy','golden_dragon'].includes(s.key||s.id||s)),
+  check('P10 meta: /api/meta.styles에는 일반 14종만 노출(히든 레어 3종 미노출)',
+    meta.styles?.length === 14 && !meta.styles.some(s=>['starlight_knight','moon_fairy','golden_dragon'].includes(s.key||s.id||s)),
     JSON.stringify((meta.styles||[]).map(s=>s.key||s.id)));
   const jr = await join({nick:'레어테스터', style:'golden_dragon'});
   check('P10 서버: join 요청에서 히든 레어 style(golden_dragon) 허용·저장', jr.status===200 && jr.body.ok && jr.body.snapshot.me.style==='golden_dragon', JSON.stringify({status:jr.status, st:jr.body?.snapshot?.me?.style}));

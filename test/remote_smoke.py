@@ -184,7 +184,7 @@ async def main():
     ops = meta.get("ops", {})
     check("테라포밍 4종", all(k in ops for k in ("path", "flower", "water", "land")), str(list(ops)))
     styles = [s.get("key") for s in meta.get("styles", [])]
-    check("캐릭터 외형 7종(사람 4 + 생물 3)", len(styles) == 7 and all(k in styles for k in ("slime", "mushroom", "fox")), str(styles))
+    check("캐릭터 외형 14종(사람 4 + 생물 10)", len(styles) == 14 and all(k in styles for k in ("slime", "mushroom", "fox", "rabbit", "cat", "squirrel", "bear", "cactus", "duck", "frog")), str(styles))
     check("관계 태그 설정 제거(relationshipPresets 없음)", "relationshipPresets" not in meta, str(list(meta.keys())))
     check("역할(role)·정원 8명", "roles" not in meta and meta.get("maxPlayers") == 8)
     check("나무 쿨다운 30초 설정 노출", (meta.get("config") or {}).get("treeCooldownMs") == 30000, str((meta.get("config") or {}).get("treeCooldownMs")))

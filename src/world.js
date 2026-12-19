@@ -129,7 +129,7 @@ export const CONFIG = {
 };
 
 /* 캐릭터 외형(스타일) — 누구나 자유롭게 고르는 스프라이트. 가족 역할과 무관하다. */
-const STYLE_ORDER = ['gardener', 'florist', 'traveler', 'leaf', 'slime', 'mushroom', 'fox'];
+const STYLE_ORDER = ['gardener', 'florist', 'traveler', 'leaf', 'slime', 'mushroom', 'fox', 'rabbit', 'cat', 'squirrel', 'bear', 'cactus', 'duck', 'frog'];
 /* 5% 히든 레어 외형 — #styleGrid 에서 직접 고를 수 없고, 로비 🎲 랜덤 뽑기에서만 5% 확률로 등장한다. */
 const RARE_STYLE_ORDER = ['starlight_knight', 'moon_fairy', 'golden_dragon'];
 const RARE_STYLE_INFO = {
@@ -145,6 +145,13 @@ const STYLE_INFO = {
   slime: { key: 'slime', label: '새싹 슬라임', emoji: '💚', sprite: 'char_slime' },
   mushroom: { key: 'mushroom', label: '버섯 요정', emoji: '🍄', sprite: 'char_mushroom' },
   fox: { key: 'fox', label: '아기 여우', emoji: '🦊', sprite: 'char_fox' },
+  rabbit: { key: 'rabbit', label: '아기 토끼', emoji: '🐰', sprite: 'char_rabbit' },
+  cat: { key: 'cat', label: '아기 고양이', emoji: '🐱', sprite: 'char_cat' },
+  squirrel: { key: 'squirrel', label: '다람쥐', emoji: '🐿️', sprite: 'char_squirrel' },
+  bear: { key: 'bear', label: '아기 곰', emoji: '🐻', sprite: 'char_bear' },
+  cactus: { key: 'cactus', label: '선인장 요정', emoji: '🌵', sprite: 'char_cactus' },
+  duck: { key: 'duck', label: '아기 오리', emoji: '🦆', sprite: 'char_duck' },
+  frog: { key: 'frog', label: '개구리', emoji: '🐸', sprite: 'char_frog' },
   ...RARE_STYLE_INFO
 };
 

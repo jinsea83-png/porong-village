@@ -185,8 +185,8 @@ with sync_playwright() as p:
     ctx, pg, errs = new_page(browser, 1280, 800)
     pg.goto(BASE + "/?room=P10RARE", wait_until="networkidle"); pg.wait_for_timeout(400)
     open_lobby(pg)
-    ok("P10 레어: #styleGrid 카드 정확히 7장 · 히든 레어 카드 미노출",
-       pg.locator("#styleGrid .style-card").count() == 7 and pg.locator('#styleGrid [data-style="starlight_knight"],#styleGrid [data-style="moon_fairy"],#styleGrid [data-style="golden_dragon"]').count() == 0)
+    ok("P10 레어: #styleGrid 카드 정확히 14장(2줄 × 7) · 히든 레어 카드 미노출",
+       pg.locator("#styleGrid .style-card").count() == 14 and pg.locator('#styleGrid [data-style="starlight_knight"],#styleGrid [data-style="moon_fairy"],#styleGrid [data-style="golden_dragon"]').count() == 0)
     # 확률 경계 검증 — Math.random 첫 값 0.049(<0.05) → 레어, 0.05(>=0.05) → 일반
     res_prob = pg.evaluate("""() => { const P = window.__porong, old = Math.random; let out = {};
       Math.random = () => 0.0499; P.rollLobbyCharacter(false); out.low = {style: P.lobbyStyle, rare: P.lobbyRare};
@@ -213,7 +213,7 @@ with sync_playwright() as p:
     # 설정: 레어 유지(disabled option) · 저장 유지
     pg.click("#btnSettings"); pg.wait_for_timeout(300)
     s0 = pg.evaluate("""() => { const s=document.getElementById('setStyle'), o=s.querySelector('option[data-rare]'); return {val:s.value, disabled:!!(o&&o.disabled), opt:!!o, opts:s.options.length}; }""")
-    ok("P10 레어: ⚙️ 설정 — 현재 레어가 비활성 옵션으로 표시되고 일반 선택지 7종 유지", s0["val"] == "starlight_knight" and s0["disabled"] and s0["opt"] and s0["opts"] == 8, json.dumps(s0))
+    ok("P10 레어: ⚙️ 설정 — 현재 레어가 비활성 옵션으로 표시되고 일반 선택지 14종 유지", s0["val"] == "starlight_knight" and s0["disabled"] and s0["opt"] and s0["opts"] == 15, json.dumps(s0))
     pg.click("#setSave"); pg.wait_for_timeout(500)
     ok("P10 레어: 설정에서 외형을 안 바꾸고 저장해도 레어가 유지됨", pg.evaluate("window.__porong.S.me.style") == "starlight_knight")
     # 명성 모달

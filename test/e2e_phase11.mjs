@@ -62,7 +62,8 @@ const srv = spawn(process.execPath, ['server.js'], {
     NPC_TEST_HOOKS: '1', NPC_PROACTIVE_SEC: '99999', NPC_APPROACH_SEC: '99999', NPC_FIRST_APPROACH_SEC: '99999',
     FLEA_FORCE_OPEN: '1', FLEA_NPC_REACT_SEC: '0.6',
     CAPSULE_OPEN_SEC: '2',
-    COOK_SERVE_FRIEND_DAILY: '2', COOK_SERVE_SAME_TARGET_DAILY: '1'
+    COOK_SERVE_FRIEND_DAILY: '2', COOK_SERVE_SAME_TARGET_DAILY: '1',
+    PHASE11_ENABLED: '1'
   },
   stdio: ['ignore', 'pipe', 'pipe']
 });
