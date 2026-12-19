@@ -3910,6 +3910,9 @@ function showJoinScreen() {
   hideSplash(true);
   document.body.classList.remove('in-game');
   $('#game').classList.add('hidden');
+  // 로비로 돌아올 때 인게임 모달·v3 팝업이 남아 로비 위로 겹치지 않게 닫는다
+  $$('.modal.open').forEach(m => m.classList.remove('open'));
+  const vpop = $('#v3Pop'); if (vpop) vpop.classList.add('hidden');
   $('#joinScreen').classList.remove('hidden');
   closeAllPanels();
 }
@@ -9419,6 +9422,9 @@ function initRoomParam() {
     if (inp) inp.value = room;
     const det = $('#roomAdv');
     if (det) det.open = true;
+    // 초대 링크(?room=CODE)로 들어온 경우에만 로비의 방 코드 칸을 노출한다
+    const scr = $('#joinScreen');
+    if (scr) scr.classList.add('room-link');
     lobbyProfile.room = room;
   } catch (e) { /* ignore */ }
 }

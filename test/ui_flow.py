@@ -444,15 +444,28 @@ def main():
         p8.goto(BASE, wait_until="networkidle"); p8.wait_for_timeout(500)
         if p8.locator("#splashStart").is_visible():
             p8.click("#splashStart"); p8.wait_for_timeout(400)
-        lob8 = p8.evaluate("(() => { const el = document.getElementById('roomCode'); const vis = el.checkVisibility ? el.checkVisibility() : (el.getBoundingClientRect().width > 0); return { vis: vis, adv: document.getElementById('roomAdv').open, val: el.value, btn: document.getElementById('joinBtn').innerText.trim() }; })()")
+        lob8 = p8.evaluate("""(() => {
+          const el = document.getElementById('roomCode');
+          const vis = el.checkVisibility ? el.checkVisibility() : (el.getBoundingClientRect().width > 0);
+          const shown = (id) => { const e = document.getElementById(id); if (!e) return false; const r = e.getBoundingClientRect(); return getComputedStyle(e).display !== 'none' && r.width > 1 && r.height > 1; };
+          const DOCK_BTNS = ['btnShop', 'btnCook', 'btnPost', 'btnFlea'];
+          return { vis: vis, adv: document.getElementById('roomAdv').open, val: el.value, btn: document.getElementById('joinBtn').innerText.trim(),
+            advBox: shown('roomAdvBox'), dock: shown('v3Actions'), dockBtns: DOCK_BTNS.filter(shown) };
+        })()""")
         ok("Phase8: 로비 — 방 코드 입력칸은 고급 옵션에 접혀 숨고 기본값 없음 · 버튼 '내 마을 시작하기'",
            lob8["vis"] is False and lob8["adv"] is False and lob8["val"] == "" and "내 마을 시작하기" in lob8["btn"], json.dumps(lob8, ensure_ascii=False))
+        ok("로비: 고급 옵션(#roomAdvBox) 숨김 · 좌하단 인게임 도크(#v3Actions — 상점·요리·우체국·장터) 로비 위 노출 0",
+           lob8["advBox"] is False and lob8["dock"] is False and lob8["dockBtns"] == [], json.dumps(lob8, ensure_ascii=False))
+        p8.screenshot(path=os.path.join(OUT, "flow-lobby-clean.png"))
         p8.fill("#nickInput", "플로우P")
         p8.click('.style-card[data-style="gardener"]')
         p8.click("#joinBtn")
         p8.wait_for_selector("#game:not(.hidden)", timeout=8000)
         p8.wait_for_selector("#tutorial:not(.hidden)", timeout=5000)
         t8 = p8.evaluate("({room: window.__porong.S.room, step: document.getElementById('tutStep').innerText.trim(), title: document.getElementById('tutTitle').innerText.trim(), skip: document.getElementById('tutSkip').innerText.trim(), dots: document.querySelectorAll('#tutDots i').length})")
+        dock8 = p8.evaluate("""() => { const e = document.getElementById('v3Actions'); if (!e) return null; const r = e.getBoundingClientRect(); return { vis: getComputedStyle(e).display !== 'none' && r.width > 1 && r.height > 1, btns: [...e.querySelectorAll('.v3-act')].map(b => b.innerText.replace(/[\\s\\u00a0]+/g, ' ').trim()) }; }""")
+        ok("입장 후: 좌하단 도크(#v3Actions — 상점·요리·우체국·장터) 정상 표시",
+           bool(dock8) and dock8["vis"] is True and len(dock8["btns"]) == 4 and all(k in " ".join(dock8["btns"]) for k in ("상점", "요리", "우체국", "장터")), json.dumps(dock8, ensure_ascii=False))
         ok("Phase8: 방 코드 없이 입장 → 내 고유 마을 자동 생성(V-코드 · '플로우P의 온실 마을') · 토토 할머니 튜토리얼 1/4 자동 표시",
            re.match(r"^V-[A-Z0-9]{6}$", t8["room"].get("code", "")) and t8["room"].get("name") == "플로우P의 온실 마을" and t8["room"].get("personal") is True
            and t8["step"] == "1 / 4" and "밭" in t8["title"] and t8["dots"] == 4, json.dumps(t8, ensure_ascii=False))
@@ -521,9 +534,13 @@ def main():
         p9.goto(BASE + "/?room=FLOW-P9", wait_until="networkidle"); p9.wait_for_timeout(500)
         if p9.locator("#splashStart").is_visible():
             p9.click("#splashStart"); p9.wait_for_timeout(350)
+        rl9 = p9.evaluate("""() => { const b = document.getElementById('roomAdvBox'); const r = b.getBoundingClientRect(); return { advBox: getComputedStyle(b).display !== 'none' && r.width > 1 && r.height > 1, open: document.getElementById('roomAdv').open, val: document.getElementById('roomCode').value, dock: getComputedStyle(document.getElementById('v3Actions')).display !== 'none' }; }""")
+        ok("?room= 링크 로비: 방 코드 칸(#roomAdvBox)만 노출되고 방 코드가 채워짐 · 인게임 도크는 숨김",
+           rl9["advBox"] is True and rl9["open"] is True and rl9["val"] == "FLOW-P9" and rl9["dock"] is False, json.dumps(rl9, ensure_ascii=False))
         p9.evaluate("() => { const d = document.getElementById('roomAdv'); if (d) d.open = true; }")
         p9.fill("#nickInput", "플로우9"); p9.click('.style-card[data-style="florist"]')
         p9.click("#joinBtn"); p9.wait_for_selector("#game:not(.hidden)", timeout=8000); p9.wait_for_timeout(800)
+        ok("?room= 링크로 입장하면 그 방 코드로 합류", p9.evaluate("window.__porong.S.room && window.__porong.S.room.code") == "FLOW-P9", str(p9.evaluate("window.__porong.S.room")))
         if p9.locator("#tutorial").is_visible():
             p9.click("#tutSkip"); p9.wait_for_timeout(300)
         p9.evaluate("() => { const e = document.getElementById('wpSkip'); if (e && e.offsetParent !== null) e.click(); }"); p9.wait_for_timeout(250)

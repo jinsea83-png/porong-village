@@ -3122,6 +3122,8 @@ body[data-ui-theme="dark"] .mail-row.letter-mail { background: linear-gradient(#
    ========================================================= */
 
 /* 로비 고급 옵션(테스트 방 코드) — 기본은 접혀 있고 이름만 정하고 바로 내 마을 시작 */
+/* 첫 입장 로비에서는 고급 옵션(방 코드 입력)을 숨긴다 — ?room= 초대/테스트 링크로 들어올 때만 #joinScreen.room-link 로 노출 */
+#joinScreen:not(.room-link) #roomAdvBox { display: none; }
 .room-adv { margin-bottom: 4px; }
 .room-adv details {
   border: 2px dashed #c99a52; border-radius: 12px; padding: 6px 10px;

@@ -4,6 +4,8 @@
    ===================================================================== */
 
 /* ---------- 좌측 중앙 도크 (🍳 요리 · ✉️ 우체국 · 🛍️ 장터) ---------- */
+/* 입장 전 로비(스플래시·#joinScreen)에서는 인게임 도크를 보이지 않는다 — body.in-game 은 enterGame() 뒤에만 붙는다 */
+body:not(.in-game) #v3Actions { display: none !important; }
 #v3Actions {
   position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
   z-index: 22; display: flex; flex-direction: column; gap: 6px;
