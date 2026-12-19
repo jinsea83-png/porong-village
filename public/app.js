@@ -9975,350 +9975,26 @@ function decorStyle() {
   };
 }
 function drawDecorItem(g, id, sx, gy, ts, d = null) {
+  /* 진짜 아이소메트릭 3D 입체 렌더러(porong_decor3d.js)에 위임한다.
+     - 윗면·앞왼면·앞오른면과 높이감(Z extrusion), 천판·지붕·테두리, 접지·투사 그림자까지
+       소품 30종 전부를 입체로 그리고, 회전(rot 0/1/2/3)은 소품 기하 자체를 90°씩 돌려
+       보이는 면·등받이·지붕·그림자 방향이 월드 기준으로 다시 계산된다.
+     - 3D 디오라마(isCartoon()=false)와 모던 카툰 벡터(isCartoon()=true) 화풍을 모두 지원한다. */
   const P = decorStyle();
-  const t = ts / 1000;
-  const ol = (fill, stroke = P.ink, lw = P.lw) => { g.fillStyle = fill; g.fill(); if (lw > 0) { g.strokeStyle = stroke; g.lineWidth = lw; g.stroke(); } };
-  const rr = (x, y, w, h, r) => { g.beginPath(); if (g.roundRect) g.roundRect(x, y, w, h, r); else g.rect(x, y, w, h); };
-  g.save();
-  g.lineJoin = 'round'; g.lineCap = 'round';
-  const dr = ((Number(d?.rot || 0) % 4) + 4) % 4;
-  /* 아이소메트릭 그리드 방향 정렬 — 정면 2D로 붕 뜨지 않고 2:1 마름모 타일 축(SE/SW)을 따라 기울어 선다.
-     회전 0/1 = 오른쪽·왼쪽 그리드 축, 2/3 = 180° 돌린 반대 방향(같은 축 + 살짝 그늘진 뒷면).
-     바닥에 눕는 매트·돌길·연못은 원래 마름모로 그려지므로 좌우만 바꾼다. */
-  const flatDecor = (id === 'stone_path' || id === 'picnic' || id === 'pond_mini');
-  if (!flatDecor) {
-    const dir = (dr % 2 === 0) ? 1 : -1;
-    g.translate(sx, gy); g.transform(dir, dir * 0.5, 0, 1, 0, 0); g.translate(-sx, -gy);
-    if (dr >= 2) { try { g.filter = 'brightness(0.9) saturate(0.94)'; } catch (e) { /* ignore */ } }
-  } else if (dr === 1 || dr === 3) { g.translate(sx, 0); g.scale(-1, 1); g.translate(-sx, 0); }
-  /* 바닥 타일 마름모에 맞춘 접지 그림자 (기울기 축과 같은 2:1) */
-  if (!flatDecor) {
-    g.save();
-    g.fillStyle = P.cart ? 'rgba(29,22,15,.16)' : 'rgba(40,30,20,.14)';
-    g.beginPath(); g.ellipse(sx, gy + 1.5, 15, 6.5, 0, 0, Math.PI * 2); g.fill();
-    g.restore();
+  if (window.PorongDecor3D && PorongDecor3D.draw) {
+    PorongDecor3D.draw(g, id, sx, gy, ts, d, {
+      cart: P.cart, night: ['sunset', 'night'].includes(ENV.phase), now: serverNow()
+    });
+    return;
   }
+  /* 폴백(모듈 미로드 시): 최소한의 입체 상자 */
+  g.save(); g.lineJoin = 'round'; g.lineCap = 'round';
+  groundShadow(sx, gy + 2, 14, 5.5, 0.24);
   const off = d && d.active === false;
-  switch (id) {
-    case 'bench': {
-      groundShadow(sx, gy + 2, 16, 5.5, 0.24);
-      // 한 덩어리로 이어지는 원목 벤치: 양쪽 기둥이 등받이·좌석·바닥까지 연결된다
-      for (const dx of [-11, 8]) {
-        rr(sx + dx, gy - 24, 3.6, 24, 1.4); ol(P.woodDark);
-        rr(sx + dx - 1, gy - 2, 5.6, 2.6, 1); ol(P.woodDark);
-      }
-      rr(sx - 13, gy - 25, 26, 4.2, 2); ol(P.woodLite);
-      rr(sx - 12.4, gy - 20.8, 24.8, 4, 1.8); ol(P.wood);
-      for (let i = -1; i <= 1; i++) { rr(sx + i * 7.5 - 1.6, gy - 24.5, 3.2, 12, 1); g.fillStyle = P.wood; g.fill(); g.strokeStyle = P.woodDark; g.lineWidth = 0.8; g.stroke(); }
-      // 팔걸이 — 기둥에서 앞으로 이어짐
-      rr(sx - 13.5, gy - 14.5, 25, 3, 1.5); ol(P.wood);
-      rr(sx - 13.5, gy - 14.5, 3.4, 14, 1.2); ol(P.woodDark); rr(sx + 10.1, gy - 14.5, 3.4, 14, 1.2); ol(P.woodDark);
-      // 좌석 판자 — 기둥 위에 정확히 얹힘
-      rr(sx - 13, gy - 10.5, 26, 4.8, 2.2); ol(P.woodLite);
-      g.strokeStyle = P.woodDark; g.lineWidth = 0.8; g.beginPath(); g.moveTo(sx - 9, gy - 8); g.lineTo(sx + 9, gy - 8); g.stroke();
-      rr(sx - 12, gy - 6, 24, 2.4, 1); ol(P.woodDark);
-      break;
-    }
-    case 'planter': {
-      groundShadow(sx, gy + 1, 13, 4.5, 0.2);
-      rr(sx - 10, gy - 8, 20, 3, 1.5); ol(P.woodDark);
-      for (const [px, hh, fc] of [[-6, 12, P.flower], [0, 16, P.flower2], [6, 11, P.flower]]) {
-        g.beginPath(); g.moveTo(sx + px - 3.5, gy - 8); g.lineTo(sx + px + 3.5, gy - 8); g.lineTo(sx + px + 2.6, gy - 16); g.lineTo(sx + px - 2.6, gy - 16); g.closePath(); ol(P.cart ? '#d47b52' : '#c27a55');
-        g.strokeStyle = P.leafDark; g.lineWidth = 1.4; g.beginPath(); g.moveTo(sx + px, gy - 16); g.lineTo(sx + px, gy - 8 - hh); g.stroke();
-        g.fillStyle = P.leaf; g.beginPath(); g.ellipse(sx + px - 3, gy - 14 - hh * 0.3, 2.6, 1.4, -0.5, 0, Math.PI * 2); g.fill();
-        g.fillStyle = fc; for (let k = 0; k < 5; k++) { const a = k * 1.256; g.beginPath(); g.ellipse(sx + px + Math.cos(a) * 2.6, gy - 10 - hh + Math.sin(a) * 2.2, 2, 1.7, a, 0, Math.PI * 2); g.fill(); }
-        g.fillStyle = '#fff3b0'; g.beginPath(); g.arc(sx + px, gy - 10 - hh, 1.5, 0, Math.PI * 2); g.fill();
-      }
-      break;
-    }
-    case 'birdhouse': {
-      groundShadow(sx, gy + 1, 8, 3.5, 0.2);
-      rr(sx - 2, gy - 22, 4, 22, 1); ol(P.woodDark);
-      rr(sx - 8, gy - 32, 16, 12, 2); ol(P.woodLite);
-      g.beginPath(); g.moveTo(sx - 10, gy - 32); g.lineTo(sx, gy - 40); g.lineTo(sx + 10, gy - 32); g.closePath(); ol(P.red);
-      g.fillStyle = '#3a2a1e'; g.beginPath(); g.arc(sx, gy - 26, 2.6, 0, Math.PI * 2); g.fill();
-      rr(sx - 1.2, gy - 22.5, 2.4, 2.4, 0.8); g.fillStyle = P.woodDark; g.fill();
-      break;
-    }
-    case 'lamp': {
-      const night = ['sunset', 'night'].includes(ENV.phase);
-      if (night && !off) {
-        const ga = 0.34 + Math.sin(t * 2 + sx) * 0.06;
-        const gr = g.createRadialGradient(sx, gy - 26, 2, sx, gy - 26, 30);
-        gr.addColorStop(0, `rgba(255,222,130,${ga})`); gr.addColorStop(1, 'rgba(255,222,130,0)');
-        g.fillStyle = gr; g.beginPath(); g.arc(sx, gy - 26, 30, 0, Math.PI * 2); g.fill();
-      }
-      groundShadow(sx, gy + 1, 7, 3, 0.2);
-      rr(sx - 5, gy - 3, 10, 3.5, 1.5); ol(P.stoneDark);
-      rr(sx - 1.6, gy - 22, 3.2, 20, 1); ol(P.metal);
-      rr(sx - 5, gy - 30, 10, 9, 2.5); ol(night && !off ? '#ffe59a' : '#fff1c4');
-      g.beginPath(); g.moveTo(sx - 6.5, gy - 30); g.lineTo(sx, gy - 36); g.lineTo(sx + 6.5, gy - 30); g.closePath(); ol(P.woodDark);
-      break;
-    }
-    case 'scarecrow': {
-      groundShadow(sx, gy + 1, 7, 3, 0.2);
-      g.strokeStyle = P.woodDark; g.lineWidth = 2.4; g.beginPath(); g.moveTo(sx, gy); g.lineTo(sx, gy - 27); g.moveTo(sx - 11, gy - 19); g.lineTo(sx + 11, gy - 19); g.stroke();
-      rr(sx - 7, gy - 20, 14, 11, 2); ol(P.cart ? '#7ab0d8' : '#7ea9c9');
-      g.fillStyle = '#f2c98a'; g.beginPath(); g.arc(sx, gy - 26, 5, 0, Math.PI * 2); g.fill(); g.strokeStyle = P.ink; g.lineWidth = P.lw; g.stroke();
-      g.fillStyle = '#3a2a1e'; g.beginPath(); g.arc(sx - 1.8, gy - 26.5, 0.9, 0, Math.PI * 2); g.arc(sx + 1.8, gy - 26.5, 0.9, 0, Math.PI * 2); g.fill();
-      g.beginPath(); g.ellipse(sx - 11, gy - 28, 6, 2, -0.3, 0, Math.PI * 2); g.ellipse(sx + 11, gy - 28, 6, 2, 0.3, 0, Math.PI * 2); ol(P.flower2);
-      g.beginPath(); g.moveTo(sx - 3, gy - 10); g.lineTo(sx + 3, gy - 10); g.lineTo(sx + 2, gy - 4); g.lineTo(sx - 2, gy - 4); g.closePath(); ol(P.red);
-      break;
-    }
-    case 'picnic': {
-      g.beginPath(); g.moveTo(sx - 16, gy - 2); g.lineTo(sx, gy - 11); g.lineTo(sx + 16, gy - 2); g.lineTo(sx, gy + 7); g.closePath(); ol(P.cart ? '#fff6e2' : '#f7ecd8');
-      g.save(); g.clip();
-      for (let k = -3; k <= 3; k++) { g.fillStyle = k % 2 === 0 ? '#e8655a' : '#f7a8a0'; g.beginPath(); g.moveTo(sx - 18 + k * 6, gy - 2); g.lineTo(sx - 11 + k * 6, gy - 6); g.lineTo(sx - 8 + k * 6, gy - 6); g.lineTo(sx - 15 + k * 6, gy - 2); g.lineTo(sx - 8 + k * 6, gy + 2); g.lineTo(sx - 11 + k * 6, gy + 2); g.closePath(); g.fill(); }
-      g.restore();
-      rr(sx + 9, gy - 13, 10, 7, 2); ol(P.wood);
-      g.strokeStyle = P.woodDark; g.lineWidth = 1.4; g.beginPath(); g.arc(sx + 14, gy - 13, 4, Math.PI, 0); g.stroke();
-      g.fillStyle = P.red; g.beginPath(); g.arc(sx + 11, gy - 13.5, 1.8, 0, Math.PI * 2); g.fill();
-      break;
-    }
-    case 'flower_arch': {
-      groundShadow(sx, gy + 1, 15, 4.5, 0.22);
-      for (const dx of [-10, 10]) { rr(sx + dx - 2, gy - 30, 4, 30, 1.5); ol(P.cart ? '#fffaf0' : '#fff6e2'); }
-      g.strokeStyle = P.cart ? '#fffaf0' : '#fff6e2'; g.lineWidth = 4; g.beginPath(); g.moveTo(sx - 10, gy - 30); g.quadraticCurveTo(sx, gy - 48, sx + 10, gy - 30); g.stroke();
-      if (P.cart) { g.strokeStyle = P.ink; g.lineWidth = 1.2; g.beginPath(); g.moveTo(sx - 12, gy - 30); g.quadraticCurveTo(sx, gy - 50, sx + 12, gy - 30); g.stroke(); }
-      for (const [fx, fy, fc] of [[-9, -33, P.flower], [-4, -40, P.flower2], [3, -42, P.flower], [8, -36, P.flower2], [-10, -18, P.flower2], [10, -20, P.flower]]) {
-        g.fillStyle = P.leaf; g.beginPath(); g.ellipse(sx + fx * 0.6, gy + fy + 2, 2.4, 1.3, 0.5, 0, Math.PI * 2); g.fill();
-        g.fillStyle = fc; g.beginPath(); g.arc(sx + fx, gy + fy, 2.8, 0, Math.PI * 2); g.fill(); g.strokeStyle = P.ink; g.lineWidth = P.lw * 0.8; g.stroke();
-      }
-      break;
-    }
-    case 'mailbox': {
-      groundShadow(sx, gy + 1, 8, 3.2, 0.2);
-      rr(sx - 2, gy - 18, 4, 18, 1); ol(P.woodDark);
-      rr(sx - 8, gy - 30, 16, 13, 3); ol(P.red);
-      g.beginPath(); g.moveTo(sx - 9, gy - 29); g.lineTo(sx, gy - 36); g.lineTo(sx + 9, gy - 29); g.closePath(); ol(P.woodDark);
-      rr(sx - 5, gy - 26, 10, 2.2, 1); g.fillStyle = '#3a2a1e'; g.fill();
-      rr(sx - 1.5, gy - 34, 3, 2, 0.6); g.fillStyle = P.cream; g.fill();
-      break;
-    }
-    case 'swing': {
-      groundShadow(sx, gy + 1, 16, 5, 0.22);
-      for (const dx of [-11, 11]) { rr(sx + dx - 2, gy - 30, 4, 30, 1.5); ol(P.wood); }
-      rr(sx - 14, gy - 32, 28, 3.4, 1.5); ol(P.woodDark);
-      const sw = Math.sin(t * 1.4 + sx * 0.1) * 2.2;
-      g.strokeStyle = P.metal; g.lineWidth = 1.2; g.beginPath(); g.moveTo(sx - 6, gy - 29); g.lineTo(sx - 6 + sw, gy - 10); g.moveTo(sx + 6, gy - 29); g.lineTo(sx + 6 + sw, gy - 10); g.stroke();
-      rr(sx - 8 + sw, gy - 11, 16, 3.4, 1.5); ol(P.woodLite);
-      break;
-    }
-    case 'fountain': {
-      groundShadow(sx, gy + 1, 17, 6, 0.22);
-      g.beginPath(); g.ellipse(sx, gy - 4, 15, 6.5, 0, 0, Math.PI * 2); ol(P.stone);
-      g.beginPath(); g.ellipse(sx, gy - 5.4, 12, 4.6, 0, 0, Math.PI * 2); ol(P.water);
-      rr(sx - 2.6, gy - 20, 5.2, 14, 1.5); ol(P.stone);
-      g.beginPath(); g.ellipse(sx, gy - 20, 7, 3, 0, 0, Math.PI * 2); ol(P.stone);
-      g.beginPath(); g.ellipse(sx, gy - 21, 5, 2, 0, 0, Math.PI * 2); ol(P.water);
-      for (let i = 0; i < 3; i++) { const k = ((t * 0.9 + i / 3) % 1); g.fillStyle = `rgba(190,235,255,${0.85 * (1 - k)})`; g.beginPath(); g.arc(sx + (i - 1) * 4.5, gy - 26 - Math.sin(k * Math.PI) * 9, 1.6, 0, Math.PI * 2); g.fill(); }
-      for (const [fx, fy, fc] of [[-10, -7, P.flower], [9, -8, P.flower2], [0, -23, P.flower]]) { g.fillStyle = fc; g.beginPath(); g.arc(sx + fx, gy + fy, 2.1, 0, Math.PI * 2); g.fill(); }
-      break;
-    }
-    case 'star_lamp': {
-      groundShadow(sx, gy + 1, 9, 3.6, 0.22);
-      g.beginPath(); g.moveTo(sx - 8, gy); g.lineTo(sx - 4.5, gy - 30); g.lineTo(sx + 4.5, gy - 30); g.lineTo(sx + 8, gy); g.closePath(); ol(P.cart ? '#e8e2ff' : '#dcd6f2');
-      rr(sx - 6, gy - 36, 12, 6, 2); ol(P.woodDark);
-      rr(sx - 5, gy - 46, 10, 10, 2); ol('#ffe9a6');
-      g.beginPath(); g.moveTo(sx - 6, gy - 46); g.lineTo(sx, gy - 54); g.lineTo(sx + 6, gy - 46); g.closePath(); ol(P.gold);
-      const a = 0.4 + Math.sin(t * 2.5 + sx) * 0.25;
-      const gr = g.createRadialGradient(sx, gy - 41, 1, sx, gy - 41, 18); gr.addColorStop(0, `rgba(255,232,150,${a})`); gr.addColorStop(1, 'rgba(255,232,150,0)');
-      g.fillStyle = gr; g.beginPath(); g.arc(sx, gy - 41, 18, 0, Math.PI * 2); g.fill();
-      g.font = '9px system-ui, sans-serif'; g.textAlign = 'center';
-      for (let i = 0; i < 3; i++) { const ph = ((t * 0.5 + i / 3) % 1); g.fillStyle = `rgba(255,250,220,${0.9 * (1 - ph)})`; g.fillText('✨', sx + Math.cos(i * 2.1 + t) * 10, gy - 48 - ph * 12); }
-      break;
-    }
-    case 'rainbow_arch': {
-      groundShadow(sx, gy + 1, 16, 4.5, 0.22);
-      const cols = ['#e8655a', '#f2a65a', '#f3d36b', '#7fc86a', '#5fc4d8', '#6b8fe0', '#b07cd8'];
-      for (let i = 0; i < cols.length; i++) {
-        g.strokeStyle = cols[i]; g.lineWidth = 2.3; g.beginPath(); g.arc(sx, gy - 2, 20 - i * 1.4, Math.PI, 0); g.stroke();
-      }
-      for (const dx of [-15, 15]) { rr(sx + dx - 2, gy - 14, 4, 14, 1.5); ol(P.cream); }
-      for (const [fx, fy] of [[-12, -24], [12, -24], [0, -30]]) { g.fillStyle = '#fff'; g.beginPath(); g.arc(sx + fx, gy + fy, 2.4, 0, Math.PI * 2); g.fill(); g.strokeStyle = P.ink; g.lineWidth = P.lw * 0.7; g.stroke(); }
-      break;
-    }
-    case 'stone_path': {
-      groundShadow(sx, gy + 3, 18, 5, 0.14);
-      for (const [dx, dy, rx, ry] of [[-10, 3, 7.5, 4.2], [2, 4, 7, 4], [11, -1, 6.5, 3.8], [-2, -7, 6.4, 3.6]]) {
-        g.beginPath(); g.ellipse(sx + dx, gy + dy, rx, ry, -0.08, 0, Math.PI * 2); ol(P.stone);
-        g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 1; g.beginPath(); g.ellipse(sx + dx - 1.5, gy + dy - 1.4, rx * 0.55, ry * 0.4, -0.08, Math.PI, Math.PI * 1.8); g.stroke();
-        g.strokeStyle = P.stoneDark; g.lineWidth = 0.8; g.beginPath(); g.moveTo(sx + dx - rx * 0.3, gy + dy + 0.6); g.lineTo(sx + dx + rx * 0.2, gy + dy); g.stroke();
-      }
-      break;
-    }
-    case 'birdbath': {
-      groundShadow(sx, gy + 2, 10, 4, 0.22);
-      rr(sx - 7, gy - 4, 14, 4.5, 2); ol(P.stoneDark);
-      rr(sx - 3.2, gy - 17, 6.4, 14, 2); ol(P.stone);
-      g.beginPath(); g.ellipse(sx, gy - 18, 12, 4.6, 0, 0, Math.PI * 2); ol(P.stone);
-      g.beginPath(); g.ellipse(sx, gy - 19, 8.5, 2.8, 0, 0, Math.PI * 2); ol(P.water);
-      g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 0.9; g.beginPath(); g.ellipse(sx - 1, gy - 19.4, 4, 1.2, 0, 0, Math.PI * 2); g.stroke();
-      g.fillStyle = P.cream; g.beginPath(); g.ellipse(sx + 6, gy - 24, 2.8, 2, -0.4, 0, Math.PI * 2); g.fill(); g.strokeStyle = P.ink; g.lineWidth = 0.7; g.stroke();
-      break;
-    }
-    case 'garden_table': {
-      groundShadow(sx, gy + 2, 15, 4.5, 0.2);
-      rr(sx - 14, gy - 16, 28, 4.5, 2.2); ol(P.woodLite);
-      rr(sx - 11, gy - 12, 3.5, 12, 1.2); ol(P.woodDark); rr(sx + 7.5, gy - 12, 3.5, 12, 1.2); ol(P.woodDark);
-      rr(sx - 10, gy - 5.5, 20, 2.4, 1); ol(P.wood);
-      rr(sx - 6, gy - 21, 5.5, 5, 1.2); ol(P.cream); rr(sx + 2, gy - 20.5, 5.5, 4.5, 1.2); ol(P.flower);
-      g.strokeStyle = P.stone; g.lineWidth = 1; g.beginPath(); g.arc(sx - 3.2, gy - 20, 3, Math.PI, 0); g.stroke();
-      break;
-    }
-    case 'flower_cart': {
-      groundShadow(sx, gy + 2, 15, 4.5, 0.2);
-      rr(sx - 12, gy - 15, 23, 10, 2.5); ol(P.wood);
-      rr(sx - 11, gy - 11, 21, 2, 1); g.fillStyle = P.woodDark; g.fill();
-      g.strokeStyle = P.woodDark; g.lineWidth = 1.8; g.beginPath(); g.moveTo(sx + 10, gy - 12); g.lineTo(sx + 16, gy - 20); g.stroke();
-      for (const dx of [-7, 6]) { g.beginPath(); g.arc(sx + dx, gy - 2, 4.2, 0, Math.PI * 2); ol(P.woodDark); g.beginPath(); g.arc(sx + dx, gy - 2, 1.6, 0, Math.PI * 2); g.fillStyle = P.gold; g.fill(); }
-      for (const [dx, fc] of [[-7, P.flower], [0, P.flower2], [6, P.flower3]]) {
-        g.strokeStyle = P.leafDark; g.lineWidth = 1.2; g.beginPath(); g.moveTo(sx + dx, gy - 15); g.lineTo(sx + dx, gy - 24); g.stroke();
-        g.fillStyle = P.leaf; g.beginPath(); g.arc(sx + dx - 2, gy - 20, 2.2, 0, Math.PI * 2); g.arc(sx + dx + 2, gy - 20, 2.2, 0, Math.PI * 2); g.fill();
-        g.fillStyle = fc; for (let k = 0; k < 5; k++) { const a = k * 1.256; g.beginPath(); g.arc(sx + dx + Math.cos(a) * 2.2, gy - 26 + Math.sin(a) * 2, 1.7, 0, Math.PI * 2); g.fill(); }
-      }
-      break;
-    }
-    case 'flag_post': {
-      groundShadow(sx, gy + 2, 7, 3, 0.2);
-      rr(sx - 6, gy - 3, 12, 3.2, 1.5); ol(P.stoneDark);
-      rr(sx - 1.5, gy - 34, 3, 32, 1.2); ol(P.woodDark);
-      g.fillStyle = P.gold; g.beginPath(); g.arc(sx, gy - 35, 2.4, 0, Math.PI * 2); g.fill();
-      const wv = Math.sin(t * 2.2 + sx) * 2;
-      g.beginPath(); g.moveTo(sx + 1.5, gy - 32); g.quadraticCurveTo(sx + 10, gy - 30 + wv, sx + 18, gy - 26 + wv); g.quadraticCurveTo(sx + 10, gy - 20 - wv, sx + 1.5, gy - 18); g.closePath(); ol(P.red);
-      g.fillStyle = P.cream; g.beginPath(); g.arc(sx + 8, gy - 24, 2, 0, Math.PI * 2); g.fill();
-      break;
-    }
-    case 'hydrangea': {
-      groundShadow(sx, gy + 2, 16, 5, 0.2);
-      g.beginPath(); g.ellipse(sx, gy - 1, 15, 4, 0, 0, Math.PI * 2); ol(P.stoneDark);
-      for (const [dx, dy, col] of [[-8, -10, '#72a7e8'], [0, -15, '#a58be0'], [8, -10, '#f08fb8'], [-4, -18, '#8fc3f0'], [5, -19, '#c2a6f0']]) {
-        g.fillStyle = P.leafDark; g.beginPath(); g.ellipse(sx + dx - 3, gy - 4, 5, 2.5, -0.4, 0, Math.PI * 2); g.fill();
-        g.fillStyle = col; g.beginPath(); g.arc(sx + dx, gy + dy, 6.2, 0, Math.PI * 2); g.fill(); g.strokeStyle = P.ink; g.lineWidth = 0.7; g.stroke();
-        g.fillStyle = 'rgba(255,255,255,.6)'; for (let k = 0; k < 5; k++) { const a = k * 1.256; g.beginPath(); g.arc(sx + dx + Math.cos(a) * 2.6, gy + dy + Math.sin(a) * 2.3, 1, 0, Math.PI * 2); g.fill(); }
-      }
-      break;
-    }
-    case 'lantern_stone': {
-      groundShadow(sx, gy + 2, 9, 3.6, 0.22);
-      rr(sx - 8, gy - 4, 16, 4, 2); ol(P.stoneDark); rr(sx - 5, gy - 9, 10, 5.5, 2); ol(P.stone);
-      rr(sx - 3, gy - 22, 6, 13, 1.5); ol(P.stone);
-      rr(sx - 6, gy - 20, 12, 3.5, 1.4); ol(P.stoneDark);
-      rr(sx - 7, gy - 32, 14, 10, 2); ol(off ? '#e5dcc8' : '#ffe7a3');
-      for (const dx of [-3.5, 3.5]) { g.strokeStyle = P.stoneDark; g.lineWidth = 1; g.beginPath(); g.moveTo(sx + dx, gy - 32); g.lineTo(sx + dx, gy - 22); g.stroke(); }
-      g.beginPath(); g.moveTo(sx - 10, gy - 32); g.quadraticCurveTo(sx, gy - 41, sx + 10, gy - 32); g.closePath(); ol(P.stone);
-      const gl = g.createRadialGradient(sx, gy - 27, 1, sx, gy - 27, 22); gl.addColorStop(0, 'rgba(255,220,120,.38)'); gl.addColorStop(1, 'rgba(255,220,120,0)'); g.fillStyle = gl; g.beginPath(); g.arc(sx, gy - 27, 22, 0, Math.PI * 2); g.fill();
-      break;
-    }
-    case 'parasol': {
-      groundShadow(sx, gy + 2, 13, 4.5, 0.18);
-      rr(sx - 1.5, gy - 29, 3, 29, 1.2); ol(P.woodDark);
-      rr(sx - 7, gy - 2.5, 14, 3, 1.5); ol(P.stoneDark);
-      for (let i = 0; i < 6; i++) { const a0 = Math.PI + i * Math.PI / 6, a1 = a0 + Math.PI / 6; g.beginPath(); g.moveTo(sx, gy - 36); g.arc(sx, gy - 28, 17, a0, a1); g.closePath(); ol(i % 2 ? P.cream : P.red); }
-      g.fillStyle = P.gold; g.beginPath(); g.arc(sx, gy - 36.5, 2, 0, Math.PI * 2); g.fill();
-      break;
-    }
-    case 'bonsai': {
-      groundShadow(sx, gy + 2, 11, 4, 0.22);
-      rr(sx - 10, gy - 2, 20, 3, 1.5); ol(P.stoneDark);
-      g.beginPath(); g.moveTo(sx - 9, gy - 4); g.lineTo(sx + 9, gy - 4); g.lineTo(sx + 6, gy - 12); g.lineTo(sx - 6, gy - 12); g.closePath(); ol(P.cart ? '#8a5b3a' : '#7d5a40');
-      g.strokeStyle = P.woodDark; g.lineWidth = 3; g.beginPath(); g.moveTo(sx, gy - 12); g.quadraticCurveTo(sx - 5, gy - 19, sx + 2, gy - 27); g.stroke();
-      g.lineWidth = 1.8; g.beginPath(); g.moveTo(sx - 2, gy - 20); g.lineTo(sx + 7, gy - 22); g.moveTo(sx + 1, gy - 25); g.lineTo(sx - 6, gy - 28); g.stroke();
-      for (const [dx, dy, rx, ry] of [[-6, -26, 8, 4.5], [5, -23, 8, 4.2], [1, -30, 9, 4.5], [-9, -21, 5, 3]]) { g.beginPath(); g.ellipse(sx + dx, gy + dy, rx, ry, 0, 0, Math.PI * 2); ol(P.leaf); }
-      break;
-    }
-    case 'pergola': {
-      groundShadow(sx, gy + 2, 18, 5, 0.2);
-      for (const dx of [-13, -5, 5, 13]) { rr(sx + dx - 1.4, gy - (dx === -13 || dx === 13 ? 28 : 25), 2.8, dx === -13 || dx === 13 ? 28 : 25, 1); ol(P.wood); }
-      rr(sx - 16, gy - 30, 32, 3.4, 1.5); ol(P.woodDark); rr(sx - 14, gy - 25, 28, 2.4, 1); ol(P.wood);
-      for (const [dx, dy, c] of [[-11, -29, '#a58be0'], [-4, -27, '#c2a6f0'], [4, -29, '#a58be0'], [11, -26, '#d6b8f5'], [0, -24, '#8f6ed6']]) {
-        g.fillStyle = P.leaf; g.beginPath(); g.ellipse(sx + dx - 2, gy + dy + 3, 4.5, 2, 0.5, 0, Math.PI * 2); g.fill();
-        g.fillStyle = c; g.beginPath(); g.arc(sx + dx, gy + dy + 3, 2.2, 0, Math.PI * 2); g.fill();
-      }
-      break;
-    }
-    case 'bunny_statue': {
-      groundShadow(sx, gy + 2, 10, 4, 0.22);
-      rr(sx - 9, gy - 3, 18, 4, 2); ol(P.stoneDark);
-      g.beginPath(); g.ellipse(sx, gy - 10, 7.5, 8.5, 0, 0, Math.PI * 2); ol(P.stone);
-      g.beginPath(); g.arc(sx + 1, gy - 21, 6, 0, Math.PI * 2); ol(P.stone);
-      g.beginPath(); g.ellipse(sx - 3, gy - 29, 2.2, 6.5, -0.15, 0, Math.PI * 2); ol(P.stone); g.beginPath(); g.ellipse(sx + 4, gy - 29, 2.2, 6.5, 0.15, 0, Math.PI * 2); ol(P.stone);
-      g.fillStyle = P.stoneDark; for (const dx of [-1, 3]) { g.beginPath(); g.arc(sx + dx, gy - 21.5, 0.8, 0, Math.PI * 2); g.fill(); }
-      g.fillStyle = P.flower; g.beginPath(); g.arc(sx + 1, gy - 19.4, 1.1, 0, Math.PI * 2); g.fill();
-      break;
-    }
-    case 'clock_post': {
-      groundShadow(sx, gy + 2, 7, 3, 0.2);
-      rr(sx - 6, gy - 3, 12, 3.2, 1.5); ol(P.stoneDark);
-      rr(sx - 2.2, gy - 22, 4.4, 20, 1.5); ol(P.woodDark);
-      g.beginPath(); g.arc(sx, gy - 27, 8.5, 0, Math.PI * 2); ol(P.gold); g.beginPath(); g.arc(sx, gy - 27, 6, 0, Math.PI * 2); ol(P.cream);
-      const ang = serverNow() / 1000;
-      g.strokeStyle = '#3c2410'; g.lineWidth = 1.3; g.beginPath(); g.moveTo(sx, gy - 27); g.lineTo(sx + Math.cos(ang / 60) * 4.2, gy - 27 + Math.sin(ang / 60) * 4.2); g.moveTo(sx, gy - 27); g.lineTo(sx + Math.cos(ang / 12) * 3, gy - 27 + Math.sin(ang / 12) * 3); g.stroke();
-      break;
-    }
-    case 'pond_mini': {
-      groundShadow(sx, gy + 2, 17, 5.5, 0.18);
-      g.beginPath(); g.ellipse(sx, gy - 2, 16, 7.5, 0, 0, Math.PI * 2); ol(P.stone);
-      g.beginPath(); g.ellipse(sx, gy - 2.6, 12.5, 5.3, 0, 0, Math.PI * 2); ol(P.water);
-      g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 1; g.beginPath(); g.ellipse(sx - 2, gy - 3.4, 7, 2.2, 0, 0.2, Math.PI * 1.1); g.stroke();
-      for (const [dx, col] of [[-5, P.leaf], [5, P.leafDark]]) { g.fillStyle = col; g.beginPath(); g.ellipse(sx + dx, gy - 3, 4, 2, 0, 0, Math.PI * 2); g.fill(); }
-      g.fillStyle = P.flower; for (let k = 0; k < 5; k++) { const a = k * 1.256; g.beginPath(); g.ellipse(sx - 5 + Math.cos(a) * 2.2, gy - 5 + Math.sin(a) * 1.5, 1.8, 1.4, a, 0, Math.PI * 2); g.fill(); } g.fillStyle = P.flower2; g.beginPath(); g.arc(sx - 5, gy - 5, 1.4, 0, Math.PI * 2); g.fill();
-      break;
-    }
-    case 'hammock': {
-      groundShadow(sx, gy + 2, 17, 4.5, 0.18);
-      for (const dx of [-13, 11]) { rr(sx + dx, gy - 28, 3.6, 28, 1.4); ol(P.woodDark); g.beginPath(); g.arc(sx + dx + 1.8, gy - 29, 2.6, 0, Math.PI * 2); ol(P.wood); }
-      g.beginPath(); g.moveTo(sx - 11, gy - 22); g.quadraticCurveTo(sx, gy - 7, sx + 12, gy - 22); g.quadraticCurveTo(sx, gy - 15, sx - 11, gy - 22); g.closePath(); ol(P.cream);
-      g.strokeStyle = P.red; g.lineWidth = 1.2; g.beginPath(); g.moveTo(sx - 8, gy - 20); g.quadraticCurveTo(sx, gy - 9, sx + 9, gy - 20); g.stroke();
-      g.strokeStyle = P.metal; g.lineWidth = 1; g.beginPath(); g.moveTo(sx - 11, gy - 22); g.lineTo(sx - 12, gy - 24); g.moveTo(sx + 12, gy - 22); g.lineTo(sx + 11, gy - 24); g.stroke();
-      break;
-    }
-    case 'windmill': {
-      groundShadow(sx, gy + 2, 10, 4, 0.2);
-      g.beginPath(); g.moveTo(sx - 8, gy); g.lineTo(sx - 5, gy - 22); g.lineTo(sx + 5, gy - 22); g.lineTo(sx + 8, gy); g.closePath(); ol(P.cream);
-      rr(sx - 3, gy - 7, 6, 7, 1); ol(P.woodDark); rr(sx - 2.5, gy - 17, 5, 5, 1); ol(P.blue);
-      g.beginPath(); g.moveTo(sx - 7, gy - 22); g.lineTo(sx, gy - 29); g.lineTo(sx + 7, gy - 22); g.closePath(); ol(P.red);
-      g.save(); g.translate(sx, gy - 25); g.rotate(t * 1.1 + sx * 0.1);
-      for (let i = 0; i < 4; i++) { g.rotate(Math.PI / 2); rr(1, -1.6, 12, 3.2, 1.2); ol(P.woodLite); }
-      g.beginPath(); g.arc(0, 0, 2.4, 0, Math.PI * 2); ol(P.gold); g.restore();
-      break;
-    }
-    case 'campfire': {
-      groundShadow(sx, gy + 2, 10, 4, 0.24);
-      for (const [dx, dy] of [[-8, 0], [0, 2], [8, 0], [-4, -4], [4, -4]]) { g.beginPath(); g.ellipse(sx + dx, gy + dy, 4.2, 2.8, 0, 0, Math.PI * 2); ol(P.stone); }
-      g.strokeStyle = P.woodDark; g.lineWidth = 2.6; g.beginPath(); g.moveTo(sx - 6, gy - 1); g.lineTo(sx + 5, gy - 6); g.moveTo(sx + 6, gy - 1); g.lineTo(sx - 5, gy - 6); g.stroke();
-      const fl = Math.sin(t * 7 + sx) * 2;
-      const gr = g.createRadialGradient(sx, gy - 12, 1, sx, gy - 12, 26); gr.addColorStop(0, 'rgba(255,170,70,.45)'); gr.addColorStop(1, 'rgba(255,170,70,0)'); g.fillStyle = gr; g.beginPath(); g.arc(sx, gy - 12, 26, 0, Math.PI * 2); g.fill();
-      g.beginPath(); g.moveTo(sx - 6, gy - 5); g.quadraticCurveTo(sx - 9, gy - 13, sx - 1 + fl * 0.4, gy - 22); g.quadraticCurveTo(sx + 3, gy - 14, sx + 5, gy - 17); g.quadraticCurveTo(sx + 9, gy - 10, sx + 5, gy - 5); g.closePath(); ol('#f47a32');
-      g.beginPath(); g.moveTo(sx - 3, gy - 5); g.quadraticCurveTo(sx - 3, gy - 11, sx + 1 + fl * 0.3, gy - 15); g.quadraticCurveTo(sx + 5, gy - 9, sx + 3, gy - 5); g.closePath(); ol('#ffe07a');
-      break;
-    }
-    case 'wishing_well': {
-      groundShadow(sx, gy + 2, 12, 4.5, 0.22);
-      rr(sx - 10, gy - 13, 20, 13, 3); ol(P.stone);
-      for (const dy of [-10, -5]) { g.strokeStyle = P.stoneDark; g.lineWidth = 0.8; for (let i = -2; i <= 2; i++) { g.beginPath(); g.moveTo(sx + i * 4 + (dy === -10 ? 2 : 0), gy + dy); g.lineTo(sx + i * 4 + (dy === -10 ? 2 : 0), gy + dy + 4); g.stroke(); } }
-      g.beginPath(); g.ellipse(sx, gy - 13, 10, 3.6, 0, 0, Math.PI * 2); ol(P.stoneDark); g.beginPath(); g.ellipse(sx, gy - 13.3, 7.4, 2.3, 0, 0, Math.PI * 2); ol(P.water);
-      for (const dx of [-8, 8]) rr(sx + dx - 1.4, gy - 27, 2.8, 15, 1); ol(P.woodDark);
-      g.beginPath(); g.moveTo(sx - 12, gy - 26); g.lineTo(sx, gy - 35); g.lineTo(sx + 12, gy - 26); g.closePath(); ol(P.red);
-      rr(sx - 3, gy - 22, 6, 5, 1); ol(P.wood);
-      g.strokeStyle = P.woodDark; g.lineWidth = 1; g.beginPath(); g.moveTo(sx, gy - 21); g.lineTo(sx, gy - 14); g.stroke();
-      g.fillStyle = P.gold; g.beginPath(); g.arc(sx, gy - 14, 1.5, 0, Math.PI * 2); g.fill();
-      break;
-    }
-    case 'telescope': {
-      groundShadow(sx, gy + 2, 10, 4, 0.22);
-      g.strokeStyle = P.woodDark; g.lineWidth = 2.6; g.beginPath(); g.moveTo(sx, gy - 14); g.lineTo(sx - 8, gy); g.moveTo(sx, gy - 14); g.lineTo(sx + 8, gy); g.moveTo(sx, gy - 14); g.lineTo(sx, gy); g.stroke();
-      rr(sx - 5, gy - 16, 10, 3, 1.2); ol(P.woodDark);
-      g.save(); g.translate(sx, gy - 20); g.rotate(-0.55);
-      rr(-8, -4, 24, 8, 3); ol(P.gold); rr(12, -5.4, 4, 10.8, 1.5); ol(P.woodDark); rr(-11, -2.8, 5, 5.6, 1.5); ol('#bfe9ff');
-      g.restore();
-      g.fillStyle = 'rgba(255,240,170,.9)'; for (const [dx, dy] of [[9, -32], [-8, -29], [2, -36]]) { g.beginPath(); g.arc(sx + dx, gy + dy, 1.2, 0, Math.PI * 2); g.fill(); }
-      break;
-    }
-    default: {
-      g.fillStyle = P.wood; g.beginPath(); g.arc(sx, gy - 8, 8, 0, Math.PI * 2); g.fill(); g.strokeStyle = P.ink; g.lineWidth = P.lw; g.stroke();
-    }
-  }
+  const x0 = sx - 12, w = 24, top = gy - (off ? 16 : 22);
+  g.fillStyle = P.wood; g.fillRect(x0, top, w, gy - top);
+  g.fillStyle = P.woodLite; g.beginPath(); g.moveTo(x0, top); g.lineTo(x0 + w, top); g.lineTo(x0 + w - 5, top - 6); g.lineTo(x0 + 5, top - 6); g.closePath(); g.fill();
+  g.strokeStyle = P.ink; g.lineWidth = P.lw; g.strokeRect(x0, top, w, gy - top);
   g.restore();
 }
 
@@ -10375,7 +10051,7 @@ function drawDecorGhost(ts) {
   drawDecorItem(ctx, m.item, sx, gy - lift, ts, { rot: m.rot || 0, active: true });
   ctx.globalAlpha = 1;
   // 4) 회전 표시 + 놓을 수 없는 자리 안내
-  const rotArrow = ['⬆', '⬅', '⬇', '➡'][((m.rot || 0) % 4 + 4) % 4];
+  const rotArrow = ['⬇', '⬅', '⬆', '➡'][((m.rot || 0) % 4 + 4) % 4];
   ctx.font = '900 12px system-ui, sans-serif';
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(43,29,20,.75)';
@@ -10483,7 +10159,7 @@ function updateDecorPill() {
   pill.classList.remove('hidden');
   const m = S.decorMode;
   const txt = $('#decorPillText');
-  const rotLabel = ['앞', '뒤집힘', '180°', '좌우'][((m.rot || 0) % 4 + 4) % 4];
+  const rotLabel = ['0°', '90°', '180°', '270°'][((m.rot || 0) % 4 + 4) % 4];
   if (txt) txt.textContent = m.kind === 'place' ? `🎀 ${m.emoji} ${m.name} 배치 중 · 🔄 ${rotLabel} · 풀밭 타일을 탭하세요` : `🎀 ${m.emoji} ${m.name} 이동 중 · 🔄 ${rotLabel} · 옮길 풀밭 타일을 탭하세요`;
 }
 function rotateDecorMode() {

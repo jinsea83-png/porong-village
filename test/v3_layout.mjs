@@ -74,8 +74,11 @@ ok('porong_v3_art.js: 아이소 접지 리그(isoRig·isoBox·isoPlatform) + 찻
   && /function drawTeahouse\(/.test(art) && /function drawPostOffice\(/.test(art) && /function drawFleaBooth\(/.test(art) && /function drawFleaSign\(/.test(art) && /function drawCapsuleBox\(/.test(art));
 ok('porong_v3_art.js: 시설 이름표(nameTag)로 역할 표시(🍵 찻집 · ✉️ 우체국 · 🛍️ 플리마켓)', art.includes("'🍵 찻집'") && art.includes("'✉️ 우체국'") && art.includes("'🛍️ 플리마켓'"));
 const app = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
-ok('app.js: 꾸미기 아이소 정렬(회전 0/1/2/3 shear ±0.5 · rot2/3 음영) + 온실 진화 오브제(ghIso) 구현',
-  /drawDecorItem/.test(app) && /g\.transform\(dir, dir \* 0\.5/.test(app) && /function ghIso\(/.test(app) && /function drawGreenhouseEvolution\(/.test(app));
+const decor3d = fs.readFileSync(new URL('../public/porong_decor3d.js', import.meta.url), 'utf8');
+ok('app.js: 꾸미기 3D 아이소메트릭 렌더러 위임(PorongDecor3D.draw · 회전 0/1/2/3 기하 회전) + 온실 진화 오브제(ghIso) 구현',
+  /drawDecorItem/.test(app) && /PorongDecor3D\.draw/.test(app) && /porong_decor3d\.js/.test(fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8'))
+  && /function makeRig\(/.test(decor3d) && /function box\(/.test(decor3d) && /DRAW\.bench = function/.test(decor3d)
+  && /function ghIso\(/.test(app) && /function drawGreenhouseEvolution\(/.test(app));
 ok('app.js: 내 캐릭터 탭 판정(myCharHit) · 내 캐릭터 카드(renderMeCard) 구현',
   /function myCharHit\(/.test(app) && /function renderMeCard\(/.test(app) && /if \(myCharHit\(x, y\)\) \{ openMePopup\(\); return; \}/.test(app));
 
