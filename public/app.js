@@ -4718,6 +4718,22 @@ function renderPlayers() {
   updatePeopleCount();
 }
 
+const VISIT_POLICY_LABEL = { look: '👀 구경만', play: '🤝 함께 놀기', decorate: '🎀 꾸미기 돕기' };
+function syncVisitPolicyUi() {
+  const banner = $('#visitPolicyBanner');
+  if (banner && S.village) {
+    const pol = S.village.visitPolicy || 'play';
+    banner.textContent = isMyVillage()
+      ? `🚪 내 마을 방문 정책: ${VISIT_POLICY_LABEL[pol]} (설정에서 변경)`
+      : `🚪 ${S.village.ownerNick} 마을 정책: ${VISIT_POLICY_LABEL[pol]}${pol === 'look' ? ' — 구경과 채팅만 할 수 있어요' : ''}`;
+    banner.classList.remove('hidden');
+  }
+  $$('#visitPolicyGrid button').forEach(b => b.classList.toggle('on', b.dataset.policy === (S.me?.visitPolicy || 'play')));
+  const st = $('#accountState');
+  if (st) st.textContent = S.me?.accountId
+    ? `🔐 계정 '${S.me.accountId}' 연결됨 — 다른 기기에서 로그인하면 이 마을이 열려요.`
+    : '계정을 연결하면 다른 기기에서도 아이디·비밀번호로 내 마을을 열 수 있어요.';
+}
 function updateMapInfo() {
   const v = S.village;
   if (!v) return;
@@ -4732,6 +4748,7 @@ function updateMapInfo() {
   const num = $('#mapWaterNum');
   if (num) num.textContent = `${Math.round((v.water || 0) * MAP_TILES)}/${MAP_TILES}`;
   $('#placeOwner').textContent = isMyVillage() ? '내 마을' : `${v.ownerNick} 마을`;
+  syncVisitPolicyUi();
   $('#villageMeta').textContent = `${S.room?.code || ''} · ${S.me?.nick || ''} · ${v.villageName}`;
   updateUndoState();
 }
@@ -4829,11 +4846,14 @@ function messageText(m) {
   return { text: m.text, tag: '' };
 }
 
+const chatShowOriginal = new Set();
 function renderChat(scroll) {
   const log = $('#chatLog');
   if (!log) return;
   log.innerHTML = '';
+  const blocked = new Set(S.me?.blockedIds || []);
   for (const m of S.chats) {
+    if (m.kind !== 'sys' && blocked.has(m.from)) continue;
     const div = document.createElement('div');
     if (m.kind === 'sys') {
       div.className = 'msg sys';
@@ -4841,9 +4861,18 @@ function renderChat(scroll) {
     } else {
       const mine = m.from === S.me?.id;
       div.className = 'msg' + (mine ? ' me' : '');
-      const { text, tag } = messageText(m);
+      const shown = messageText(m);
+      const showOrig = chatShowOriginal.has(m.id);
+      const text = showOrig ? m.text : shown.text;
+      const canTranslate = m.lang !== myLang() && m.tr && m.tr[myLang()] && m.tr[myLang()] !== m.text;
       div.innerHTML = `<div class="who">${styleGlyph(m.style)} ${escapeHtml(m.nick)}</div>
-        <span class="bub">${escapeHtml(text)}${tag === 'T' ? '<span class="tagT">번역</span>' : tag === 'O' ? '<span class="tagO">원문</span>' : ''}</span>`;
+        <span class="bub">${escapeHtml(text)}${shown.tag === 'T' && !showOrig ? '<span class="tagT">번역</span>' : shown.tag === 'O' || showOrig ? '<span class="tagO">원문</span>' : ''}</span>
+        <span class="msg-actions">${canTranslate ? `<button type="button" data-act="tr">${showOrig || shown.tag === 'O' ? '번역 보기' : '원문 보기'}</button>` : ''}${mine ? '' : '<button type="button" data-act="report">신고</button><button type="button" data-act="block">차단</button>'}</span>`;
+      div.querySelectorAll('.msg-actions button').forEach(b => b.addEventListener('click', () => {
+        if (b.dataset.act === 'tr') { showOrig ? chatShowOriginal.delete(m.id) : chatShowOriginal.add(m.id); renderChat(false); }
+        else if (b.dataset.act === 'report') send({ t: 'chat_report', msgId: m.id });
+        else if (b.dataset.act === 'block') send({ t: 'chat_block', targetId: m.from, block: true });
+      }));
     }
     log.appendChild(div);
   }
@@ -7061,6 +7090,16 @@ function initJoinScreen() {
     enterFullscreenLandscape(); // 첫 사용자 동작에서 전체화면 가로 전환 시도
     await join(payload);
   });
+  const loginBtn = $('#accountLoginBtn');
+  if (loginBtn) loginBtn.onclick = async () => {
+    try {
+      const out = await api('/api/account/login', { accountId: $('#accountId').value, password: $('#accountPw').value });
+      enterFullscreenLandscape();
+      await join({ room: out.room, token: out.token });
+    } catch (e) {
+      const err = $('#joinErr'); err.textContent = e.message; err.classList.add('on');
+    }
+  };
 }
 
 /* ---------- 게임 초기화 ---------- */
@@ -7087,6 +7126,26 @@ function initGame() {
   if (giftToggle) giftToggle.onclick = () => toggleNpcGifts();
   $('#btnScout2').onclick = () => { renderScoutModal(); openModal('#mScout'); };
   $('#btnSettings').onclick = () => { closeAllPanels(); openSettings(); };
+  $$('#todayLoop button').forEach(b => b.addEventListener('click', () => {
+    const k = b.dataset.loop;
+    if (k === 'mission') openMission();
+    else if (k === 'requests') openRequests();
+    else if (k === 'scout') { renderScoutModal(); openModal('#mScout'); }
+    else if (k === 'visit') setPanel('people');
+  }));
+  $$('#visitPolicyGrid button').forEach(b => b.addEventListener('click', () => send({ t: 'visit_policy', policy: b.dataset.policy })));
+  const regBtn = $('#accountRegisterBtn');
+  if (regBtn) regBtn.onclick = async () => {
+    try {
+      const out = await api('/api/account/register', {
+        accountId: $('#setAccountId').value, password: $('#setAccountPw').value,
+        token: localStorage.getItem(STORAGE.token), room: localStorage.getItem(STORAGE.room)
+      });
+      if (S.me) S.me.accountId = out.accountId;
+      syncVisitPolicyUi();
+      toast(`🔐 계정 '${out.accountId}' 연결 완료! 다른 기기에서도 로그인할 수 있어요.`, 'good');
+    } catch (e) { toast(e.message, 'bad'); }
+  };
   const repBadgeEl = $('#repBadge');
   if (repBadgeEl) repBadgeEl.onclick = () => openReputation();
 

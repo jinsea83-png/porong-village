@@ -4694,3 +4694,19 @@ body, button, input, select, textarea, .btn, .tab, .lbl, .npc-bubble, .chat-bubb
   html:not(.forced-landscape) #joinScreen .style-card b { font-size: 10.8px; line-height: 1.08; }
   html:not(.forced-landscape) #joinScreen .lobby-palettes .sw { width: 32px; height: 32px; }
 }
+
+/* 구조 재설계 UI — 오늘의 마을 루프 · 방문 정책 · 계정 · 채팅 안전 */
+.today-loop{display:flex;gap:6px;align-items:center;margin-top:6px;background:rgba(255,251,240,.92);border:2px solid #dba96f;border-radius:999px;padding:4px 8px;font-size:12px;box-shadow:0 2px 8px rgba(80,50,20,.18);flex-wrap:wrap}
+.today-loop button{border:1px solid #cfe3b8;background:#f2f9e6;border-radius:999px;padding:3px 9px;font-size:12px;cursor:pointer}
+.today-loop button:hover{background:#e2f2c8}
+.visit-policy-banner{margin-top:6px;background:rgba(240,248,255,.94);border:2px solid #8ecfe7;border-radius:12px;padding:5px 10px;font-size:12px;font-weight:600;color:#24506b}
+.policy-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.policy-grid button{display:flex;flex-direction:column;gap:2px;align-items:center;padding:10px 4px;border:2px solid #d8e6c8;border-radius:14px;background:#fbfef5;cursor:pointer;font-size:13px}
+.policy-grid button small{color:#7a8a6a;font-size:11px}
+.policy-grid button.on{border-color:#7fbf4d;background:#eef8dd;box-shadow:0 0 0 2px #cdeaa9}
+.account-box{margin-top:10px}
+.account-fields{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.account-fields input{padding:10px 12px;border:2px solid #d8e6c8;border-radius:12px;font-size:14px}
+.msg-actions{display:inline-flex;gap:4px;margin-left:6px;vertical-align:middle}
+.msg-actions button{border:none;background:transparent;color:#8aa07a;font-size:11px;cursor:pointer;padding:2px 3px;text-decoration:underline}
+.msg-actions button:hover{color:#4d7a2e}

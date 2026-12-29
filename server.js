@@ -19,6 +19,7 @@ import {
   bumpMission, CROPS, ATTEND_DAYS, GARDEN_PLOTS, RARE_BREEDS, CRAFT_RECIPES,
   talkNpc, chooseNpc, talkNpcAt, chooseNpcAt, giftNpc, claimGift, party, advanceNpcDay, npcMeta, townhallView,
   visitByCode, findPlayerByFriendCode, normalizeFriendCode, resolvePlace,
+  registerAccount, loginAccount, setVisitPolicy, reportChat, setChatBlock, VISIT_POLICIES,
   rodAction, fishCast, fishReel, fishSellMsg, fishGiftNpc, creatureObserveMsg,
   decorPlaceMsg, decorMoveMsg, decorRemoveMsg, decorRotateMsg, decorToggleMsg, landmarkStartMsg, landmarkContributeMsg, grantLandmarkReward,
   muralPaintMsg, muralSaveMsg, beatStartMsg, beatHitMsg, beatFinishTick, noteRep,
@@ -163,6 +164,16 @@ app.post('/api/join', (req, res) => {
     resumed: out.resumed,
     snapshot: snapshotFor(r, out.player, out.player.id)
   });
+});
+
+/* 계정 로그인 — 다른 기기에서도 내 마을 이어하기 */
+app.post('/api/account/register', (req, res) => {
+  const out = registerAccount(req.body || {});
+  res.status(out.ok ? 200 : 400).json(out);
+});
+app.post('/api/account/login', (req, res) => {
+  const out = loginAccount(req.body || {});
+  res.status(out.ok ? 200 : 401).json(out);
 });
 
 app.post('/api/leave', (req, res) => {
@@ -706,6 +717,22 @@ wss.on('connection', (ws, req) => {
       /* Phase 11 히든 처리 — 플래그가 꺼져 있으면 요리·플리마켓·우체국 관련 요청을 모두 막는다 */
       if (!PHASE11_ENABLED && PHASE11_MSG_TYPES.has(msg.t)) {
         return send(ws, { t: 'error', error: '지금은 사용할 수 없는 기능이에요.', code: 'phase11-off' });
+      }
+      /* 방문 정책 3단계 서버 강제 — 구경만이면 채집·협동 불가, 꾸미기는 decorate 마을에서만 */
+      const POLICY_RANK = { look: 0, play: 1, decorate: 2 };
+      const PLAY_TYPES = new Set(['gather','tree','coop_water','coop_gift','coop_photo','coop_treasure_start','coop_treasure_open','coop_mission_start']);
+      const DECOR_TYPES = new Set(['decor_place','decor_move','decor_rotate','decor_toggle','decor_remove','terra','undo']);
+      if (PLAY_TYPES.has(msg.t) || DECOR_TYPES.has(msg.t)) {
+        const w = visitOwnerOf(ws);
+        if (w) {
+          const need = DECOR_TYPES.has(msg.t) ? 2 : 1;
+          const have = POLICY_RANK[w.owner.visitPolicy || 'play'] ?? 1;
+          if (have < need) {
+            const pol = VISIT_POLICIES[w.owner.visitPolicy || 'play'];
+            return send(ws, { t: 'toast', kind: 'bad', code: 'visit-policy',
+              text: `${pol.emoji} 이 마을은 '${pol.label}' 정책이에요. ${need === 2 ? '꾸미기는 마을 주인이 허용할 때만 도와요.' : '구경과 채팅만 할 수 있어요.'}` });
+          }
+        }
       }
       switch (msg.t) {
         case 'ping':
@@ -1631,6 +1658,23 @@ wss.on('connection', (ws, req) => {
           return;
         }
 
+        case 'visit_policy': {
+          const out = setVisitPolicy(p, String(msg.policy || ''));
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad' });
+          send(ws, { t: 'you', me: out.me });
+          send(ws, { t: 'toast', kind: 'good', text: `${VISIT_POLICIES[out.visitPolicy].emoji} 방문 정책을 '${VISIT_POLICIES[out.visitPolicy].label}'로 바꿨어요.` });
+          return;
+        }
+        case 'chat_report': {
+          const out = reportChat(p, r, String(msg.msgId || ''));
+          return send(ws, { t: 'toast', kind: out.ok ? 'good' : 'bad', text: out.ok ? '신고가 접수됐어요. 고마워요.' : out.error });
+        }
+        case 'chat_block': {
+          const out = setChatBlock(p, String(msg.targetId || ''), msg.block !== false);
+          if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad' });
+          send(ws, { t: 'you', me: out.me });
+          return send(ws, { t: 'toast', kind: 'good', text: msg.block !== false ? '그 이웃의 채팅을 숨겼어요.' : '차단을 풀었어요.' });
+        }
         case 'profile': {
           const out = profile(p, r, msg.patch || {});
           if (!out.ok) return send(ws, { t: 'toast', text: out.error, kind: 'bad' });

@@ -126,6 +126,15 @@
         </div>
       </section>
 
+      <details class="field account-box" id="accountBox">
+        <summary>🔐 계정으로 이어하기 <small class="opt-label-inline">다른 기기에서도 내 마을 그대로</small></summary>
+        <div class="account-fields">
+          <input id="accountId" type="text" maxlength="24" placeholder="아이디 (영문·숫자)" autocomplete="username" spellcheck="false">
+          <input id="accountPw" type="password" maxlength="64" placeholder="비밀번호" autocomplete="current-password">
+          <button type="button" class="btn green block" id="accountLoginBtn">로그인해서 내 마을 열기</button>
+          <p class="hint">계정이 없으면 먼저 마을을 시작한 뒤 ⚙️ 설정 → 친구·언어에서 계정을 만들어 연결해요.</p>
+        </div>
+      </details>
       <div id="joinErr" class="join-err"></div>
       <button id="joinBtn" class="btn big green block">🌱 내 마을 시작하기</button>
       <p class="join-note">입장하면 나만의 온실 마을이 만들어져요. 친구는 친구 코드(PRG-XXXX)로 놀러 와요!</p>
@@ -166,6 +175,14 @@
       <span class="cb-prog" id="coopMissionProg">0/6</span>
       <span class="cb-time" id="coopMissionTime">0:00</span>
     </div>
+    <div id="todayLoop" class="today-loop" aria-label="오늘의 마을">
+      <b>🌿 오늘의 마을</b>
+      <button type="button" data-loop="mission">📋 데일리 미션</button>
+      <button type="button" data-loop="requests">📌 의뢰판</button>
+      <button type="button" data-loop="scout">✉️ 소식꾼</button>
+      <button type="button" data-loop="visit">🚪 친구 방문</button>
+    </div>
+    <div id="visitPolicyBanner" class="visit-policy-banner hidden" role="status"></div>
     <button type="button" id="festivalPill" class="festival-pill hidden" aria-label="주말 축제 불꽃놀이 보기" aria-pressed="false" title="주말 축제 불꽃놀이 보기"><span class="fp-ico">🎆</span><span id="festivalPillText">주말 축제 · 불꽃놀이 보기</span></button>
   </div>
 
@@ -920,6 +937,24 @@
               <small class="muted">친구가 이 코드를 넣으면 내 마을에 놀러 와요.</small>
             </div>
             <button class="btn green" id="copyFriendCode" type="button">🔗 친구코드 복사</button>
+          </div>
+        </section>
+        <section class="set-card">
+          <div class="sec-title">🚪 내 마을 방문 정책</div>
+          <div class="policy-grid" id="visitPolicyGrid" role="radiogroup" aria-label="방문 정책">
+            <button type="button" data-policy="look"><b>👀 구경만</b><small>걷기·채팅만</small></button>
+            <button type="button" data-policy="play"><b>🤝 함께 놀기</b><small>품앗이·채집·협동</small></button>
+            <button type="button" data-policy="decorate"><b>🎀 꾸미기 돕기</b><small>꾸미기까지 허용</small></button>
+          </div>
+          <p class="hint">서버가 정책을 강제해요. 구경만 마을에서는 방문자가 채집·협동을 할 수 없어요.</p>
+        </section>
+        <section class="set-card">
+          <div class="sec-title">🔐 계정 연결</div>
+          <p class="hint" id="accountState">계정을 연결하면 다른 기기에서도 아이디·비밀번호로 내 마을을 열 수 있어요.</p>
+          <div class="account-fields">
+            <input id="setAccountId" type="text" maxlength="24" placeholder="아이디 (영문·숫자 3자 이상)" autocomplete="username" spellcheck="false">
+            <input id="setAccountPw" type="password" maxlength="64" placeholder="비밀번호 (6자 이상)" autocomplete="new-password">
+            <button type="button" class="btn green block" id="accountRegisterBtn">이 마을에 계정 만들기</button>
           </div>
         </section>
         <section class="set-card">

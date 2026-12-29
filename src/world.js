@@ -170,7 +170,7 @@ let STATE = null;
 let saveTimer = null;
 
 function emptyState() {
-  return { v: 1, createdAt: new Date().toISOString(), rooms: {} };
+  return { v: 2, createdAt: new Date().toISOString(), rooms: {}, accounts: {}, reports: [] };
 }
 
 export function loadState() {
@@ -294,6 +294,8 @@ function newSeed() {
 
 /** 예전 상태 파일(역할 기반 p_dad/p_mom·관계 태그)을 자유 설정 플레이어로 옮긴다 */
 function migrateState(state) {
+  if (!state.accounts || typeof state.accounts !== 'object') state.accounts = {};
+  if (!Array.isArray(state.reports)) state.reports = [];
   const legacy = { dad: 'gardener', mom: 'florist', sprout: 'leaf', guest: 'traveler' };
   for (const r of Object.values(state.rooms || {})) {
     for (const p of Object.values(r.players || {})) {
@@ -309,6 +311,8 @@ function migrateState(state) {
       if (!Number.isFinite(p.rareSeeds)) p.rareSeeds = 1;
       if (!Array.isArray(p.letters)) p.letters = [];
       if (!p.visited) p.visited = {};
+      if (!['look','play','decorate'].includes(p.visitPolicy)) p.visitPolicy = 'play';
+      if (!Array.isArray(p.blockedIds)) p.blockedIds = [];
       if (!p.treeCd) p.treeCd = {};
       if (!p.terra) p.terra = { undo: null };
       // Phase 8: 예전부터 살던 플레이어는 첫 시작 튜토리얼을 이미 마친 것으로 본다 (새 마을 유저에게만 안내)
@@ -437,6 +441,8 @@ function freshPlayer({ id, nick, style, avatar }) {
     letters: [],
     lettersHint: 0,
     visited: {},
+    visitPolicy: 'play', /* 방문 정책: look=구경만 play=함께 놀기 decorate=꾸미기 돕기 */
+    blockedIds: [],
     tutorial: { done: false, step: 0, rewarded: false, skipped: false, startedAt: new Date().toISOString(), doneAt: null },
     coop: freshCoopState(),
     fishing: freshFishingState(),
@@ -570,6 +576,9 @@ export function meView(p) {
       giftByTarget: { ...(coopState.giftByTarget || {}) }
     },
     friendCode: p.friendCode || null,
+    visitPolicy: p.visitPolicy || 'play',
+    blockedIds: [...(p.blockedIds || [])],
+    accountId: p.accountId || null,
     job: p.job || JOB_POOL[0],
     jobBuff: jobBuffs.jobBuffView(p),
     autoTranslate: p.autoTranslate,
@@ -683,7 +692,8 @@ export function villageView(r, ownerId) {
     festival: festivalStatus(p),
     flea: fleaPublicView(p),
     postCapsules: capsuleList(p),
-    ownerTitle: p.title || ''
+    ownerTitle: p.title || '',
+    visitPolicy: p.visitPolicy || 'play'
   };
 }
 
@@ -2989,4 +2999,68 @@ export function capsuleOpenMsg(owner, actor, id, ownerRoomCode, now = Date.now()
   events.push({ toPlace: owner.id, room: ownerRoomCode, msg: { t: 'toast', text: `⏳ 타임캡슐 '${out.capsule.title}'이(가) 열렸어요! "${out.capsule.text}"`, kind: 'good' } });
   events.push({ toPlayer: actor.id, msg: { t: 'you', me: meView(actor) } });
   return { ok: true, ...out, events };
+}
+
+/* ---------- 계정 로그인 (개인 로그인 · 플레이어별 서버 분리 저장) ----------
+   계정은 기존 플레이어(마을·재화·주민 신뢰)를 가리키고, 비밀번호는 scrypt 해시로만 저장한다.
+   다른 기기에서 로그인하면 같은 플레이어 토큰으로 이어서 입장한다. */
+export const VISIT_POLICIES = {
+  look: { key: 'look', label: '구경만', emoji: '👀', desc: '방문자는 걷고 채팅만 할 수 있어요' },
+  play: { key: 'play', label: '함께 놀기', emoji: '🤝', desc: '품앗이·채집·협동 미션을 함께해요' },
+  decorate: { key: 'decorate', label: '꾸미기 돕기', emoji: '🎀', desc: '함께 놀기에 더해 꾸미기까지 도와요' }
+};
+function cleanAccountId(id) { return String(id || '').trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '').slice(0, 24); }
+function hashPw(password, salt) { return crypto.scryptSync(String(password), salt, 64).toString('hex'); }
+export function registerAccount({ accountId, password, token, room }) {
+  const id = cleanAccountId(accountId);
+  if (id.length < 3) return { ok: false, code: 'bad-id', error: '아이디는 영문·숫자 3자 이상으로 정해 주세요.' };
+  if (String(password || '').length < 6) return { ok: false, code: 'bad-pw', error: '비밀번호는 6자 이상으로 정해 주세요.' };
+  if (!STATE.accounts) STATE.accounts = {};
+  if (STATE.accounts[id]) return { ok: false, code: 'exists', error: '이미 있는 아이디예요. 로그인해 주세요.' };
+  const found = findPlayer(room, token);
+  if (!found.player) return { ok: false, code: 'no-player', error: '먼저 마을에 입장한 뒤 계정을 만들어 주세요.' };
+  if (found.player.accountId) return { ok: false, code: 'linked', error: '이미 계정이 연결된 마을이에요.' };
+  const salt = crypto.randomBytes(16).toString('hex');
+  STATE.accounts[id] = { id, salt, hash: hashPw(password, salt), playerId: found.player.id, roomCode: found.room.code, createdAt: new Date().toISOString() };
+  found.player.accountId = id;
+  saveNow();
+  return { ok: true, accountId: id, nick: found.player.nick };
+}
+export function loginAccount({ accountId, password }) {
+  const id = cleanAccountId(accountId);
+  const acc = STATE.accounts && STATE.accounts[id];
+  if (!acc) return { ok: false, code: 'no-account', error: '그런 아이디가 없어요.' };
+  const hash = hashPw(password || '', acc.salt);
+  const a = Buffer.from(hash), b = Buffer.from(acc.hash);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return { ok: false, code: 'bad-pw', error: '비밀번호가 맞지 않아요.' };
+  const room = getRoom(acc.roomCode);
+  const player = room && room.players[acc.playerId];
+  if (!player) return { ok: false, code: 'gone', error: '연결된 마을을 찾을 수 없어요.' };
+  return { ok: true, accountId: id, token: player.token, room: room.code, nick: player.nick };
+}
+/* 방문 정책 변경 (내 마을) */
+export function setVisitPolicy(p, policy) {
+  if (!VISIT_POLICIES[policy]) return { ok: false, error: '방문 정책을 골라 주세요.' };
+  p.visitPolicy = policy; saveSoon();
+  return { ok: true, visitPolicy: policy, me: meView(p) };
+}
+/* 채팅 신고·차단 */
+export function reportChat(p, r, msgId) {
+  const m = (r.chats || []).find(x => x.id === msgId);
+  if (!m || m.kind === 'sys') return { ok: false, error: '신고할 메시지를 찾을 수 없어요.' };
+  if (m.from === p.id) return { ok: false, error: '내 메시지는 신고할 수 없어요.' };
+  if (!Array.isArray(STATE.reports)) STATE.reports = [];
+  if (STATE.reports.some(x => x.msgId === msgId && x.by === p.id)) return { ok: false, error: '이미 신고했어요.' };
+  STATE.reports.push({ msgId, by: p.id, target: m.from, text: String(m.text || '').slice(0, 120), at: Date.now() });
+  if (STATE.reports.length > 500) STATE.reports.splice(0, STATE.reports.length - 500);
+  const count = STATE.reports.filter(x => x.target === m.from && Date.now() - x.at < 86400000).length;
+  saveSoon();
+  return { ok: true, count };
+}
+export function setChatBlock(p, targetId, block) {
+  if (!targetId || targetId === p.id) return { ok: false, error: '차단할 상대를 골라 주세요.' };
+  if (!Array.isArray(p.blockedIds)) p.blockedIds = [];
+  p.blockedIds = block ? [...new Set([...p.blockedIds, targetId])] : p.blockedIds.filter(x => x !== targetId);
+  saveSoon();
+  return { ok: true, blockedIds: [...p.blockedIds], me: meView(p) };
 }
