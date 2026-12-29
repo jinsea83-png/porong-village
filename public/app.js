@@ -1306,6 +1306,7 @@ function primeCharSprite(name) {
 function resetCharSprites() {
   for (const k of Object.keys(CHAR_PRIME)) delete CHAR_PRIME[k];
   CHAR_CACHE.clear();
+  CHAR_ANIM_CACHE.clear();   // 화풍이 바뀌면 프레임 세트도 새 원본으로 다시 만든다
   for (const key of Object.keys(ART)) {
     if ((key.startsWith('char_') || key.startsWith('rare_')) && ART[key] && ART[key].ready) primeCharSprite(key);
   }
@@ -1367,6 +1368,486 @@ function charSprite(style, cfg) {
   return out;
 }
 
+/* =========================================================================
+   🎞️ 캐릭터 멀티프레임 절차 애니메이션 (메시 워프 — 파일 추가 없음)
+   -------------------------------------------------------------------------
+   · 색 변환이 끝난 스프라이트 캔버스(작업 해상도 132px)에서 8프레임 걷기 ·
+     8프레임 대기 · 4프레임 방향 전환 프레임을 한 번만 만들어 캐시한다.
+   · 절차: 캐릭터별 관절 리그(정규화 좌표)를 정의하고, 스프라이트를 격자
+     삼각형으로 나눠 각 정점을 부드럽게 변위시킨다 → 몸통·머리·팔·다리
+     (꼬리·귀·날개·망토·치마)가 이음새 없이 이어져 움직인다.
+   · 체형 원형(archetype):
+       biped  — 두발 사람형·인간형 동물 (관절 리그 + 선택: 귀·꼬리·날개·망토·치마·소품)
+       quad   — 네발 동물형 (fox · cat)
+       blob   — 젤리형 (slime: 통통 튀며 좌우로 출렁)
+       plant  — 화분 식물형 (cactus: 화분은 고정, 몸통·잎·꽃·팔이 흔들)
+     리그의 점 위치·움직임 세기(stride·lift·arm·ear·tail·wing·cape·hop …)를
+     외형마다 따로 지정해 몸 비율에 맞는 자연스러운 걸음·대기를 만든다.
+   · 플레이어 17종(일반 14 + 희귀 3) + 마을 주민 NPC 13종(템플릿 16종) 전부 적용.
+   · CHAR_ANIM 에 없는 외형은 기존 통째 바운스·기울기·착지 스쿼시·그림자
+     애니메이션(7331843)을 그대로 쓴다.
+   · 색(피부/옷) 변환은 원본 캔버스에 이미 적용돼 있으므로, 조합별 캔버스마다
+     프레임을 만든다(Map LRU 캐시 — 오래 안 쓴 세트부터 비워 메모리 상한 유지).
+   ========================================================================= */
+function caSeed(R) {
+  const P = {};
+  for (const k in R) P[k] = [R[k][0], R[k][1], 0, 0];
+  return P;
+}
+function caSet(P, k, dx, dy) { if (P[k]) { P[k][2] = dx; P[k][3] = dy; } }
+const CA_EARLIKE = ['earL', 'earR', 'antL', 'antR', 'bow'];
+
+/* ── 두발 사람형·인간형 동물: 걷기(다리 번갈이 + 팔 스윙 + 바운스) · 대기(호흡·두리번) · 전환 ── */
+function charAnimBipedPose(mode, i, n, R, O = {}) {
+  const th = (i / n) * Math.PI * 2;
+  const S = Math.sin(th), C = Math.cos(th), C2 = Math.cos(th * 2);
+  const P = caSeed(R);
+  const v = (k, d) => (O[k] == null ? d : O[k]);
+  const stride = v('stride', 0.070), liftA = v('lift', 0.055), bounce = v('bounce', 0.020), swayA = v('sway', 0.013);
+  const armL = v('armL', 1), armR = v('armR', 1), headA = v('head', 1), topA = v('topA', 1), topSway = v('topSway', 0);
+  const earA = v('ear', 0), tailA = v('tail', 0), wingA = v('wing', 0), capeA = v('cape', 0), skirtA = v('skirt', 0), hopA = v('hop', 0);
+  if (mode === 'walk') {
+    const bob = -bounce * C2;
+    const sway = swayA * S;
+    const hopY = hopA ? -hopA * Math.max(0, Math.sin(th)) : 0;
+    const fLdx = stride * S, fRdx = -stride * S;
+    const fLdy = -liftA * Math.max(0, C), fRdy = -liftA * Math.max(0, -C);
+    caSet(P, 'footL', fLdx, fLdy + hopY * 0.6); caSet(P, 'footR', fRdx, fRdy + hopY * 0.6);
+    caSet(P, 'kneeL', fLdx * 0.5, fLdy * 0.55 + hopY * 0.8); caSet(P, 'kneeR', fRdx * 0.5, fRdy * 0.55 + hopY * 0.8);
+    caSet(P, 'hip', -sway, bob * 0.9 + hopY);
+    caSet(P, 'belly', -sway * 0.8, bob * 1.05 + hopY);
+    caSet(P, 'shL', sway * 0.7, bob * 1.15 + hopY); caSet(P, 'shR', sway * 0.7, bob * 1.15 + hopY);
+    const hDx = (sway * 0.9 - S * 0.006) * headA;
+    const hDy = (bob * 1.35 + 0.003 * C2) * headA + hopY;
+    caSet(P, 'head', hDx, hDy);
+    caSet(P, 'top', hDx * (1 + 0.10 * topA) + topSway * Math.sin(th - 0.6), hDy * (1 + 0.15 * topA) + topSway * 0.35 * Math.sin(2 * th - 0.4));
+    const hldx = -stride * 0.95 * S * armL, hrdx = stride * 0.65 * S * armR;
+    const hldy = (0.018 * Math.max(0, C)) * armL + bob * 0.6 + hopY * 0.9;
+    const hrdy = (0.016 * Math.max(0, -C)) * armR + bob * 0.6 + hopY * 0.9;
+    caSet(P, 'handL', hldx, hldy); caSet(P, 'handR', hrdx, hrdy);
+    caSet(P, 'propL', hldx, hldy); caSet(P, 'propR', hrdx, hrdy);
+    for (const k of CA_EARLIKE) {
+      if (!P[k]) continue;
+      P[k][2] = hDx + earA * Math.sin(th - 0.4);
+      P[k][3] = hDy + earA * 0.45 * Math.sin(2 * th + 0.8);
+    }
+    if (P.tailB) {
+      caSet(P, 'tailB', tailA * 0.045 * Math.sin(th + 1.0), bob * 0.8 + hopY * 0.8);
+      caSet(P, 'tailM', tailA * 0.085 * Math.sin(th + 1.0), bob * 0.9 + tailA * 0.020 * Math.sin(2 * th + 0.5) + hopY * 0.7);
+      caSet(P, 'tailT', tailA * 0.13 * Math.sin(th + 1.0), bob + tailA * 0.034 * Math.sin(2 * th + 0.5) + hopY * 0.6);
+    }
+    if (P.wingL || P.wingLT) {
+      const fl = 0.5 + 0.5 * Math.sin(th - 0.6);
+      caSet(P, 'wingL', sway * 0.5, bob * 1.1 + hopY); caSet(P, 'wingR', sway * 0.5, bob * 1.1 + hopY);
+      caSet(P, 'wingLT', -wingA * fl, -wingA * 0.7 * fl + bob * 0.9 + hopY);
+      caSet(P, 'wingRT', wingA * fl, -wingA * 0.7 * fl + bob * 0.9 + hopY);
+    }
+    if (P.capeL || P.capeR) {
+      const fl = 0.5 + 0.5 * Math.sin(th - 0.9);
+      caSet(P, 'capeL', -capeA * fl - sway * 0.4, -capeA * 0.3 * fl + bob * 0.6 + hopY * 0.8);
+      caSet(P, 'capeR', capeA * fl - sway * 0.4, -capeA * 0.3 * fl + bob * 0.6 + hopY * 0.8);
+    }
+    if (P.skirtL || P.skirtR) {
+      const sk = skirtA * Math.sin(th + 0.5);
+      caSet(P, 'skirtL', sk - sway * 0.3, bob * 0.5 + hopY * 0.4); caSet(P, 'skirtR', sk - sway * 0.3, bob * 0.5 + hopY * 0.4);
+    }
+  } else if (mode === 'idle') {
+    const br = Math.sin(th), lk = Math.cos(th);
+    caSet(P, 'hip', 0.005 * lk, 0.006 * br);
+    caSet(P, 'belly', 0, 0.010 * br);
+    caSet(P, 'shL', 0.003 * lk, 0.011 * br); caSet(P, 'shR', 0.003 * lk, 0.011 * br);
+    const hDx = 0.020 * lk * headA, hDy = (0.014 * br + 0.002) * headA;
+    caSet(P, 'head', hDx, hDy);
+    caSet(P, 'top', hDx * (1 + 0.15 * topA) + topSway * 0.6 * Math.sin(th - 0.5), hDy + topSway * 0.25 * br);
+    caSet(P, 'handL', 0.004 * lk * armL, 0.005 * Math.sin(th + 0.5) * armL);
+    caSet(P, 'handR', 0.004 * lk * armR, 0.005 * Math.sin(th + 0.9) * armR);
+    caSet(P, 'propL', P.handL ? P.handL[2] : 0, P.handL ? P.handL[3] : 0);
+    caSet(P, 'propR', P.handR ? P.handR[2] : 0, P.handR ? P.handR[3] : 0);
+    for (const k of CA_EARLIKE) if (P[k]) { P[k][2] = hDx + earA * 0.6 * Math.sin(th + 0.5); P[k][3] = hDy; }
+    if (P.tailB) {
+      caSet(P, 'tailB', tailA * 0.03 * Math.sin(th + 0.4), 0);
+      caSet(P, 'tailM', tailA * 0.06 * Math.sin(th + 0.4), tailA * 0.014 * br);
+      caSet(P, 'tailT', tailA * 0.09 * Math.sin(th + 0.4), tailA * 0.02 * br);
+    }
+    if (P.wingL) {
+      const fl = 0.5 + 0.5 * Math.sin(th - 0.4);
+      caSet(P, 'wingL', 0, 0.004 * br); caSet(P, 'wingR', 0, 0.004 * br);
+      caSet(P, 'wingLT', -wingA * 0.5 * fl, -wingA * 0.35 * fl); caSet(P, 'wingRT', wingA * 0.5 * fl, -wingA * 0.35 * fl);
+    }
+    if (P.capeL) {
+      const fl = 0.5 + 0.5 * Math.sin(th - 0.6);
+      caSet(P, 'capeL', -capeA * 0.5 * fl, 0); caSet(P, 'capeR', capeA * 0.5 * fl, 0);
+    }
+    if (P.skirtL) { caSet(P, 'skirtL', 0.004 * lk, 0.004 * br); caSet(P, 'skirtR', 0.004 * lk, 0.004 * br); }
+  } else { /* turn — 방향을 바꿀 때 좌우로 몸을 실으며 두 발을 번갈아 딛는다 */
+    const k = i / Math.max(1, n - 1), lf = Math.sin(k * Math.PI);
+    caSet(P, 'hip', 0.016 * lf, 0.004 * lf);
+    caSet(P, 'belly', 0.014 * lf, 0);
+    const hDx = 0.028 * lf * headA, hDy = -0.007 * lf * headA;
+    caSet(P, 'head', hDx, hDy);
+    caSet(P, 'top', 0.032 * lf * (0.5 + 0.5 * headA) + topSway * lf, -0.008 * lf * (0.5 + 0.5 * headA));
+    caSet(P, 'shL', 0, -0.006 * lf); caSet(P, 'shR', 0, -0.006 * lf);
+    caSet(P, 'handL', -0.02 * lf * armL, 0); caSet(P, 'handR', 0.02 * lf * armR, 0);
+    caSet(P, 'propL', -0.02 * lf * armL, 0); caSet(P, 'propR', 0.02 * lf * armR, 0);
+    caSet(P, 'footL', -0.028 * lf, -(i === 1 ? 0.036 : 0.01 * lf));
+    caSet(P, 'footR', 0.028 * lf, -(i === 2 ? 0.036 : 0.01 * lf));
+    caSet(P, 'kneeL', P.footL[2] * 0.5, P.footL[3] * 0.55); caSet(P, 'kneeR', P.footR[2] * 0.5, P.footR[3] * 0.55);
+    for (const k2 of CA_EARLIKE) if (P[k2]) { P[k2][2] = hDx + earA * 0.4 * lf; P[k2][3] = hDy; }
+    if (P.tailB) {
+      caSet(P, 'tailB', -tailA * 0.03 * lf, 0); caSet(P, 'tailM', -tailA * 0.055 * lf, 0); caSet(P, 'tailT', -tailA * 0.08 * lf, 0);
+    }
+    if (P.wingL) {
+      caSet(P, 'wingLT', -wingA * 0.6 * lf, -wingA * 0.4 * lf); caSet(P, 'wingRT', wingA * 0.6 * lf, -wingA * 0.4 * lf);
+    }
+    if (P.capeL) { caSet(P, 'capeL', -capeA * 0.6 * lf, 0); caSet(P, 'capeR', capeA * 0.6 * lf, 0); }
+    if (P.skirtL) { caSet(P, 'skirtL', -0.008 * lf, 0); caSet(P, 'skirtR', 0.008 * lf, 0); }
+  }
+  return Object.values(P);
+}
+
+/* ── 네발 동물형: 대각선 쌍 트로트 · 머리/귀/꼬리 흔들림 ── */
+function charAnimQuadPose(mode, i, n, R, O = {}) {
+  const th = (i / n) * Math.PI * 2;
+  const S = Math.sin(th), C = Math.cos(th), C2 = Math.cos(th * 2);
+  const P = caSeed(R);
+  const v = (k, d) => (O[k] == null ? d : O[k]);
+  const stride = v('stride', 0.060), liftA = v('lift', 0.052), bounce = v('bounce', 0.020), headA = v('head', 1);
+  const earA = v('ear', 1), tailA = v('tail', 1);
+  if (mode === 'walk') {
+    /* 대각선 쌍(앞왼발+뒤오른발 / 앞오른발+뒤왼발)이 번갈아 — 포유류의 트로트 걸음 */
+    const bob = -bounce * C2;
+    const aDx = stride * S, aLift = -liftA * Math.max(0, C);
+    const bDx = -stride * S, bLift = -liftA * Math.max(0, -C);
+    caSet(P, 'fpL', aDx, aLift); caSet(P, 'bpR', aDx, aLift);
+    caSet(P, 'fpR', bDx, bLift); caSet(P, 'bpL', bDx, bLift);
+    caSet(P, 'fkL', aDx * 0.5, aLift * 0.55); caSet(P, 'bkR', aDx * 0.5, aLift * 0.55);
+    caSet(P, 'fkR', bDx * 0.5, bLift * 0.55); caSet(P, 'bkL', bDx * 0.5, bLift * 0.55);
+    caSet(P, 'chest', 0.008 * S * headA, bob * 1.05);
+    caSet(P, 'belly', 0, bob * 1.1); caSet(P, 'hip', 0, bob * 0.9);
+    const fDx = 0.016 * S * headA, fDy = bob * 1.4 + 0.005 * Math.sin(2 * th + 0.6) * headA;
+    caSet(P, 'face', fDx, fDy); caSet(P, 'headTop', fDx, fDy * 1.1);
+    caSet(P, 'earL', fDx + earA * (0.010 * S + 0.006 * C2), fDy);
+    caSet(P, 'earR', fDx + earA * (0.010 * S - 0.006 * C2), fDy);
+    caSet(P, 'tailBase', tailA * 0.045 * Math.sin(th + 1.0), bob * 0.8);
+    caSet(P, 'tailMid', tailA * 0.085 * Math.sin(th + 1.0), bob * 0.9 + tailA * 0.020 * Math.sin(2 * th + 0.5));
+    caSet(P, 'tailTip', tailA * 0.13 * Math.sin(th + 1.0), bob + tailA * 0.034 * Math.sin(2 * th + 0.5));
+  } else if (mode === 'idle') {
+    const br = Math.sin(th), lk = Math.cos(th);
+    caSet(P, 'chest', 0, 0.010 * br); caSet(P, 'belly', 0, 0.009 * br); caSet(P, 'hip', 0, 0.004 * br);
+    const fDx = 0.016 * lk * headA, fDy = (0.012 * br + 0.001) * headA;
+    caSet(P, 'face', fDx, fDy); caSet(P, 'headTop', 0.010 * lk * headA, 0.008 * br);
+    caSet(P, 'earL', earA * (0.012 * lk + ((i === 5 || i === 6) ? 0.018 : 0)), 0.008 * br);
+    caSet(P, 'earR', earA * 0.012 * lk, 0.008 * br);
+    caSet(P, 'tailBase', tailA * 0.03 * Math.sin(th + 0.4), 0);
+    caSet(P, 'tailMid', tailA * 0.06 * Math.sin(th + 0.4), tailA * 0.014 * br);
+    caSet(P, 'tailTip', tailA * 0.09 * Math.sin(th + 0.4), tailA * 0.02 * br);
+  } else { /* turn — 머리와 꼬리가 먼저 돌고 네 발이 잇달아 딛는다 */
+    const k = i / Math.max(1, n - 1), lf = Math.sin(k * Math.PI);
+    caSet(P, 'face', 0.035 * lf * headA, -0.006 * lf * headA);
+    caSet(P, 'headTop', 0.03 * lf * headA, -0.005 * lf * headA);
+    caSet(P, 'earL', 0.03 * lf * earA, 0); caSet(P, 'earR', 0.035 * lf * earA, 0);
+    caSet(P, 'chest', 0.015 * lf, 0.005 * lf);
+    caSet(P, 'fpL', -0.03 * lf, -(i === 1 ? 0.035 : 0.008 * lf)); caSet(P, 'bpR', -0.03 * lf, -(i === 1 ? 0.03 : 0.008 * lf));
+    caSet(P, 'fpR', 0.03 * lf, -(i === 2 ? 0.035 : 0.008 * lf)); caSet(P, 'bpL', 0.03 * lf, -(i === 2 ? 0.03 : 0.008 * lf));
+    caSet(P, 'tailBase', -tailA * 0.03 * lf, 0); caSet(P, 'tailMid', -tailA * 0.055 * lf, 0); caSet(P, 'tailTip', -tailA * 0.08 * lf, 0);
+  }
+  return Object.values(P);
+}
+
+/* ── 젤리형(slime): 다리 없이 통통 튀고, 착지 때 눌리며 좌우로 출렁 · 새싹 잎이 늦게 따라 흔들 ── */
+function charAnimBlobPose(mode, i, n, R, O = {}) {
+  const th = (i / n) * Math.PI * 2;
+  const S = Math.sin(th), C2 = Math.cos(th * 2);
+  const P = caSeed(R);
+  const v = (k, d) => (O[k] == null ? d : O[k]);
+  const hopA = v('hop', 0.030), squash = v('squash', 0.026), bulge = v('bulge', 0.030), tiltA = v('tilt', 0.020), leafA = v('leaf', 0.030);
+  if (mode === 'walk') {
+    const contact = 0.5 + 0.5 * C2;                    // 0 = 공중 정점, 1 = 착지 순간
+    const hopY = -hopA * Math.max(0, Math.sin(th));     // 한 걸음에 한 번 통통
+    const tilt = tiltA * S;
+    const sq = squash * contact;
+    caSet(P, 'top', tilt, hopY + sq);
+    caSet(P, 'topL', tilt * 0.9 - bulge * contact, hopY * 0.95 + sq * 0.85);
+    caSet(P, 'topR', tilt * 0.9 + bulge * contact, hopY * 0.95 + sq * 0.85);
+    caSet(P, 'sideL', tilt * 0.5 - bulge * contact * 1.15, hopY * 0.85 + sq * 0.45);
+    caSet(P, 'sideR', tilt * 0.5 + bulge * contact * 1.15, hopY * 0.85 + sq * 0.45);
+    caSet(P, 'botL', -bulge * contact * 0.55, hopY); caSet(P, 'botR', bulge * contact * 0.55, hopY);
+    caSet(P, 'eyeL', tilt * 0.85, hopY + sq * 0.9); caSet(P, 'eyeR', tilt * 0.85, hopY + sq * 0.9);
+    const lag = Math.sin(th - 0.8);
+    caSet(P, 'stem', tilt * 1.3 - leafA * 0.7 * lag, hopY + sq * 0.4);
+    caSet(P, 'sproutL', tilt * 1.7 - leafA * (0.5 + 0.6 * lag), hopY * 0.9 + leafA * 0.4 * Math.sin(2 * th - 0.3));
+    caSet(P, 'sproutR', tilt * 1.7 + leafA * (0.5 + 0.6 * lag), hopY * 0.9 - leafA * 0.4 * Math.sin(2 * th - 0.3));
+  } else if (mode === 'idle') {
+    const br = Math.sin(th), lk = Math.cos(th);
+    caSet(P, 'top', 0.008 * lk, 0.012 * br);
+    caSet(P, 'topL', -0.006 * br + 0.006 * lk, 0.010 * br); caSet(P, 'topR', 0.006 * br + 0.006 * lk, 0.010 * br);
+    caSet(P, 'sideL', -0.008 * br, 0.005 * br); caSet(P, 'sideR', 0.008 * br, 0.005 * br);
+    caSet(P, 'botL', -0.004 * br, 0); caSet(P, 'botR', 0.004 * br, 0);
+    caSet(P, 'eyeL', 0.007 * lk, 0.010 * br); caSet(P, 'eyeR', 0.007 * lk, 0.010 * br);
+    caSet(P, 'stem', 0.012 * lk - leafA * 0.5 * Math.sin(th - 0.6), 0.008 * br);
+    caSet(P, 'sproutL', 0.016 * lk - leafA * 0.7 * Math.sin(th - 0.7), 0.006 * br + leafA * 0.25 * Math.sin(2 * th - 0.2));
+    caSet(P, 'sproutR', 0.016 * lk + leafA * 0.7 * Math.sin(th - 0.7), 0.006 * br - leafA * 0.25 * Math.sin(2 * th - 0.2));
+  } else {
+    const k = i / Math.max(1, n - 1), lf = Math.sin(k * Math.PI);
+    caSet(P, 'top', 0.030 * lf, -0.008 * lf);
+    caSet(P, 'topL', 0.022 * lf, -0.004 * lf); caSet(P, 'topR', 0.030 * lf, -0.004 * lf);
+    caSet(P, 'sideL', 0.010 * lf, 0); caSet(P, 'sideR', 0.020 * lf, 0);
+    caSet(P, 'botL', 0.005 * lf, 0); caSet(P, 'botR', 0.010 * lf, 0);
+    caSet(P, 'eyeL', 0.026 * lf, -0.006 * lf); caSet(P, 'eyeR', 0.026 * lf, -0.006 * lf);
+    caSet(P, 'stem', 0.038 * lf, -0.006 * lf);
+    caSet(P, 'sproutL', 0.050 * lf, -0.008 * lf); caSet(P, 'sproutR', 0.058 * lf, -0.008 * lf);
+  }
+  return Object.values(P);
+}
+
+/* ── 화분 식물형(cactus): 화분은 뿌리처럼 고정, 몸통·가시팔·잎·꽃이 좌우로 흔들 ── */
+function charAnimPlantPose(mode, i, n, R, O = {}) {
+  const th = (i / n) * Math.PI * 2;
+  const S = Math.sin(th);
+  const P = caSeed(R);
+  const v = (k, d) => (O[k] == null ? d : O[k]);
+  const swayA = v('sway', 0.022), armA = v('arm', 0.016), leafA = v('leaf', 0.012), flowerA = v('flower', 0.014), bobA = v('bounce', 0.006);
+  if (mode === 'walk') {
+    const sway = swayA * S;
+    const armL = Math.max(0, Math.sin(th)), armR = Math.max(0, Math.sin(th + Math.PI));
+    const bob = -bobA * Math.abs(Math.sin(th));
+    caSet(P, 'base', sway * 0.2, 0);
+    caSet(P, 'mid', sway * 0.65, bob * 0.5);
+    caSet(P, 'top', sway, bob); caSet(P, 'eyeL', sway * 0.9, bob); caSet(P, 'eyeR', sway * 0.9, bob);
+    caSet(P, 'armL', -armA * 0.5 * armL + sway * 0.5, -armA * armL + bob * 0.5);
+    caSet(P, 'armR', armA * 0.5 * armR + sway * 0.5, -armA * armR + bob * 0.5);
+    caSet(P, 'leafL', -leafA * (0.4 + 0.7 * Math.sin(th - 0.5)) + sway * 0.7, -leafA * 0.4 * Math.abs(Math.sin(th - 0.5)) + bob);
+    caSet(P, 'leafR', leafA * (0.4 + 0.7 * Math.sin(th - 0.5)) + sway * 0.7, -leafA * 0.4 * Math.abs(Math.sin(th - 0.5)) + bob);
+    caSet(P, 'flower', sway * 1.5 + flowerA * Math.sin(th - 0.8), -flowerA * 0.5 * Math.abs(Math.sin(th - 0.8)) + bob);
+  } else if (mode === 'idle') {
+    const br = Math.sin(th), lk = Math.cos(th);
+    const sway = swayA * 0.5 * lk;
+    caSet(P, 'base', sway * 0.2, 0); caSet(P, 'mid', sway * 0.6, 0.003 * br); caSet(P, 'top', sway, 0.006 * br);
+    caSet(P, 'eyeL', sway * 0.9, 0.006 * br); caSet(P, 'eyeR', sway * 0.9, 0.006 * br);
+    caSet(P, 'armL', -armA * 0.35 * (0.5 + 0.5 * Math.sin(th - 0.3)) + sway * 0.4, -armA * 0.3 * Math.sin(th - 0.3));
+    caSet(P, 'armR', armA * 0.35 * (0.5 + 0.5 * Math.sin(th - 0.3)) + sway * 0.4, armA * 0.3 * Math.sin(th - 0.3));
+    caSet(P, 'leafL', -leafA * 0.4 * Math.sin(th - 0.4) + sway * 0.6, leafA * 0.25 * br);
+    caSet(P, 'leafR', leafA * 0.4 * Math.sin(th - 0.4) + sway * 0.6, -leafA * 0.25 * br);
+    caSet(P, 'flower', sway * 1.3 + flowerA * 0.6 * Math.sin(th - 0.5), flowerA * 0.3 * br);
+  } else {
+    const k = i / Math.max(1, n - 1), lf = Math.sin(k * Math.PI);
+    const sway = 0.032 * lf;
+    caSet(P, 'base', sway * 0.25, 0); caSet(P, 'mid', sway * 0.65, -0.003 * lf); caSet(P, 'top', sway, -0.008 * lf);
+    caSet(P, 'eyeL', sway * 0.9, -0.006 * lf); caSet(P, 'eyeR', sway * 0.9, -0.006 * lf);
+    caSet(P, 'armL', -armA * 0.7 * lf + sway * 0.5, -armA * 0.5 * lf); caSet(P, 'armR', armA * 0.7 * lf + sway * 0.5, -armA * 0.5 * lf);
+    caSet(P, 'leafL', -leafA * 1.2 * lf + sway * 0.6, -leafA * 0.4 * lf); caSet(P, 'leafR', leafA * 1.2 * lf + sway * 0.6, -leafA * 0.4 * lf);
+    caSet(P, 'flower', sway * 1.5, -flowerA * 0.6 * lf);
+  }
+  return Object.values(P);
+}
+
+/* ── 외형별 리그·세기 표 ──
+   rig  : 원본 스프라이트(0~1 정규화)에서 각 관절·부위의 중심 좌표
+   opt  : 걷기/대기/전환 변위 세기 (생략 값은 기본값) */
+const CHAR_ANIM = {};
+function caReg(keys, def) { (Array.isArray(keys) ? keys : [keys]).forEach(k => { CHAR_ANIM[k] = def; }); }
+const CA_GRID_BIPED = [7, 10], CA_GRID_QUAD = [8, 8], CA_GRID_BLOB = [7, 10], CA_GRID_PLANT = [8, 10];
+
+/* ── 플레이어 캐릭터 14종 ── */
+caReg(['gardener', 'char_gardener'], { frames: 8, idle: 8, turn: 4, cols: CA_GRID_BIPED[0], rows: CA_GRID_BIPED[1], build: charAnimBipedPose,
+  rig: { top: [0.48, 0.12], head: [0.48, 0.30], shL: [0.30, 0.46], shR: [0.68, 0.46], belly: [0.48, 0.62], hip: [0.48, 0.75], handL: [0.18, 0.72], handR: [0.80, 0.72], kneeL: [0.37, 0.84], kneeR: [0.60, 0.84], footL: [0.38, 0.955], footR: [0.60, 0.955] } });
+caReg(['florist', 'char_florist'], { frames: 8, idle: 8, turn: 4, cols: CA_GRID_BIPED[0], rows: CA_GRID_BIPED[1], build: charAnimBipedPose,
+  rig: { top: [0.50, 0.09], head: [0.47, 0.33], shL: [0.27, 0.52], shR: [0.67, 0.52], belly: [0.48, 0.68], hip: [0.47, 0.82], handL: [0.30, 0.62], handR: [0.62, 0.66], kneeL: [0.41, 0.89], kneeR: [0.58, 0.89], footL: [0.40, 0.94], footR: [0.60, 0.94], skirtL: [0.22, 0.86], skirtR: [0.76, 0.86] },
+  opt: { stride: 0.048, lift: 0.036, armL: 0.3, armR: 0.3, bounce: 0.016, head: 0.9, topA: 0.8, skirt: 0.010, sway: 0.009 } });
+caReg(['traveler', 'char_traveler'], { frames: 8, idle: 8, turn: 4, cols: CA_GRID_BIPED[0], rows: CA_GRID_BIPED[1], build: charAnimBipedPose,
+  rig: { top: [0.50, 0.10], head: [0.47, 0.32], shL: [0.22, 0.58], shR: [0.67, 0.56], belly: [0.48, 0.72], hip: [0.48, 0.84], handL: [0.11, 0.80], handR: [0.79, 0.79], kneeL: [0.37, 0.90], kneeR: [0.57, 0.90], footL: [0.36, 0.95], footR: [0.60, 0.95] },
+  opt: { stride: 0.058, lift: 0.044, armL: 0.7, armR: 0.7, bounce: 0.018, head: 0.9, topA: 0.7 } });
+caReg(['leaf', 'char_leaf'], { frames: 8, idle: 8, turn: 4, cols: CA_GRID_BIPED[0], rows: CA_GRID_BIPED[1], build: charAnimBipedPose,
+  rig: { top: [0.70, 0.06], head: [0.52, 0.47], shL: [0.28, 0.68], shR: [0.74, 0.68], belly: [0.50, 0.76], hip: [0.50, 0.88], handL: [0.15, 0.79], handR: [0.83, 0.78], kneeL: [0.43, 0.92], kneeR: [0.57, 0.92], footL: [0.43, 0.97], footR: [0.57, 0.97] },
+  opt: { stride: 0.038, lift: 0.030, armL: 0.8, armR: 0.8, bounce: 0.014, head: 0.5, topA: 2.0, topSway: 0.04, sway: 0.008 } });
+caReg('slime', { frames: 8, idle: 8, turn: 4, cols: CA_GRID_BLOB[0], rows: CA_GRID_BLOB[1], build: charAnimBlobPose,
+  rig: { top: [0.47, 0.24], topL: [0.20, 0.34], topR: [0.76, 0.34], sideL: [0.08, 0.70], sideR: [0.94, 0.70], botL: [0.22, 0.95], botR: [0.74, 0.95], eyeL: [0.30, 0.48], eyeR: [0.65, 0.48], stem: [0.47, 0.17], sproutL: [0.33, 0.06], sproutR: [0.57, 0.04] },
+  opt: { hop: 0.030, squash: 0.026, bulge: 0.030, tilt: 0.020, leaf: 0.030 } });
+caReg(['mushroom', 'char_mushroom'], { frames: 8, idle: 8, turn: 4, cols: CA_GRID_BIPED[0], rows: CA_GRID_BIPED[1], build: charAnimBipedPose,
+  rig: { top: [0.50, 0.04], head: [0.50, 0.42], shL: [0.27, 0.60], shR: [0.72, 0.60], belly: [0.50, 0.68], hip: [0.50, 0.82], handL: [0.15, 0.71], handR: [0.86, 0.72], kneeL: [0.45, 0.91], kneeR: [0.57, 0.91], footL: [0.44, 0.98], footR: [0.58, 0.98], skirtL: [0.24, 0.83], skirtR: [0.76, 0.83] },
+  opt: { stride: 0.040, lift: 0.030, armL: 0.8, armR: 0.8, bounce: 0.016, head: 0.8, topA: 1.2, topSway: 0.006, skirt: 0.008, sway: 0.009 } });
+caReg(['fox', 'char_fox'], { frames: 8, idle: 8, turn: 4, cols: CA_GRID_QUAD[0], rows: CA_GRID_QUAD[1], build: charAnimQuadPose,
+  rig: { earL: [0.11, 0.12], earR: [0.57, 0.11], headTop: [0.32, 0.08], face: [0.33, 0.30], chest: [0.28, 0.56], belly: [0.52, 0.64], hip: [0.66, 0.62], tailBase: [0.74, 0.50], tailMid: [0.84, 0.40], tailTip: [0.93, 0.28], fkL: [0.26, 0.82], fkR: [0.42, 0.84], bkL: [0.53, 0.82], bkR: [0.70, 0.82], fpL: [0.26, 0.94], fpR: [0.42, 0.96], bpL: [0.53, 0.92], bpR: [0.71, 0.92] },
+  opt: { stride: 0.060, lift: 0.052, bounce: 0.020, head: 1, ear: 1, tail: 1 } });
+caReg('rabbit', { frames: 8, idle: 8, turn: 4, cols: CA_GRID_BIPED[0], rows: CA_GRID_BIPED[1], build: charAnimBipedPose,
+  rig: { earL: [0.30, 0.03], earR: [0.67, 0.02], head: [0.45, 0.38], shL: [0.28, 0.60], shR: [0.62, 0.60], belly: [0.47, 0.70], hip: [0.47, 0.84], handL: [0.35, 0.68], handR: [0.58, 0.67], kneeL: [0.42, 0.90], kneeR: [0.56, 0.90], footL: [0.40, 0.97], footR: [0.57, 0.97] },
+  opt: { stride: 0.045, lift: 0.035, armL: 0.35, armR: 0.35, bounce: 0.015, head: 0.8, ear: 0.02, sway: 0.008 } });
+caReg('cat', { frames: 8, idle: 8, turn: 4, cols: CA_GRID_QUAD[0], rows: CA_GRID_QUAD[1], build: charAnimQuadPose,
+  rig: { earL: [0.10, 0.07], earR: [0.73, 0.05], headTop: [0.40, 0.06], face: [0.45, 0.33], chest: [0.42, 0.58], belly: [0.52, 0.68], hip: [0.52, 0.78], tailBase: [0.78, 0.50], tailMid: [0.87, 0.45], tailTip: [0.95, 0.40], fkL: [0.37, 0.86], fkR: [0.62, 0.86], bkL: [0.23, 0.84], bkR: [0.76, 0.84], fpL: [0.37, 0.96], fpR: [0.62, 0.96], bpL: [0.22, 0.91], bpR: [0.78, 0.91] },
+  opt: { stride: 0.048, lift: 0.038, bounce: 0.016, head: 0.7, ear: 0.9, tail: 0.5 } });
+caReg('squirrel', { frames: 8, idle: 8, turn: 4, cols: CA_GRID_BIPED[0], rows: CA_GRID_BIPED[1], build: charAnimBipedPose,
+  rig: { earL: [0.15, 0.05], earR: [0.55, 0.05], head: [0.35, 0.25], shL: [0.20, 0.50], shR: [0.50, 0.50], handL: [0.27, 0.57], handR: [0.42, 0.58], belly: [0.35, 0.70], hip: [0.35, 0.86], kneeL: [0.20, 0.90], kneeR: [0.52, 0.90], footL: [0.13, 0.93], footR: [0.55, 0.94], tailB: [0.64, 0.52], tailM: [0.82, 0.42], tailT: [0.86, 0.24] },
+  opt: { stride: 0.045, lift: 0.035, armL: 0.4, armR: 0.4, bounce: 0.016, head: 0.85, ear: 0.012, tail: 0.75, sway: 0.009 } });
+caReg('bear', { frames: 8, idle: 8, turn: 4, cols: CA_GRID_BIPED[0], rows: CA_GRID_BIPED[1], build: charAnimBipedPose,
+  rig: { earL: [0.10, 0.07], earR: [0.80, 0.07], head: [0.46, 0.28], shL: [0.20, 0.52], shR: [0.75, 0.55], belly: [0.46, 0.68], hip: [0.46, 0.84], handL: [0.11, 0.66], handR: [0.82, 0.68], kneeL: [0.36, 0.90], kneeR: [0.57, 0.90], footL: [0.35, 0.97], footR: [0.58, 0.97] },
+  opt: { stride: 0.045, lift: 0.032, armL: 0.7, armR: 0.7, bounce: 0.018, head: 0.85, ear: 0.012, sway: 0.011 } });
+caReg('cactus', { frames: 8, idle: 8, turn: 4, cols: CA_GRID_PLANT[0], rows: CA_GRID_PLANT[1], build: charAnimPlantPose,
+  rig: { potL: [0.20, 0.70], potR: [0.85, 0.70], potM: [0.52, 0.84], potB: [0.52, 0.98], base: [0.50, 0.66], mid: [0.50, 0.45], top: [0.48, 0.24], eyeL: [0.36, 0.40], eyeR: [0.62, 0.40], armL: [0.07, 0.43], armR: [0.95, 0.43], leafL: [0.20, 0.21], leafR: [0.80, 0.20], flower: [0.45, 0.06] },
+  opt: { sway: 0.022, arm: 0.016, leaf: 0.012, flower: 0.014, bounce: 0.006 } });
+caReg('duck', { frames: 8, idle: 8, turn: 4, cols: CA_GRID_BIPED[0], rows: CA_GRID_BIPED[1], build: charAnimBipedPose,
+  rig: { top: [0.50, 0.03], head: [0.48, 0.28], shL: [0.27, 0.58], shR: [0.70, 0.58], belly: [0.48, 0.68], hip: [0.48, 0.80], handL: [0.09, 0.67], handR: [0.87, 0.68], kneeL: [0.40, 0.88], kneeR: [0.58, 0.88], footL: [0.38, 0.95], footR: [0.62, 0.95] },
+  opt: { stride: 0.042, lift: 0.03, armL: 0.6, armR: 0.6, bounce: 0.022, head: 0.9, topA: 1.5, sway: 0.012 } });
+caReg('frog', { frames: 8, idle: 8, turn: 4, cols: CA_GRID_BIPED[0], rows: CA_GRID_BIPED[1], build: charAnimBipedPose,
+  rig: { top: [0.47, 0.07], head: [0.48, 0.32], shL: [0.24, 0.58], shR: [0.76, 0.58], belly: [0.48, 0.76], hip: [0.48, 0.80], handL: [0.30, 0.72], handR: [0.70, 0.72], kneeL: [0.10, 0.80], kneeR: [0.93, 0.80], footL: [0.22, 0.93], footR: [0.80, 0.93] },
+  opt: { hop: 0.030, stride: 0.022, lift: 0.016, armL: 0.4, armR: 0.4, bounce: 0, head: 0.7, topA: 1.4, topSway: 0.010, sway: 0.006 } });
+
+/* ── 플레이어 희귀 3종 ── */
+caReg('starlight_knight', { frames: 8, idle: 8, turn: 4, cols: CA_GRID_BIPED[0], rows: CA_GRID_BIPED[1], build: charAnimBipedPose,
+  rig: { top: [0.37, 0.06], head: [0.38, 0.34], shL: [0.22, 0.56], shR: [0.58, 0.56], belly: [0.36, 0.66], hip: [0.36, 0.81], handL: [0.14, 0.70], handR: [0.70, 0.80], kneeL: [0.34, 0.88], kneeR: [0.50, 0.88], footL: [0.36, 0.95], footR: [0.52, 0.95], capeL: [0.10, 0.86], capeR: [0.84, 0.86] },
+  opt: { stride: 0.050, lift: 0.038, armL: 0.25, armR: 0.7, bounce: 0.016, head: 0.85, topA: 1.2, cape: 0.02, sway: 0.009 } });
+caReg('moon_fairy', { frames: 8, idle: 8, turn: 4, cols: CA_GRID_BIPED[0], rows: CA_GRID_BIPED[1], build: charAnimBipedPose,
+  rig: { top: [0.48, 0.05], head: [0.47, 0.32], shL: [0.36, 0.55], shR: [0.58, 0.55], belly: [0.48, 0.66], hip: [0.48, 0.82], handL: [0.42, 0.62], handR: [0.55, 0.62], kneeL: [0.44, 0.90], kneeR: [0.55, 0.90], footL: [0.44, 0.96], footR: [0.56, 0.96], wingL: [0.33, 0.48], wingR: [0.62, 0.48], wingLT: [0.06, 0.36], wingRT: [0.96, 0.34], skirtL: [0.22, 0.94], skirtR: [0.78, 0.94] },
+  opt: { stride: 0.040, lift: 0.030, armL: 0.2, armR: 0.2, bounce: 0.015, head: 0.85, topA: 1.2, wing: 0.04, skirt: 0.010, sway: 0.008 } });
+caReg('golden_dragon', { frames: 8, idle: 8, turn: 4, cols: CA_GRID_BIPED[0], rows: CA_GRID_BIPED[1], build: charAnimBipedPose,
+  rig: { top: [0.47, 0.07], head: [0.46, 0.33], shL: [0.28, 0.55], shR: [0.62, 0.55], belly: [0.45, 0.72], hip: [0.45, 0.84], handL: [0.20, 0.70], handR: [0.62, 0.68], kneeL: [0.34, 0.87], kneeR: [0.54, 0.89], footL: [0.28, 0.93], footR: [0.52, 0.95], wingL: [0.24, 0.56], wingR: [0.62, 0.55], wingLT: [0.04, 0.57], wingRT: [0.88, 0.56], tailB: [0.66, 0.80], tailM: [0.79, 0.86], tailT: [0.92, 0.89] },
+  opt: { stride: 0.040, lift: 0.030, armL: 0.35, armR: 0.35, bounce: 0.016, head: 0.85, topA: 1.2, wing: 0.035, tail: 0.6, sway: 0.008 } });
+
+/* ── 마을 주민 NPC 13종 (npc_*.png — 템플릿 16종: char_fox·char_mushroom·char_florist 는 위 플레이어 리그를 그대로 쓴다) ── */
+caReg('npc_rabbit', { frames: 8, idle: 8, turn: 4, cols: CA_GRID_BIPED[0], rows: CA_GRID_BIPED[1], build: charAnimBipedPose,
+  rig: { top: [0.45, 0.07], head: [0.43, 0.32], shL: [0.28, 0.52], shR: [0.66, 0.52], belly: [0.46, 0.73], hip: [0.46, 0.85], handL: [0.30, 0.63], handR: [0.60, 0.63], kneeL: [0.40, 0.90], kneeR: [0.56, 0.90], footL: [0.39, 0.96], footR: [0.58, 0.96], earL: [0.11, 0.44], earR: [0.86, 0.43], skirtL: [0.24, 0.87], skirtR: [0.72, 0.87] },
+  opt: { stride: 0.038, lift: 0.028, armL: 0.3, armR: 0.3, bounce: 0.014, head: 0.8, topA: 0.8, ear: 0.018, skirt: 0.008, sway: 0.008 } });
+caReg('npc_cat', { frames: 8, idle: 8, turn: 4, cols: CA_GRID_BIPED[0], rows: CA_GRID_BIPED[1], build: charAnimBipedPose,
+  rig: { earL: [0.12, 0.04], earR: [0.78, 0.04], head: [0.46, 0.32], shL: [0.14, 0.56], shR: [0.78, 0.56], belly: [0.45, 0.74], hip: [0.45, 0.86], handL: [0.08, 0.72], handR: [0.69, 0.68], kneeL: [0.36, 0.90], kneeR: [0.56, 0.90], footL: [0.36, 0.95], footR: [0.58, 0.95], propR: [0.75, 0.58] },
+  opt: { stride: 0.040, lift: 0.030, armL: 0.35, armR: 0.35, bounce: 0.016, head: 0.85, ear: 0.012, sway: 0.010 } });
+caReg('npc_corgi', { frames: 8, idle: 8, turn: 4, cols: CA_GRID_BIPED[0], rows: CA_GRID_BIPED[1], build: charAnimBipedPose,
+  rig: { top: [0.50, 0.03], earL: [0.10, 0.15], earR: [0.75, 0.12], head: [0.46, 0.30], shL: [0.22, 0.52], shR: [0.70, 0.52], belly: [0.47, 0.80], hip: [0.47, 0.86], handL: [0.28, 0.68], handR: [0.72, 0.67], kneeL: [0.38, 0.92], kneeR: [0.57, 0.92], footL: [0.36, 0.97], footR: [0.60, 0.97] },
+  opt: { stride: 0.040, lift: 0.030, armL: 0.25, armR: 0.25, bounce: 0.016, head: 0.85, ear: 0.016, topA: 1.0, sway: 0.010 } });
+caReg('npc_raccoon', { frames: 8, idle: 8, turn: 4, cols: CA_GRID_BIPED[0], rows: CA_GRID_BIPED[1], build: charAnimBipedPose,
+  rig: { earL: [0.12, 0.04], earR: [0.68, 0.04], head: [0.43, 0.30], shL: [0.16, 0.50], shR: [0.72, 0.50], belly: [0.45, 0.70], hip: [0.45, 0.84], handL: [0.34, 0.60], handR: [0.55, 0.62], kneeL: [0.34, 0.90], kneeR: [0.56, 0.90], footL: [0.28, 0.95], footR: [0.62, 0.95], tailB: [0.78, 0.82], tailM: [0.86, 0.86], tailT: [0.95, 0.88], capeL: [0.10, 0.75], capeR: [0.70, 0.75] },
+  opt: { stride: 0.038, lift: 0.028, armL: 0.25, armR: 0.25, bounce: 0.015, head: 0.85, ear: 0.010, tail: 0.55, cape: 0.014, sway: 0.009 } });
+caReg('npc_deer', { frames: 8, idle: 8, turn: 4, cols: CA_GRID_BIPED[0], rows: CA_GRID_BIPED[1], build: charAnimBipedPose,
+  rig: { antL: [0.12, 0.05], antR: [0.56, 0.05], earL: [0.07, 0.16], earR: [0.80, 0.15], head: [0.42, 0.30], shL: [0.30, 0.50], shR: [0.65, 0.50], belly: [0.44, 0.72], hip: [0.44, 0.85], handL: [0.22, 0.72], handR: [0.68, 0.70], kneeL: [0.36, 0.90], kneeR: [0.54, 0.90], footL: [0.33, 0.96], footR: [0.55, 0.96], skirtL: [0.30, 0.85], skirtR: [0.62, 0.85] },
+  opt: { stride: 0.040, lift: 0.030, armL: 0.35, armR: 0.35, bounce: 0.015, head: 0.85, ear: 0.012, skirt: 0.006, sway: 0.009 } });
+caReg('npc_otter', { frames: 8, idle: 8, turn: 4, cols: CA_GRID_BIPED[0], rows: CA_GRID_BIPED[1], build: charAnimBipedPose,
+  rig: { earL: [0.14, 0.16], earR: [0.63, 0.17], head: [0.38, 0.32], shL: [0.16, 0.52], shR: [0.62, 0.52], belly: [0.38, 0.72], hip: [0.38, 0.85], handL: [0.30, 0.60], handR: [0.52, 0.60], kneeL: [0.33, 0.90], kneeR: [0.52, 0.90], footL: [0.32, 0.94], footR: [0.55, 0.95], tailB: [0.68, 0.86], tailM: [0.80, 0.89], tailT: [0.90, 0.90] },
+  opt: { stride: 0.038, lift: 0.028, armL: 0.2, armR: 0.2, bounce: 0.015, head: 0.85, ear: 0.006, tail: 0.45, sway: 0.009 } });
+caReg('npc_swan', { frames: 8, idle: 8, turn: 4, cols: CA_GRID_BIPED[0], rows: CA_GRID_BIPED[1], build: charAnimBipedPose,
+  rig: { top: [0.44, 0.07], head: [0.40, 0.21], shL: [0.30, 0.56], shR: [0.58, 0.58], belly: [0.40, 0.70], hip: [0.40, 0.82], handL: [0.16, 0.66], handR: [0.72, 0.55], kneeL: [0.38, 0.90], kneeR: [0.55, 0.90], footL: [0.38, 0.95], footR: [0.60, 0.95], tailB: [0.18, 0.64], tailM: [0.12, 0.66], tailT: [0.07, 0.69], propR: [0.80, 0.66] },
+  opt: { stride: 0.035, lift: 0.028, armL: 0.4, armR: 0.15, bounce: 0.014, head: 0.8, topA: 1.0, tail: 0.4, sway: 0.008 } });
+caReg('npc_bear', { frames: 8, idle: 8, turn: 4, cols: CA_GRID_BIPED[0], rows: CA_GRID_BIPED[1], build: charAnimBipedPose,
+  rig: { earL: [0.12, 0.05], earR: [0.62, 0.05], head: [0.40, 0.22], shL: [0.10, 0.45], shR: [0.68, 0.42], belly: [0.40, 0.65], hip: [0.40, 0.82], handL: [0.12, 0.62], handR: [0.78, 0.40], kneeL: [0.30, 0.88], kneeR: [0.55, 0.88], footL: [0.25, 0.92], footR: [0.55, 0.92], propR: [0.73, 0.27] },
+  opt: { stride: 0.038, lift: 0.028, armL: 0.25, armR: 0.3, bounce: 0.016, head: 0.85, ear: 0.010, sway: 0.010 } });
+caReg('npc_owl', { frames: 8, idle: 8, turn: 4, cols: CA_GRID_BIPED[0], rows: CA_GRID_BIPED[1], build: charAnimBipedPose,
+  rig: { earL: [0.20, 0.03], earR: [0.78, 0.03], head: [0.48, 0.28], shL: [0.22, 0.56], shR: [0.78, 0.56], belly: [0.48, 0.75], hip: [0.48, 0.84], handL: [0.22, 0.66], handR: [0.85, 0.66], kneeL: [0.42, 0.90], kneeR: [0.60, 0.90], footL: [0.38, 0.95], footR: [0.62, 0.95], propL: [0.28, 0.66] },
+  opt: { stride: 0.032, lift: 0.025, armL: 0.2, armR: 0.35, bounce: 0.016, head: 0.9, ear: 0.008, sway: 0.009 } });
+caReg('npc_frog', { frames: 8, idle: 8, turn: 4, cols: CA_GRID_BIPED[0], rows: CA_GRID_BIPED[1], build: charAnimBipedPose,
+  rig: { top: [0.43, 0.07], head: [0.40, 0.28], shL: [0.16, 0.55], shR: [0.62, 0.55], belly: [0.40, 0.73], hip: [0.40, 0.85], handL: [0.20, 0.72], handR: [0.55, 0.72], kneeL: [0.32, 0.90], kneeR: [0.52, 0.90], footL: [0.30, 0.95], footR: [0.55, 0.96], propR: [0.68, 0.66] },
+  opt: { stride: 0.038, lift: 0.028, armL: 0.3, armR: 0.2, bounce: 0.015, head: 0.85, topA: 0.9, sway: 0.009 } });
+caReg('npc_sheep', { frames: 8, idle: 8, turn: 4, cols: CA_GRID_BIPED[0], rows: CA_GRID_BIPED[1], build: charAnimBipedPose,
+  rig: { top: [0.42, 0.08], earL: [0.12, 0.25], earR: [0.82, 0.25], bow: [0.75, 0.10], head: [0.40, 0.32], shL: [0.20, 0.52], shR: [0.66, 0.52], belly: [0.42, 0.72], hip: [0.42, 0.86], handL: [0.35, 0.62], handR: [0.62, 0.62], kneeL: [0.36, 0.92], kneeR: [0.54, 0.92], footL: [0.35, 0.96], footR: [0.57, 0.96] },
+  opt: { stride: 0.035, lift: 0.025, armL: 0.2, armR: 0.2, bounce: 0.016, head: 0.85, ear: 0.008, topA: 1.0, sway: 0.009 } });
+caReg('npc_squirrel', { frames: 8, idle: 8, turn: 4, cols: CA_GRID_BIPED[0], rows: CA_GRID_BIPED[1], build: charAnimBipedPose,
+  rig: { top: [0.35, 0.08], earL: [0.12, 0.13], earR: [0.55, 0.13], head: [0.35, 0.28], shL: [0.14, 0.50], shR: [0.50, 0.50], belly: [0.35, 0.72], hip: [0.35, 0.85], handL: [0.18, 0.62], handR: [0.42, 0.68], kneeL: [0.27, 0.90], kneeR: [0.46, 0.90], footL: [0.25, 0.95], footR: [0.48, 0.95], tailB: [0.62, 0.60], tailM: [0.80, 0.45], tailT: [0.88, 0.30] },
+  opt: { stride: 0.038, lift: 0.028, armL: 0.3, armR: 0.3, bounce: 0.015, head: 0.85, ear: 0.010, topA: 0.9, tail: 0.7, sway: 0.009 } });
+caReg('npc_hedgehog', { frames: 8, idle: 8, turn: 4, cols: CA_GRID_BIPED[0], rows: CA_GRID_BIPED[1], build: charAnimBipedPose,
+  rig: { head: [0.47, 0.35], shL: [0.22, 0.60], shR: [0.74, 0.60], belly: [0.47, 0.76], hip: [0.47, 0.86], handL: [0.35, 0.63], handR: [0.65, 0.62], kneeL: [0.40, 0.92], kneeR: [0.58, 0.92], footL: [0.38, 0.95], footR: [0.64, 0.96] },
+  opt: { stride: 0.035, lift: 0.025, armL: 0.2, armR: 0.2, bounce: 0.016, head: 0.85, sway: 0.009 } });
+
+/* 프레임 세트 캐시 — 조합(색)별 캔버스를 키로 하고, 오래 안 쓴 세트부터 비운다(LRU 상한) */
+const CHAR_ANIM_CACHE = new Map();
+const CHAR_ANIM_MAX_SETS = 36;
+const CHAR_ANIM_HITS = {};   // 검수용: 외형별으로 프레임 세트가 호출된 횟수(플레이어·NPC 공통 경로 증명)
+function charAnimWarpFrame(src, controls, pad, cols, rows, aspect) {
+  const sw = src.naturalWidth || src.width, sh = src.naturalHeight || src.height;
+  const W = sw + pad * 2, H = sh + pad * 2;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = true;
+  if ('imageSmoothingQuality' in g) g.imageSmoothingQuality = 'high';
+  const gw = cols + 1, gh = rows + 1;
+  const vx = new Float32Array(gw * gh), vy = new Float32Array(gw * gh);
+  for (let j = 0; j < gh; j++) {
+    for (let i = 0; i < gw; i++) {
+      const u = i / cols, v = j / rows;
+      let nx = 0, ny = 0, den = 0;
+      for (const cp of controls) {
+        const du = (u - cp[0]) * aspect, dv = v - cp[1];
+        const w = 1 / (du * du + dv * dv + 0.0012);
+        const ww = w * w;
+        nx += ww * cp[2]; ny += ww * cp[3]; den += ww;
+      }
+      const dx = den ? nx / den : 0, dy = den ? ny / den : 0;
+      vx[j * gw + i] = pad + u * sw + dx * sh;
+      vy[j * gw + i] = pad + v * sh + dy * sh;
+    }
+  }
+  const tri = (x1, y1, x2, y2, x3, y3, X1, Y1, X2, Y2, X3, Y3) => {
+    const cx = (X1 + X2 + X3) / 3, cy = (Y1 + Y2 + Y3) / 3, ex = 0.6;
+    const ax = X1 + (X1 - cx) / (Math.hypot(X1 - cx, Y1 - cy) || 1) * ex, ay = Y1 + (Y1 - cy) / (Math.hypot(X1 - cx, Y1 - cy) || 1) * ex;
+    const bx = X2 + (X2 - cx) / (Math.hypot(X2 - cx, Y2 - cy) || 1) * ex, by = Y2 + (Y2 - cy) / (Math.hypot(X2 - cx, Y2 - cy) || 1) * ex;
+    const qx = X3 + (X3 - cx) / (Math.hypot(X3 - cx, Y3 - cy) || 1) * ex, qy = Y3 + (Y3 - cy) / (Math.hypot(X3 - cx, Y3 - cy) || 1) * ex;
+    const den = (x2 - x1) * (y3 - y1) - (x3 - x1) * (y2 - y1);
+    if (Math.abs(den) < 1e-7) return;
+    g.save();
+    g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.lineTo(qx, qy); g.closePath(); g.clip();
+    const A = ((X2 - X1) * (y3 - y1) - (X3 - X1) * (y2 - y1)) / den;
+    const C = ((X3 - X1) * (x2 - x1) - (X2 - X1) * (x3 - x1)) / den;
+    const B = ((Y2 - Y1) * (y3 - y1) - (Y3 - Y1) * (y2 - y1)) / den;
+    const D = ((Y3 - Y1) * (x2 - x1) - (Y2 - Y1) * (x3 - x1)) / den;
+    const E = X1 - A * x1 - C * y1, F = Y1 - B * x1 - D * y1;
+    g.setTransform(A, B, C, D, E, F);
+    g.drawImage(src, 0, 0, sw, sh);
+    g.restore();
+  };
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < cols; i++) {
+      const sx0 = i / cols * sw, sy0 = j / rows * sh, sx1 = (i + 1) / cols * sw, sy1 = (j + 1) / rows * sh;
+      const k00 = j * gw + i, k10 = k00 + 1, k01 = k00 + gw, k11 = k01 + 1;
+      tri(sx0, sy0, sx1, sy0, sx0, sy1, vx[k00], vy[k00], vx[k10], vy[k10], vx[k01], vy[k01]);
+      tri(sx1, sy0, sx1, sy1, sx0, sy1, vx[k10], vy[k10], vx[k11], vy[k11], vx[k01], vy[k01]);
+    }
+  }
+  return c;
+}
+function charAnimBuild(src, def) {
+  const sw = src.naturalWidth || src.width, sh = src.naturalHeight || src.height;
+  const cols = def.cols || 5, rows = def.rows || 7, aspect = sh ? sw / sh : 1;
+  const ctl = (mode, n) => { const a = []; for (let i = 0; i < n; i++) a.push(def.build(mode, i, n, def.rig, def.opt)); return a; };
+  const walkC = ctl('walk', def.frames), idleC = ctl('idle', def.idle), turnC = ctl('turn', def.turn);
+  // 프레임 여백(pad): 어떤 프레임에서도 그림이 잘리지 않도록 최대 변위만큼 넉넉히 잡는다 (IDW 보간은 점 변위의 볼록 결합 → 최대 변위가 상한)
+  let maxD = 0;
+  for (const arr of [walkC, idleC, turnC]) for (const cs of arr) for (const cp of cs) maxD = Math.max(maxD, Math.abs(cp[2]), Math.abs(cp[3]));
+  const pad = Math.max(3, Math.ceil(maxD * sh) + 2);
+  const mk = (arr) => arr.map(cs => charAnimWarpFrame(src, cs, pad, cols, rows, aspect));
+  return { walk: mk(walkC), idle: mk(idleC), turn: mk(turnC), pad, sw, sh };
+}
+/** NPC 스프라이트(ART 원본·벡터 캔버스) → 높이 132px 작업 캔버스(플레이어 charSprite 와 같은 해상도라 메모리·속도도 같다) */
+const NPC_ANIM_SRC = new WeakMap();
+function charAnimNpcCanvas(src) {
+  let c = NPC_ANIM_SRC.get(src);
+  if (c) return c;
+  const sw = src.naturalWidth || src.width, sh = src.naturalHeight || src.height;
+  if (!sw || !sh) return null;
+  const h = CHAR_WORK_H, w = Math.max(1, Math.round(h * sw / sh));
+  c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = true;
+  if ('imageSmoothingQuality' in g) g.imageSmoothingQuality = 'high';
+  g.drawImage(src, 0, 0, w, h);
+  NPC_ANIM_SRC.set(src, c);
+  return c;
+}
+/** 외형 style(플레이어 style 키) 또는 NPC 스프라이트 이름에 맞는 원본 캔버스·이미지 */
+function charAnimSource(style, cfg) {
+  if (CHAR_STYLE[style]) return charSprite(style, cfg);
+  const a = ART[style];
+  if (a && a.ready) { const info = artDrawInfo(style); return info ? charAnimNpcCanvas(info.src) : null; }
+  return null;
+}
+/** style 이 CHAR_ANIM 에 있으면 멀티프레임 세트를, 없으면 null 을 돌려준다 */
+function charAnimFrames(style, cfg) {
+  const def = CHAR_ANIM[style];
+  if (!def) return null;
+  CHAR_ANIM_HITS[style] = (CHAR_ANIM_HITS[style] || 0) + 1;
+  const src = charAnimSource(style, cfg);
+  if (!src) return null;
+  let set = CHAR_ANIM_CACHE.get(src);
+  if (set) { CHAR_ANIM_CACHE.delete(src); CHAR_ANIM_CACHE.set(src, set); return set; }   // LRU: 최근 사용으로 이동
+  set = charAnimBuild(src, def);
+  CHAR_ANIM_CACHE.set(src, set);
+  while (CHAR_ANIM_CACHE.size > CHAR_ANIM_MAX_SETS) CHAR_ANIM_CACHE.delete(CHAR_ANIM_CACHE.keys().next().value);
+  return set;
+}
 /** 걷기 스프라이트 — 이미지를 부위별로 자르지 않고 통째로 그린다(이음새 없음).
  *  · 걷기: 걸음 위상(phase)에 맞춘 부드러운 상하 바운스 + 착지 순간 스쿼시&스트레치(발바닥 기준)
  *          + 번갈아 딛는 발 쪽으로 살짝 옮겨가는 무게 이동(좌우 스웨이) + 몸 기울기, 그리고 진행 방향으로 아주 살짝 기움.
@@ -1382,6 +1863,8 @@ function drawWalkSprite(g, img, w, h, sx, sy, opt = {}) {
   const turn = opt.turn == null ? 1 : clamp(opt.turn, 0.5, 1);   // 방향을 바꿀 때 살짝 좁아졌다 펴지는 관성
   const sit = !!opt.sit;
   const actLean = opt.actionLean || 0;
+  const anim = opt.anim || null;                              // 파일럿 멀티프레임 세트(있으면 프레임으로 그린다)
+  const useFrames = !!anim && !sit;
   const legFrac = 0.28;                                    // 아래 28% = 다리 구간, 위 72% = 상체 (흔들림 축·탄성 기준)
   const legH = Math.max(5, h * legFrac);
   const upH = h - legH;                                    // 허리 위 상체 높이 — 바운스 탄성의 기준
@@ -1413,24 +1896,41 @@ function drawWalkSprite(g, img, w, h, sx, sy, opt = {}) {
   if (!img || !iw || !ih) return;
 
   // 2) 걷기 자세 — 통째로 그리되 발바닥을 축으로: 무게 이동(좌우) · 상하 바운스 · 기울기 · 스쿼시&스트레치
-  const bounce = moving ? lift * upH * 0.042 : 0;          // 다리가 교차하는 꼭대기에서 살짝 떠오른다
-  const swayX = moving ? stride * w * 0.045 : 0;           // 딛는 발 쪽으로 몸무게가 살짝 실린다
-  const lean = moving ? stride * 0.052 + 0.03 : 0;         // 좌우로 살짝 기울며 + 진행 방향으로 아주 살짝 기움
-  const idleTilt = rest ? lookA * 0.5 - stretch * 0.04 : 0;  // 두리번(살짝 기울기) · 기지개(뒤로 젖히기)
-  const sqX = (moving ? 1 + contact * 0.03 - lift * 0.012 : 1) * (stretch ? 1 - stretch * 0.014 : 1);
-  const sqY = (moving ? 1 - contact * 0.045 + lift * 0.02 : 1) * (1 + breath + stretch * 0.04);
-  const bulge = 1 + (1 - turn) * 0.25;                     // 방향 전환 순간 가로로 좁아진 만큼 세로로 살짝 늘어난다
+  const bounce = moving && !useFrames ? lift * upH * 0.042 : 0;          // 다리가 교차하는 꼭대기에서 살짝 떠오른다
+  const swayX = moving && !useFrames ? stride * w * 0.045 : 0;           // 딛는 발 쪽으로 몸무게가 살짝 실린다
+  const lean = useFrames ? 0.018 : (moving ? stride * 0.052 + 0.03 : 0); // 좌우로 살짝 기울며 + 진행 방향으로 아주 살짝 기움
+  const idleTilt = useFrames ? 0 : (rest ? lookA * 0.5 - stretch * 0.04 : 0);  // 두리번(살짝 기울기) · 기지개(뒤로 젖히기)
+  const sqX = useFrames ? 1 : (moving ? 1 + contact * 0.03 - lift * 0.012 : 1) * (stretch ? 1 - stretch * 0.014 : 1);
+  const sqY = useFrames ? 1 : (moving ? 1 - contact * 0.045 + lift * 0.02 : 1) * (1 + breath + stretch * 0.04);
+  const bulge = useFrames ? 1 : 1 + (1 - turn) * 0.25;     // 방향 전환 순간 가로로 좁아진 만큼 세로로 살짝 늘어난다
+  // 파일럿 프레임 선택: 방향 전환(150ms) → 걷기 8프레임 → 대기 8프레임
+  let animFrame = null;
+  if (useFrames) {
+    if (turn < 0.994) {
+      const p = clamp((1 - turn) / 0.42, 0, 0.999);
+      animFrame = anim.turn[Math.floor(p * anim.turn.length)];
+    } else if (moving) {
+      const u = (((phase / (Math.PI * 2)) % 1) + 1) % 1;
+      animFrame = anim.walk[Math.floor(u * anim.walk.length) % anim.walk.length];
+    } else {
+      animFrame = anim.idle[Math.floor(idle * 2.4) % anim.idle.length];
+    }
+  }
 
   g.save();
   g.translate(Math.round(sx * 2) / 2, baseY);
   g.scale(flip, 1);
-  g.scale(turn, bulge);
-  g.translate(swayX, -bounce);
+  if (!useFrames) g.scale(turn, bulge);
+  if (!useFrames) g.translate(swayX, -bounce);
   g.translate(0, ankleY);
   g.rotate((moving ? lean : actLean) + idleTilt);
   g.translate(0, -ankleY);
   g.scale(sqX, sqY);
-  if (moving && !sit) {
+  if (useFrames && animFrame) {
+    const kx = w / anim.sw, ky = h / anim.sh;
+    g.drawImage(animFrame, -w / 2 - anim.pad * kx, -h + WALK_TOP_PAD - anim.pad * ky,
+      w + anim.pad * 2 * kx, h + anim.pad * 2 * ky);
+  } else if (moving && !sit) {
     /* 다리 구간 좌/우를 나눠 번갈아 내딛는 걷기 — 상체는 반대 위상으로 살짝 흔들린다 */
     const legTop = ih * (1 - legFrac), overlap = ih * 0.04;
     const swing = w * 0.07, liftPx = h * 0.045;
@@ -1472,7 +1972,8 @@ function drawCharAt(style, cfg, sx, sy, opt = {}) {
     groundShadow(sx, sy + 1, Math.max(8, w * 0.46), Math.max(3.2, w * 0.19), 0.26);
     return h;
   }
-  drawWalkSprite(ctx, spr, w, h, sx, sy + 2, opt);
+  const anim = opt.anim !== undefined ? opt.anim : charAnimFrames(style, cfg);
+  drawWalkSprite(ctx, spr, w, h, sx, sy + 2, anim ? Object.assign({ anim }, opt) : opt);
   return h;
 }
 
@@ -3235,13 +3736,15 @@ function drawScene(ts) {
       // 주민도 같은 걷기 방식 — 상체(위 72%) + 좌우 다리(아래 28%) 번갈아 내딛기, 통째로 뜨지 않는다
       const nFacing = (rp.facing || 1) < 0 ? -1 : 1;
       const nDo = !!(rp.act && rp.act.phase === 'do');
+      // 주민 NPC 도 플레이어와 같은 멀티프레임(걷기 8 · 대기 8 · 전환 4) 메시 워프 세트로 그린다
       drawWalkSprite(ctx, nImg, nInfo ? nInfo.w : artW(n.sprite), nInfo ? nInfo.h : artHeight(n.sprite), o.sx, o.sy + 12 + (nInfo ? nInfo.baseDy : 0), {
         moving: acting ? false : moving, phase, flip: nFacing < 0,
         turn: facingTurn('npc:' + n.id, nFacing, ts),
         sit: nDo && !!rp.act.sit,
         actionLean: nDo ? (rp.act.lean || 0) : 0,
         idle: acting ? ts / 90 : ts / 992 + n.x * 1.1,
-        bob: acting ? -Math.abs(Math.sin(ts / 115 + n.x * 1.7)) * 5 : 0
+        bob: acting ? -Math.abs(Math.sin(ts / 115 + n.x * 1.7)) * 5 : 0,
+        anim: charAnimFrames(n.sprite)
       });
       if (acting) {
         // 박수 치는 손짓(👏) + 반짝이 — 머리 옆·위로 작게 튀어 오른다
@@ -9313,6 +9816,27 @@ function toggleMute() {
   toast(AUDIO.cfg.muted ? '🔇 소리를 껐어요' : '🔊 소리를 켰어요', '');
 }
 
+/* BGM 즉시 정지 공통 규칙 — 뒤로가기·앱 전환·화면 끄기·탭 전환에서 즉시 멈추고,
+   돌아오면 켜 둔 소리 설정대로 다시 재생한다. (안드로이드 껍데기도 pagehide·visibilitychange 를
+   보내고 AUDIO 를 직접 멈추지만, 웹·브라우저에서도 같은 규칙이 지켜지도록 여기서 한 번 더 잠근다) */
+function audioPauseNow() {
+  try { if (AUDIO.el && !AUDIO.el.paused) AUDIO.el.pause(); } catch (e) { /* 무시 */ }
+  try { if (AUDIO.ctx && AUDIO.ctx.state === 'running') AUDIO.ctx.suspend(); } catch (e) { /* 무시 */ }
+  try { if (window.PorongV3UI && window.PorongV3UI.pauseAudio) window.PorongV3UI.pauseAudio(); } catch (e) { /* 무시 */ }
+  try { if (window.FW && FW.sfx && FW.sfx.ctx && FW.sfx.ctx.state === 'running') FW.sfx.ctx.suspend(); } catch (e) { /* 무시 */ }
+}
+function audioResumeIfAllowed() {
+  if (!AUDIO.unlocked) return;
+  try { if (AUDIO.ctx && AUDIO.ctx.state === 'suspended') { const pr = AUDIO.ctx.resume(); if (pr && pr.catch) pr.catch(() => {}); } } catch (e) { /* 무시 */ }
+  try { if (audioShouldPlay()) { audioEnsureBgmEl(); if (AUDIO.el && AUDIO.el.paused) safePlay(AUDIO.el); audioApplyVolumes(); } } catch (e) { /* 무시 */ }
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) audioPauseNow(); else audioResumeIfAllowed(); });
+window.addEventListener('pagehide', audioPauseNow);
+window.addEventListener('beforeunload', audioPauseNow);
+window.addEventListener('blur', audioPauseNow);
+window.addEventListener('focus', audioResumeIfAllowed);
+window.addEventListener('pageshow', audioResumeIfAllowed);
+
 /* ---------- Web Audio 합성 효과음 (외부 파일 없이 즉시 재생) ---------- */
 function sfxTone(o) {
   const ctx = AUDIO.ctx;
@@ -11580,7 +12104,9 @@ window.__porong = {
   buildPhotoPostcardUrl() { try { return buildPhotoPostcard().toDataURL('image/png'); } catch (e) { return null; } },
   /* 🌦️ 날씨·시간대 & 🎵 오디오 검수 훅 */
   get fences() { return FENCE_INFO; },
-  drawWalkSprite, charSprite, drawCharAt, groundShadow,
+  drawWalkSprite, charSprite, drawCharAt, groundShadow, charAnimFrames, CHAR_ANIM,
+  get charAnimHits() { return CHAR_ANIM_HITS; },
+  get charAnimCacheSize() { return CHAR_ANIM_CACHE.size; },
   get terrain() { return terrainCanvas; },
   get RS() { return RS; },
   get env() { return ENV; },

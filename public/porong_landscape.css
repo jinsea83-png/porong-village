@@ -1,25 +1,440 @@
-/* 가로 모바일 전면 정리 — 한 화면, 좌우 재배치, X 버튼 겹침 방지 */
-@media (orientation:landscape) and (max-height:560px){
-  .modal{padding:6px}
-  .modal-card{max-height:calc(100dvh - 12px);width:min(920px,98vw);display:flex;flex-direction:column;overflow:hidden}
-  .modal-card.wide{width:min(980px,98vw)}
-  .mhead{padding:6px 52px 6px 12px;flex:none}
-  .mbody{overflow-y:auto;overflow-x:hidden;min-height:0;scrollbar-gutter:stable}
-  .mfoot{flex:none;padding:6px 12px}
-  .x{position:absolute;top:6px;right:8px;width:40px;height:40px;min-width:40px;z-index:30;display:grid;place-items:center;border-radius:12px}
-  /* 세로로 길던 본문은 좌우 2열로 재배치 */
-  .policy-grid{grid-template-columns:repeat(3,1fr)}
-  .account-fields{flex-direction:row;flex-wrap:wrap}
-  .account-fields input{flex:1 1 180px;min-width:0}
-  .today-loop{flex-wrap:nowrap;overflow-x:auto;max-width:min(72vw,760px);scrollbar-width:none;padding:3px 8px}
-  .today-loop::-webkit-scrollbar{display:none}
-  .today-loop b,.today-loop button{flex:none;white-space:nowrap}
-  .visit-policy-banner{max-width:min(72vw,760px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:3px 10px}
-  .drawer{max-height:calc(100dvh - 16px)}
-  .drawer.right{width:min(360px,44vw)}
-  .drawer.bottom-left{width:min(620px,72vw)}
-  .drawer-head{padding-right:48px}
-  .join-card{max-height:calc(100dvh - 12px);overflow-y:auto;width:min(920px,98vw)}
-  .msg-actions button{min-height:28px;padding:2px 8px}
+/* =========================================================================
+   포롱 온실 마을 — 📱 가로 모바일 전면 정리 (폰 가로 · 세로 폰 강제 90° 가로 공통)
+   -------------------------------------------------------------------------
+   · 적용 범위: (가로 & 높이≤600) 또는 (세로 & 폭≤600 = 강제 가로 회전)
+     → 강제 가로에서는 무대(--sw × --sh)가 90° 돌아 있으므로, 기존 스타일시트와
+       같은 두 조건을 함께 쓴다. (가로 전용 미디어만 쓰면 412×915 에서 빠진다)
+   · 목표
+     1) 주요 모달·팝업은 한 화면 안에 — 세로로 길던 내용은 좌우 열/면으로 재배치
+     2) 모달·드로어의 ✕ 닫기 버튼 겹침·잘림 0 (헤더 오른쪽 자리를 항상 비움)
+     3) HUD(오늘의 마을·방문 정책·이동 탭·날씨 안내) 겹침 0
+     4) 로비: 계정 박스 접힘 버그 수정 + 한 화면 배치 (가입/시작 버튼이 화면 밖으로
+        밀려나던 문제)
+   ========================================================================= */
+@media (orientation: landscape) and (max-height: 600px), (orientation: portrait) and (max-width: 600px) {
+
+  /* ─────────────────────────────── 0. 공통 모달 프레임 ─────────────────────────────── */
+  .modal { padding: 4px; }
+  .modal-card { max-height: calc(var(--sh) - 8px); }
+  .modal-card > .mhead { flex: 0 0 auto; padding: 4px 50px 4px 12px; margin-bottom: 3px; min-height: 36px; }
+  .modal-card > .mhead b { font-size: 17px; gap: 4px; }
+  .modal-card > .mhead .sub { font-size: 12.5px; line-height: 1.2; }
+  /* ✕ 는 헤더 안쪽 오른쪽에 고정 — 헤더가 두 줄로 늘어나도 카드 안, 헤더 안 */
+  .modal-card > .mhead > .x {
+    position: absolute; top: 50%; right: 6px; width: 34px; height: 34px; min-width: 34px;
+    margin: 0; font-size: 16px; transform: translateY(-50%); z-index: 40;
+    display: grid; place-items: center; border-width: 2px; border-radius: 12px;
+  }
+  .modal-card > .mbody { padding: 7px 9px; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+  .modal-card > .mfoot { flex: 0 0 auto; flex-wrap: nowrap; margin-top: 3px; padding: 4px 8px 1px; gap: 6px; }
+  .modal-card > .mfoot .muted,
+  .modal-card > .mfoot .muted.left {
+    flex: 1 1 auto; min-width: 0; margin: 0; white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; font-size: 11.5px; line-height: 1.25;
+  }
+  .modal-card > .mfoot .btn { flex: none; min-height: 28px; padding: 2px 9px; font-size: 12.5px; }
+  .modal-card > .mfoot .btn.tiny { min-height: 26px; padding: 1px 8px; font-size: 11.5px; }
+  .modal .tabs { gap: 4px; margin-bottom: 4px; }
+  .modal .tabs .tab { min-height: 30px; padding: 2px 10px; font-size: 13px; border-radius: 9px; }
+
+  /* 드로어 · 메시지 액션 — 화면 밖으로 넘치지 않고 헤더 ✕ 자리 확보 (675e126 가로 모바일 정리분 유지) */
+  .drawer { max-height: calc(var(--sh) - 16px); }
+  .drawer.right { width: min(360px, calc(var(--sw) * 0.44)); }
+  .drawer.bottom-left { width: min(620px, calc(var(--sw) * 0.72)); }
+  .drawer-head { padding-right: 48px; }
+  .msg-actions button { min-height: 28px; padding: 2px 8px; }
+
+  /* ─────────────────────────────── 1. 로비 (#joinScreen) ─────────────────────────────── */
+  #joinScreen.join { padding: 4px; }
+  #joinScreen .join-card { width: min(940px, 100%); max-height: calc(var(--sh) - 8px); }
+  #joinScreen .join-body {
+    grid-template-columns: minmax(0, .86fr) minmax(0, 1.14fr);
+    grid-template-rows: auto auto auto auto;
+    grid-template-areas:
+      "showcase customize"
+      "showcase account"
+      "showcase error"
+      "showcase submit";
+    column-gap: 12px; row-gap: 4px;
+    padding: 4px 10px 5px;
+    align-items: start;
+  }
+  #joinScreen .lobby-showcase { grid-area: showcase; align-self: start; }
+  #joinScreen .lobby-customize { grid-area: customize; align-self: start; }
+  #joinScreen #accountBox { grid-area: account; margin: 0; align-self: start; min-width: 0; }
+  #joinScreen #joinErr { grid-area: error; margin: 0; }
+  #joinScreen #joinBtn { grid-area: submit; min-height: 36px; font-size: 17px; border-radius: 11px; }
+  #joinScreen .join-note { grid-area: submit; display: none; }
+
+  /* 🔐 계정으로 이어하기 — details 가 닫혀 있으면 내용을 접는다.
+     (a7901e1 의 .account-fields{display:flex} 가 UA 의 details 접힘 규칙을 덮어써서
+      닫힌 상태에서도 입력칸이 펼쳐져 로비 절반을 차지하던 버그 수정) */
+  #joinScreen #accountBox:not([open]) > .account-fields { display: none; }
+  #joinScreen #accountBox > summary {
+    display: flex; align-items: center; gap: 4px; cursor: pointer; list-style: none;
+    padding: 3px 9px; border-radius: 9px; border: 1.5px dashed #c99a52;
+    background: rgba(255, 255, 255, .6); color: #4c2f17; font-size: 12.5px; font-weight: 800;
+  }
+  #joinScreen #accountBox > summary::-webkit-details-marker { display: none; }
+  #joinScreen #accountBox > summary::before { content: '▸'; font-size: 11px; line-height: 1; }
+  #joinScreen #accountBox[open] > summary::before { content: '▾'; }
+  #joinScreen #accountBox > summary small { margin-left: auto; font-size: 10.5px; font-weight: 700; color: #7a5430; white-space: nowrap; }
+  #joinScreen #accountBox .account-fields { flex-direction: row; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+  #joinScreen #accountBox .account-fields input { flex: 1 1 130px; min-width: 0; padding: 4px 8px; font-size: 12px; border-radius: 8px; }
+  #joinScreen #accountBox .account-fields .btn { flex: 1 1 120px; min-height: 28px; padding: 2px 8px; font-size: 12px; }
+  #joinScreen #accountBox .account-fields .hint { flex: 1 0 100%; margin: 0; font-size: 10px; line-height: 1.25; }
+
+  /* ─────────────────────────────── 2. 게임 HUD ─────────────────────────────── */
+  #topLeft { top: 6px; left: 6px; gap: 4px; }
+  #todayLoop { margin-top: 4px; padding: 3px 7px; gap: 4px; font-size: 11.5px; max-width: min(760px, calc(var(--sw) - 372px)); flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  #todayLoop::-webkit-scrollbar { display: none; }
+  #todayLoop b, #todayLoop button { flex: none; white-space: nowrap; }
+  #todayLoop button { padding: 2px 8px; font-size: 11.5px; }
+  #visitPolicyBanner { margin-top: 0; padding: 3px 9px; font-size: 11.5px; max-width: min(760px, calc(var(--sw) - 372px)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* 하단 중앙: 이동 탭 · 날씨 안내를 코너 버튼 위로 올려 겹침 0 */
+  #placeBar { top: auto; bottom: 88px; left: 50%; transform: translateX(-50%); max-width: min(560px, calc(100% - 300px)); }
+  #placeBar .place-btn { min-height: 34px; padding: 3px 9px; font-size: 14px; }
+
+  /* 날씨 안내는 한 줄 슬림 바 — 튜토리얼 카드·모달·드로어가 떠 있을 땐 숨긴다 */
+  .weather-prompt {
+    bottom: 136px; flex-wrap: nowrap; align-items: center; gap: 5px;
+    padding: 4px 7px; border-radius: 12px; border-width: 2px;
+    max-width: min(420px, calc(100% - 340px));
+  }
+  .weather-prompt .wp-ico { font-size: 17px; }
+  .weather-prompt .wp-txt { min-width: 0; flex: 1 1 auto; }
+  .weather-prompt .wp-txt b { font-size: 11.5px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .weather-prompt .wp-txt small { display: none; }
+  .weather-prompt .wp-btns { flex: none; flex-wrap: nowrap; gap: 3px; }
+  .weather-prompt .btn { min-height: 26px; padding: 1px 7px; font-size: 11px; white-space: nowrap; }
+  body:has(.modal.open) #weatherPrompt,
+  body:has(.drawer.open) #weatherPrompt,
+  body:has(#ptGuide:not(.hidden)) #weatherPrompt,
+  body:has(#tutorial:not(.hidden)) #weatherPrompt { display: none !important; }
+
+  /* ─────────────────────────────── 3. ⚙️ 설정 ─────────────────────────────── */
+  /* 🔗 친구·언어 탭: 친구 코드 / 방문 정책 / 계정 연결 / 채팅 언어 4장을 좌우 2열로 */
+  #mSettings .set-pane[data-pane="friend"] {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 5px; align-content: start;
+  }
+  #mSettings .set-pane[data-pane="friend"] > .set-card { margin: 0; }
+  #mSettings .set-pane[data-pane="friend"] .policy-grid { gap: 4px; }
+  #mSettings .set-pane[data-pane="friend"] .policy-grid button { padding: 4px 2px; font-size: 11.5px; border-radius: 9px; gap: 0; }
+  #mSettings .set-pane[data-pane="friend"] .policy-grid button small { font-size: 9.5px; }
+  #mSettings .set-pane[data-pane="friend"] .hint { font-size: 10px; line-height: 1.25; margin-top: 3px; }
+  #mSettings .set-pane[data-pane="friend"] .account-fields { flex-direction: row; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  #mSettings .set-pane[data-pane="friend"] .account-fields input { flex: 1 1 130px; min-width: 0; padding: 3px 7px; font-size: 11.5px; border-radius: 7px; }
+  #mSettings .set-pane[data-pane="friend"] .account-fields .btn { flex: 1 1 100%; min-height: 25px; padding: 2px 8px; font-size: 11px; }
+  #mSettings .set-pane[data-pane="friend"] .friend-code-box { flex-wrap: nowrap; }
+
+  /* ─────────────────────────────── 4. 모달별 좌우 재배치 ─────────────────────────────── */
+
+  /* 🏅 명성 현황 — 왼쪽: 현재 등급·점수 얻는 법 / 오른쪽: 10단계 로드맵 2열 */
+  #mReputation .modal-card { width: min(900px, calc(var(--sw) - 8px)); }
+  #repBody {
+    display: grid; grid-template-columns: minmax(0, 230px) minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr; gap: 4px 9px; align-items: start;
+  }
+  #repBody > .rep-hero { grid-column: 1; grid-row: 1; margin: 0; padding: 5px 7px; gap: 6px; border-radius: 12px; border-width: 2px; }
+  #repBody > .rep-hero .rep-seal { width: 34px; height: 34px; font-size: 18px; }
+  #repBody > .rep-hero-main b { font-size: 14px; }
+  #repBody > .rep-hero-main span { font-size: 11px; }
+  #repBody > .rep-hero .rep-bar { height: 8px; margin-top: 1px; }
+  #repBody > .rep-hero-main span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #repBody > .sec-title:nth-child(2) { grid-column: 2; grid-row: 1; margin: 0; font-size: 13px; line-height: 1.3; }
+  #repBody > .sec-title:nth-child(4) { grid-column: 1; grid-row: 2; margin: 2px 0 0; font-size: 12.5px; }
+  #repBody > #repRoadmap {
+    grid-column: 2; grid-row: 2 / span 2; display: grid; grid-template-columns: 1fr 1fr;
+    gap: 3px; margin: 0;
+  }
+  #repBody > .rep-earn-grid { grid-column: 1; grid-row: 3; align-content: start; gap: 3px; }
+  #repBody .rep-lv-row { padding: 2px 5px; gap: 4px; border-radius: 9px; border-width: 1.5px; flex-wrap: nowrap; }
+  #repBody .rep-lv-row .rl-badge { min-width: 40px; font-size: 11px; padding: 1px 4px; }
+  #repBody .rl-main { flex: 1 1 auto; }
+  #repBody .rl-main b { font-size: 12px; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #repBody .rl-main small { font-size: 9.8px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #repBody .rl-reward { font-size: 9.8px; padding: 1px 5px; border-radius: 7px; white-space: nowrap; }
+  #repBody .rep-earn-chip { font-size: 10.5px; padding: 1px 6px; border-radius: 999px; }
+
+  /* 🏛 마을회관 — 소식: 축제·파티 좌우 2열 + 소식 2열 / 놀러가기·방명록도 2열 */
+  #mTownhall .modal-card { width: min(900px, calc(var(--sw) - 8px)); }
+  #thNewsPane {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 4px 7px; align-items: start;
+  }
+  #thNewsPane > #thFest { grid-column: 1; margin: 0; }
+  #thNewsPane > .th-party { grid-column: 2; margin: 0; }
+  #thNewsPane > #thSummary { grid-column: 1 / -1; margin: 0; }
+  #thNewsPane > #thNews { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 3px 6px; }
+  #thNewsPane .th-fest { padding: 4px 6px; gap: 4px; border-radius: 11px; }
+  #thNewsPane .th-fest-txt { flex: 1 1 100%; min-width: 0; }
+  #thNewsPane .th-fest { flex-wrap: wrap; }
+  #thNewsPane .th-fest-txt b { font-size: 13px; }
+  #thNewsPane .th-fest-txt small { font-size: 10px; line-height: 1.25; }
+  #thNewsPane .th-party { padding: 4px 6px; gap: 4px; border-radius: 11px; }
+  #thNewsPane .th-party-txt { flex: 1 1 100%; min-width: 0; }
+  #thNewsPane .th-party { flex-wrap: wrap; }
+  #thNewsPane .th-party-txt b { font-size: 13px; }
+  #thNewsPane .th-party-txt small { font-size: 10px; }
+  #thNewsPane .th-cost { font-size: 10.5px; padding: 1px 6px; }
+  #thNewsPane .th-fest .btn, #thNewsPane .th-party .btn { min-height: 26px; padding: 1px 8px; font-size: 11px; }
+  #thNewsPane .th-chip { font-size: 11px; padding: 1px 6px; }
+  #thNewsPane .th-news-row { padding: 2px 6px; gap: 5px; border-radius: 8px; }
+  #thNewsPane .th-emoji { font-size: 15px; }
+  #thNewsPane .th-text { font-size: 11.5px; line-height: 1.25; }
+  #thNewsPane .th-time { font-size: 9.5px; }
+  #mTownhall #thVisitPane:not(.hidden), #mTownhall #thGuestPane:not(.hidden) { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 8px; align-items: start; }
+  #mTownhall #thVisitPane .visit-box { grid-column: 1 / -1; margin: 0; padding: 5px 8px; border-radius: 11px; }
+  #mTownhall #thVisitPane .visit-box .vb-title { font-size: 13px; }
+  #mTownhall #thVisitPane .visit-box p { font-size: 11px; margin: 2px 0 4px; line-height: 1.3; }
+  #mTownhall #thVisitPane .visit-row { gap: 5px; flex-wrap: nowrap; }
+  #mTownhall #thVisitPane .visit-row input { min-height: 30px; padding: 2px 8px; font-size: 15px; border-radius: 8px; }
+  #mTownhall #thVisitPane .visit-row .btn { min-height: 30px; font-size: 12px; padding: 2px 10px; }
+  #mTownhall #thVisitPane #visitMsg { margin-top: 2px; font-size: 10.5px; min-height: 0; }
+  #mTownhall #thVisitPane .sec-title { grid-column: 1 / -1; margin: 1px 0 0; font-size: 12.5px; }
+  #mTownhall #thVisitPane .visit-neighbors { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+  #mTownhall #thVisitPane .visit-neighbor { padding: 3px 6px; gap: 5px; border-radius: 9px; border-width: 1.5px; }
+  #mTownhall #thVisitPane .visit-neighbor .vn-portrait { width: 24px; height: 28px; }
+  #mTownhall #thVisitPane .visit-neighbor b { font-size: 12px; }
+  #mTownhall #thVisitPane .visit-neighbor small { font-size: 10px; }
+  #mTownhall #thVisitPane .visit-neighbor .btn { min-height: 26px; padding: 1px 7px; font-size: 11px; }
+  #mTownhall #thGuestPane .th-guest-head, #mTownhall #thGuestPane .th-guest-list { grid-column: 1 / -1; }
+
+  /* 🧺 오늘의 시세 & 가판대 — 시세 4열, 가판대 좌우 2열 */
+  #mMarket .modal-card { width: min(900px, calc(var(--sw) - 8px)); }
+  #mMarket .market-trend { margin-bottom: 4px; gap: 5px; }
+  #mMarket .mt-card { padding: 4px 8px; min-height: 0; }
+  #mMarket .mt-card .mt-em { font-size: 18px; }
+  #mMarket .mt-card b { font-size: 13px; }
+  #mMarket .mt-card small { font-size: 11px; }
+  #mMarket .mt-card .mt-mult { font-size: 14px; padding: 0 6px; }
+  #mMarket .market-grid { grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 3px; }
+  #mMarket .mk-sec { font-size: 12px; margin: 3px 0 1px; }
+  #mMarket .mk-item { padding: 1px 4px; gap: 3px; border-radius: 8px; border-width: 1.5px; }
+  #mMarket .mk-item .mk-em { font-size: 16px; width: 18px; }
+  #mMarket .mk-item .mk-txt b { font-size: 11px; }
+  #mMarket .mk-item .mk-txt small { font-size: 9px; }
+  #mMarket .mk-item .mk-price { font-size: 11px; }
+  #mMarket .mk-item .mk-sell { min-height: 20px; padding: 0 4px; font-size: 10px; }
+  #marketStallPane { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-items: start; }
+  #marketStallPane > .stall-box { margin: 0; padding: 5px 6px; border-radius: 10px; }
+  #marketStallPane .stall-head { margin-bottom: 3px; gap: 4px; }
+  #marketStallPane .stall-head b { font-size: 13px; }
+  #marketStallPane .stall-head .muted { font-size: 10px; }
+  #marketStallPane .stall-inv-grid { gap: 3px; max-height: 96px; margin-bottom: 4px; }
+  #marketStallPane .stall-inv-btn { min-height: 26px; padding: 2px 5px; font-size: 11px; gap: 3px; }
+  #marketStallPane .stall-row { padding: 3px 5px; gap: 4px; }
+  #marketStallPane .stall-row .st-em { font-size: 17px; }
+  #marketStallPane .stall-row .st-info b { font-size: 11.5px; }
+  #marketStallPane .stall-row .st-info small { font-size: 10px; }
+  #marketStallPane .qty-row { gap: 3px; font-size: 11px; }
+  #marketStallPane .qty-row .btn { min-height: 24px; padding: 1px 6px; font-size: 11px; }
+  #marketStallPane #stallListBtn { min-height: 28px; font-size: 12px; }
+
+  /* 🎨 광장 벽화 — 왼쪽: 캔버스 / 오른쪽: 주제·팔레트·앨범 */
+  #mMural .modal-card { width: min(900px, calc(var(--sw) - 8px)); }
+  #muralBody {
+    display: grid; grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "stage top" "stage palette" "stage album";
+    gap: 4px 9px; align-items: start;
+  }
+  #muralBody > #muralTop { grid-area: top; margin: 0; flex-direction: column; align-items: stretch; gap: 3px; }
+  #muralBody > .mural-stage { grid-area: stage; margin: 0; }
+  #muralBody > #muralPalette { grid-area: palette; margin: 0; justify-content: flex-start; gap: 3px; }
+  #muralBody > #muralAlbum { grid-area: album; margin: 0; padding-top: 3px; }
+  #muralBody #muralCanvas { width: auto; height: min(230px, calc(var(--sh) - 132px)); max-width: 100%; aspect-ratio: 16 / 10; }
+  #muralBody .mu-theme { padding: 3px 6px; min-width: 0; }
+  #muralBody .mu-theme b { font-size: 12.5px; }
+  #muralBody .mu-theme small { font-size: 10px; line-height: 1.25; }
+  #muralBody .mu-stats { font-size: 11px; gap: 3px; }
+  #muralBody .mu-stats span { padding: 1px 6px; }
+  #muralBody .mu-color { width: 24px; height: 24px; border-radius: 7px; border-width: 2px; }
+  #muralBody .mu-alb-head { font-size: 12px; }
+  #muralBody .mu-alb-head small { font-size: 10px; }
+  #muralBody .mu-alb-list { padding-top: 3px; }
+  #muralBody p.muted { font-size: 11px; margin: 2px 0 0; }
+
+  /* 📖 포롱 도감 — 왼쪽: 낚싯대·보관함 / 오른쪽: 물고기 도감 격자 (설명은 접고 이름·등급만) */
+  #mNature .modal-card { width: min(900px, calc(var(--sw) - 8px)); }
+  #natureFishPane { display: grid; grid-template-columns: 176px minmax(0, 1fr); gap: 5px 7px; align-items: start; }
+  #natureFishPane .fish-top { display: flex; flex-direction: column; gap: 3px; margin: 0; grid-template-columns: none; }
+  #natureFishPane .rod-box { padding: 4px 6px; border-radius: 9px; }
+  #natureFishPane .rod-line { gap: 4px; }
+  #natureFishPane .rod-line b { font-size: 11.5px; }
+  #natureFishPane .rod-box small.muted { font-size: 9.5px; line-height: 1.2; display: none; }
+  #natureFishPane .fish-stats { font-size: 10px; gap: 2px 6px; margin-top: 2px; }
+  #natureFishPane .fish-bag { padding: 4px 6px; border-radius: 9px; }
+  #natureFishPane .fish-bag .fb-head { gap: 3px; }
+  #natureFishPane .fish-bag .fb-head b { font-size: 12px; }
+  #natureFishPane .fish-bag .fb-head small { display: none; }
+  #natureFishPane .fish-bag-empty { font-size: 9.5px; margin: 2px 0 0; line-height: 1.25; }
+  #natureFishPane .fish-bag-list { max-height: 96px; }
+  #natureFishPane .fish-bag-row { font-size: 10px; padding: 1px 4px; gap: 3px; }
+  #natureFishPane .fish-bag-row .fb-emoji { font-size: 13px; }
+  #natureFishPane .fish-bag-row .btn { min-height: 20px; font-size: 9.5px; padding: 0 4px; }
+  #natureFishPane .fish-grid { grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 2px; }
+  #natureFishPane .fish-card { min-height: 0; padding: 1px 2px; gap: 0; border-width: 1.5px; border-radius: 7px; align-items: center; justify-content: center; text-align: center; }
+  #natureFishPane .fish-card .fc-emoji { font-size: 14px; }
+  #natureFishPane .fish-card .fc-name { font-size: 9.5px; line-height: 1.1; }
+  #natureFishPane .fish-card .fc-rarity { font-size: 8.5px; line-height: 1.1; }
+  #natureFishPane .fish-card .fc-cond,
+  #natureFishPane .fish-card .fc-rec { display: none; }
+  #natureCreaturePane .cr-top { margin-bottom: 3px; }
+  #natureCreaturePane .cr-top b { font-size: 12.5px; }
+  #natureCreaturePane .cr-top small { display: none; }
+  #natureCreaturePane .cr-grid { grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 2px; }
+  #natureCreaturePane .cr-card { min-height: 0; padding: 1px 2px; gap: 0; border-width: 1.5px; border-radius: 7px; align-items: center; justify-content: center; text-align: center; }
+  #natureCreaturePane .cr-card .cr-emoji { font-size: 14px; }
+  #natureCreaturePane .cr-card .cr-name { font-size: 9.5px; line-height: 1.1; }
+  #natureCreaturePane .cr-card .cr-rarity { font-size: 8.5px; line-height: 1.1; }
+  #natureCreaturePane .cr-card .cr-cond,
+  #natureCreaturePane .cr-card .cr-rec { display: none; }
+
+  /* 👤 내 캐릭터 — 헤더 오른쪽 ✕ 자리 확보(다른 테마 규칙이 padding 을 덮어쓰지 않게) */
+  #mMe .mhead, .me-card .mhead { padding-right: 46px; }
+  #mMe .mbody { padding: 5px 8px; }
+  #mMe .me-card .divider { margin: 3px 0; }
+  #mMe .me-card .pet-card { padding: 2px 4px; }
+  #mMe .me-card .pet-card img { width: 28px; height: 32px; }
+  #mMe .me-card .pet-card .btn { min-height: 22px; margin-top: 1px; }
+
+  /* 🎵 가든 비트 · 🏗 랜드마크 · ✉ 소식꾼 — 여백 압축 */
+  #mBeat .mbody, #mLandmark .mbody, #mScout .mbody { padding: 5px 8px; }
+  #mBeat .bi-head { margin-bottom: 4px; }
+  #mBeat .bi-info { margin-bottom: 4px; }
+  #mScout .field { margin-bottom: 5px; }
+
+  /* 🧪 미션·온실 등 기존 검수 통과 모달의 푸터 한 줄 유지 */
+  #mGreenhouse .mfoot, #mMission .mfoot { padding-top: 3px; }
 }
-html.forced-landscape .modal-card{max-height:calc(100vw - 12px)}
+
+/* ─────────────────────────────── 5. 초저높이(≤430): 740×360·844×390·412×915 포함 ─────────────────────────────── */
+@media (orientation: landscape) and (max-height: 430px), (orientation: portrait) and (max-width: 430px) {
+  .modal-card > .mhead { min-height: 32px; padding: 3px 46px 3px 10px; }
+  .modal-card > .mhead b { font-size: 15.5px; }
+  .modal-card > .mhead .sub { font-size: 11.5px; }
+  .modal-card > .mhead > .x { width: 30px; height: 30px; min-width: 30px; font-size: 14.5px; right: 5px; }
+  .modal-card > .mbody { padding: 5px 7px; }
+  .modal-card > .mfoot { padding: 3px 7px 0; }
+  .modal-card > .mfoot .muted { font-size: 10.5px; }
+  .modal-card > .mfoot .btn { min-height: 26px; font-size: 11.5px; padding: 1px 8px; }
+  .modal-card > .mfoot .btn.tiny { min-height: 24px; font-size: 10.5px; }
+  .modal .tabs .tab { min-height: 27px; font-size: 12px; padding: 1px 8px; }
+
+  /* 로비: 높이 360 에서도 시작 버튼까지 한 화면 */
+  #joinScreen .join-body { row-gap: 3px; }
+  #joinScreen #joinBtn { min-height: 32px; font-size: 15.5px; }
+  #joinScreen #accountBox > summary { padding: 2px 8px; font-size: 11.5px; }
+  #joinScreen #accountBox .account-fields .hint { display: none; }
+  #joinScreen #accountBox .account-fields { flex-wrap: nowrap; gap: 3px; }
+  #joinScreen #accountBox .account-fields input { flex: 1 1 0; min-width: 0; padding: 2px 5px; font-size: 10.5px; }
+  #joinScreen #accountBox .account-fields .btn { flex: 0 0 auto; min-height: 24px; padding: 2px 6px; font-size: 10.5px; white-space: nowrap; }
+  #joinScreen .lobby-stage { height: 112px; }
+  #joinScreen #lobbyAvatarPreview { width: 84px; height: 96px; }
+  #joinScreen #joinPreview { width: 76px; height: 86px; }
+  #joinScreen .style-card { min-height: 54px; }
+  #joinScreen #lobbyDice { min-height: 28px; font-size: 13.5px; }
+
+  /* HUD */
+  #placeBar { bottom: 86px; }
+  .weather-prompt { bottom: 130px; }
+  #todayLoop { font-size: 11px; }
+  #todayLoop button { font-size: 11px; padding: 1px 7px; }
+  #visitPolicyBanner { font-size: 11px; padding: 2px 8px; }
+
+  /* 명성: 좌우 폭을 조금 더 줄이고 행 간격을 조여 한 화면 */
+  #repBody { grid-template-columns: minmax(0, 180px) minmax(0, 1fr); gap: 3px 7px; }
+  #repBody .rep-lv-row { padding: 2px 4px; gap: 3px; }
+  #repBody .rl-main small { font-size: 9px; }
+  #repBody .rl-reward { font-size: 9px; padding: 0 4px; }
+  #repBody .rep-earn-chip { font-size: 9.5px; padding: 1px 5px; }
+  #repBody > .rep-hero { padding: 4px 6px; gap: 4px; }
+  #repBody > .rep-hero-main b { font-size: 12.5px; }
+  #repBody > .rep-hero-main span { font-size: 10px; }
+
+  /* 설정 친구·언어: 카드 안쪽 여백·높이를 더 조여 740×360 에서도 한 화면 */
+  #mSettings .set-pane[data-pane="friend"] { gap: 4px; }
+  #mSettings .set-pane[data-pane="friend"] > .set-card { padding: 4px 6px 5px; }
+  #mSettings .set-pane[data-pane="friend"] .sec-title { margin-bottom: 3px; padding-bottom: 2px; font-size: 11.5px; }
+  #mSettings .set-pane[data-pane="friend"] .policy-grid button { padding: 3px 2px; font-size: 10.5px; }
+  #mSettings .set-pane[data-pane="friend"] .policy-grid button small { font-size: 8.8px; }
+  #mSettings .set-pane[data-pane="friend"] .hint { font-size: 9.3px; }
+  #mSettings .set-pane[data-pane="friend"] .account-fields input { padding: 2px 6px; font-size: 10.8px; min-height: 23px; }
+  #mSettings .set-pane[data-pane="friend"] .account-fields .btn { min-height: 23px; font-size: 10.5px; }
+  #mSettings .set-pane[data-pane="friend"] .friend-code-box { padding: 3px 6px; }
+  #mSettings .set-pane[data-pane="friend"] .fc-txt b { font-size: 13.5px; }
+  #mSettings .set-pane[data-pane="friend"] .fc-txt small { display: none; }
+  #mSettings .set-pane[data-pane="friend"] .set-line > select { min-height: 23px; font-size: 11px; }
+  #mSettings .set-pane[data-pane="friend"] .switch.big { font-size: 10.5px; }
+
+  /* 도감: 빈 보관함 안내는 푸터에 같은 안내가 있어 접고, 높이를 맞춘다 */
+  #natureFishPane .fish-bag-empty { display: none; }
+  #natureFishPane .fish-bag { min-height: 0; }
+  #natureFishPane .rod-box { padding: 3px 5px; }
+  #natureFishPane .fish-grid, #natureCreaturePane .cr-grid { grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); }
+  #natureFishPane .fish-card .fc-emoji, #natureCreaturePane .cr-card .cr-emoji { font-size: 13px; }
+
+  /* 마을회관 · 시세 · 벽화 · 도감 추가 압축 */
+  #thNewsPane { gap: 3px 6px; }
+  #thNewsPane .th-fest, #thNewsPane .th-party { padding: 3px 5px; }
+  #thNewsPane .th-fest .btn, #thNewsPane .th-party .btn { min-height: 24px; padding: 0 7px; font-size: 10.5px; }
+  #thNewsPane .th-fest-txt b, #thNewsPane .th-party-txt b { font-size: 12px; }
+  #thNewsPane .th-fest-txt small, #thNewsPane .th-party-txt small { font-size: 9.5px; }
+  #thNewsPane .th-news-row { padding: 1px 5px; align-items: center; }
+  #thNewsPane .th-text { font-size: 10.8px; }
+  #thNewsPane .th-time { display: none; }
+  #mTownhall #thTabs { margin-bottom: 2px; }
+  #marketStallPane .qty-row { flex-wrap: nowrap; white-space: nowrap; overflow: hidden; font-size: 9.5px; gap: 2px; }
+  #marketStallPane .qty-row .btn { min-height: 22px; padding: 0 5px; font-size: 10px; flex: none; }
+  #mTownhall #thNewsPane > #thSummary .th-chip { font-size: 10.5px; padding: 0 5px; }
+  #mMarket .market-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #muralBody #muralCanvas { height: min(206px, calc(var(--sh) - 122px)); }
+  #natureFishPane { grid-template-columns: 156px minmax(0, 1fr); }
+}
+
+/* ─────────────────────────────── 6. 아주 낮은 가로(≤370): 740×360·360×800 ─────────────────────────────── */
+@media (orientation: landscape) and (max-height: 370px), (orientation: portrait) and (max-width: 370px) {
+  #todayLoop { font-size: 10.5px; padding: 2px 5px; gap: 2px; }
+  #todayLoop button { font-size: 10.5px; padding: 1px 5px; }
+  /* 마을회관: 일정 설명을 접어 한 화면 */
+  #thNewsPane .th-fest-txt small, #thNewsPane .th-party-txt small { display: none; }
+  #thNewsPane .th-news { gap: 2px; }
+  #thNewsPane .th-news-row { border-width: 1px; }
+  #mTownhall #thNewsPane > #thSummary .th-chip { padding: 0 5px; line-height: 1.25; }
+  #thNewsPane .th-fest, #thNewsPane .th-party { padding: 2px 5px; gap: 3px; }
+  /* 가든 비트: 소개 문구를 접고 레인·버튼을 낮춰 시작 버튼까지 한 화면 */
+  #mBeat .bi-head .bi-emoji { display: none; }
+  #mBeat .bi-head small { font-size: 11px; line-height: 1.25; }
+  #mBeat .beat-intro { gap: 3px; }
+  #mBeat .bi-lane { padding: 2px 9px; }
+  #mBeat .bi-lane b { font-size: 18px; }
+  #mBeat .beat-intro .btn.big { min-height: 34px; font-size: 16px; padding: 3px 16px; }
+  #mBeat .beat-intro p.muted { display: none; }
+  /* 가판대: 수량·등록 버튼을 낮춰 한 화면 */
+  #marketStallPane .stall-box { padding: 4px 5px; }
+  #marketStallPane .stall-inv-grid { max-height: 78px; }
+  #marketStallPane .qty-row { font-size: 10px; gap: 2px; }
+  #marketStallPane .qty-row .btn { min-height: 22px; padding: 0 5px; font-size: 10px; }
+  #marketStallPane #stallListBtn { min-height: 26px; font-size: 11px; }
+  #mTownhall .mbody { padding-bottom: 2px; }
+  #mScout .field { margin-bottom: 3px; }
+  #mScout .avatar-preview.big { width: 88px; height: 96px; }
+  #mScout .avatar-preview.big canvas { width: 76px; height: 86px; }
+  #mScout .sec-title { margin: 2px 0; }
+  #repBody > #repRoadmap { grid-template-columns: 1fr 1fr 1fr; gap: 2px; }
+  #repBody .rl-main small { display: none; }
+  #repBody .rl-reward { font-size: 8.5px; padding: 0 3px; }
+  #joinScreen .lobby-stage { height: 100px; }
+  #joinScreen #lobbyAvatarPreview { width: 76px; height: 86px; }
+  #joinScreen #joinPreview { width: 68px; height: 78px; }
+  #joinScreen .style-card { min-height: 48px; }
+  #joinScreen .style-card img { width: 21px; height: 26px; }
+  #joinScreen .style-card b { font-size: 9.5px; }
+  #joinScreen #lobbyDice { min-height: 26px; font-size: 12.5px; }
+  #muralBody #muralCanvas { height: min(190px, calc(var(--sh) - 116px)); }
+}
+
+/* ─────────────────────────────── 7. 강제 가로(90° 회전)에서도 동일한 무대 기준 유지 ─────────────────────────────── */
+html.forced-landscape .modal-card { max-height: calc(100dvw - 8px); }
