@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#fdf6ea">
+<title>포롱 온실 마을 — 연결 중</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: "Pretendard", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+    color: #2c3a2c;
+    background:
+      radial-gradient(110% 130% at 12% 8%, #fff8e6 0%, rgba(255,248,230,0) 55%),
+      radial-gradient(120% 120% at 92% 100%, #dcefd2 0%, rgba(220,239,210,0) 60%),
+      #fdf6ea;
+    display: flex; align-items: center; justify-content: center;
+    overflow: hidden; user-select: none;
+    padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  }
+  .wrap {
+    width: min(560px, 100%);
+    display: flex; flex-direction: row; align-items: center; gap: 18px;
+    background: rgba(255, 255, 255, 0.72);
+    border: 1px solid rgba(120, 150, 100, 0.22);
+    border-radius: 24px;
+    padding: 18px 22px;
+    box-shadow: 0 18px 40px -18px rgba(70, 90, 50, 0.35);
+    backdrop-filter: blur(6px);
+  }
+  .badge {
+    flex: 0 0 auto;
+    width: 92px; height: 92px; border-radius: 30px;
+    display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(150deg, #fffbe9 0%, #e3f2d3 100%);
+    border: 2px solid #cfe5b8;
+    box-shadow: inset 0 2px 0 rgba(255,255,255,0.8);
+    position: relative;
+  }
+  .badge svg { width: 58px; height: 58px; display: block; }
+  .badge::after {
+    content: "";
+    position: absolute; inset: -2px; border-radius: 30px;
+    box-shadow: 0 0 0 0 rgba(104, 168, 84, 0.35);
+    animation: pulse 1.9s ease-out infinite;
+  }
+  @keyframes pulse {
+    0% { box-shadow: 0 0 0 0 rgba(104, 168, 84, 0.35); }
+    100% { box-shadow: 0 0 0 14px rgba(104, 168, 84, 0); }
+  }
+  .body { flex: 1 1 auto; min-width: 0; }
+  h1 {
+    margin: 0 0 2px; font-size: 21px; line-height: 1.25; letter-spacing: -0.02em;
+    color: #2f5a32; font-weight: 800;
+  }
+  .status {
+    margin: 0 0 6px; font-size: 14px; font-weight: 700; color: #4f6b47;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .spinner {
+    width: 14px; height: 14px; flex: 0 0 auto; border-radius: 50%;
+    border: 2.5px solid #cfe5b8; border-top-color: #5f9c4f;
+    animation: spin 0.9s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .sub { margin: 0 0 8px; font-size: 12.5px; line-height: 1.5; color: #6a7a63; word-break: keep-all; }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .count { font-size: 12px; color: #83927b; font-variant-numeric: tabular-nums; }
+  button {
+    appearance: none; border: 0; cursor: pointer;
+    font: inherit; font-size: 13px; font-weight: 800; letter-spacing: -0.01em;
+    color: #ffffff;
+    background: linear-gradient(180deg, #6cae55 0%, #4f9040 100%);
+    padding: 9px 16px; border-radius: 999px;
+    box-shadow: 0 6px 14px -6px rgba(61, 122, 48, 0.7), inset 0 1px 0 rgba(255,255,255,0.3);
+  }
+  button:active { transform: translateY(1px); filter: brightness(0.96); }
+  @media (max-height: 360px), (max-width: 520px) {
+    .wrap { gap: 12px; padding: 12px 14px; border-radius: 20px; }
+    .badge { width: 70px; height: 70px; border-radius: 22px; }
+    .badge svg { width: 44px; height: 44px; }
+    .badge::after { border-radius: 22px; }
+    h1 { font-size: 18px; }
+    .sub { font-size: 11.5px; margin-bottom: 4px; }
+  }
+</style>
+</head>
+<body>
+  <main class="wrap" role="status" aria-live="polite">
+    <div class="badge" aria-hidden="true">
+      <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M32 52V30" stroke="#4f9040" stroke-width="4" stroke-linecap="round"/>
+        <path d="M32 32c-9 0-15-5-16-14 10-1 16 4 16 14Z" fill="#7cc160"/>
+        <path d="M32 36c9 0 15-5 16-14-10-1-16 4-16 14Z" fill="#5fa84c"/>
+        <path d="M20 54c3.5-3.5 20.5-3.5 24 0" stroke="#b98b4e" stroke-width="4" stroke-linecap="round"/>
+      </svg>
+    </div>
+    <div class="body">
+      <h1>포롱 온실 마을</h1>
+      <p class="status"><span class="spinner" aria-hidden="true"></span><span id="status">마을로 연결하는 중이에요…</span></p>
+      <p class="sub">네트워크가 느리거나 마을 서버가 잠에서 깨는 중일 수 있어요.<br>잠시 후 자동으로 다시 연결해요.</p>
+      <div class="row">
+        <button id="retryBtn" type="button">지금 다시 연결</button>
+        <span class="count" id="count"></span>
+      </div>
+    </div>
+  </main>
+<script>
+  /* MainActivity 가 assets/public/index.html 을 읽어 __APP_URL__ · __RETRY_SEC__ 를 채워 넣는다 */
+  var APP_URL = "__APP_URL__";
+  if (APP_URL.charAt(0) !== 'h') APP_URL = 'https://porong-village.onrender.com';
+  var RETRY_SEC = parseInt("__RETRY_SEC__", 10);
+  if (!(RETRY_SEC > 0)) RETRY_SEC = 4;
+
+  var left = RETRY_SEC;
+  var timer = null;
+  var statusEl = document.getElementById('status');
+  var countEl = document.getElementById('count');
+  var retryBtn = document.getElementById('retryBtn');
+
+  function paint() { countEl.textContent = left + '초 후 자동으로 다시 연결'; }
+
+  function go() {
+    if (timer) { clearInterval(timer); timer = null; }
+    statusEl.textContent = '마을로 연결하는 중이에요…';
+    countEl.textContent = '';
+    try {
+      location.href = APP_URL + '/?r=' + Date.now();
+    } catch (e) {
+      location.reload();
+    }
+  }
+
+  retryBtn.addEventListener('click', go);
+  window.addEventListener('online', function () { left = 1; paint(); });
+
+  paint();
+  timer = setInterval(function () {
+    left -= 1;
+    if (left <= 0) { go(); return; }
+    paint();
+  }, 1000);
+
+  setTimeout(function () {
+    statusEl.textContent = '서버가 잠에서 깨는 중일 수 있어요. 조금만 기다려 주세요.';
+  }, 9000);
+</script>
+</body>
+</html>
