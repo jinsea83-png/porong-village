@@ -1,0 +1,25 @@
+/* 가로 모바일 전면 정리 — 한 화면, 좌우 재배치, X 버튼 겹침 방지 */
+@media (orientation:landscape) and (max-height:560px){
+  .modal{padding:6px}
+  .modal-card{max-height:calc(100dvh - 12px);width:min(920px,98vw);display:flex;flex-direction:column;overflow:hidden}
+  .modal-card.wide{width:min(980px,98vw)}
+  .mhead{padding:6px 52px 6px 12px;flex:none}
+  .mbody{overflow-y:auto;overflow-x:hidden;min-height:0;scrollbar-gutter:stable}
+  .mfoot{flex:none;padding:6px 12px}
+  .x{position:absolute;top:6px;right:8px;width:40px;height:40px;min-width:40px;z-index:30;display:grid;place-items:center;border-radius:12px}
+  /* 세로로 길던 본문은 좌우 2열로 재배치 */
+  .policy-grid{grid-template-columns:repeat(3,1fr)}
+  .account-fields{flex-direction:row;flex-wrap:wrap}
+  .account-fields input{flex:1 1 180px;min-width:0}
+  .today-loop{flex-wrap:nowrap;overflow-x:auto;max-width:min(72vw,760px);scrollbar-width:none;padding:3px 8px}
+  .today-loop::-webkit-scrollbar{display:none}
+  .today-loop b,.today-loop button{flex:none;white-space:nowrap}
+  .visit-policy-banner{max-width:min(72vw,760px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:3px 10px}
+  .drawer{max-height:calc(100dvh - 16px)}
+  .drawer.right{width:min(360px,44vw)}
+  .drawer.bottom-left{width:min(620px,72vw)}
+  .drawer-head{padding-right:48px}
+  .join-card{max-height:calc(100dvh - 12px);overflow-y:auto;width:min(920px,98vw)}
+  .msg-actions button{min-height:28px;padding:2px 8px}
+}
+html.forced-landscape .modal-card{max-height:calc(100vw - 12px)}

@@ -1430,7 +1430,24 @@ function drawWalkSprite(g, img, w, h, sx, sy, opt = {}) {
   g.rotate((moving ? lean : actLean) + idleTilt);
   g.translate(0, -ankleY);
   g.scale(sqX, sqY);
-  g.drawImage(img, -w / 2, -h + WALK_TOP_PAD, w, h);
+  if (moving && !sit) {
+    /* 다리 구간 좌/우를 나눠 번갈아 내딛는 걷기 — 상체는 반대 위상으로 살짝 흔들린다 */
+    const legTop = ih * (1 - legFrac), overlap = ih * 0.04;
+    const swing = w * 0.07, liftPx = h * 0.045;
+    const leg = (side, s) => { // side -1 왼다리 / +1 오른다리, s = 내딛는 위상
+      const dx = s * swing, dy = -Math.max(0, s) * liftPx;
+      g.save(); g.translate(dx, dy);
+      g.drawImage(img, iw / 2 + (side < 0 ? -iw / 2 : 0), legTop - overlap, iw / 2, ih - legTop + overlap,
+        side < 0 ? -w / 2 : 0, -legH - overlap * (h / ih) + WALK_TOP_PAD, w / 2, legH + overlap * (h / ih));
+      g.restore();
+    };
+    leg(-1, strideL); leg(1, strideR);
+    g.save(); g.translate(-stride * w * 0.018, 0); g.rotate(-stride * 0.02);
+    g.drawImage(img, 0, 0, iw, legTop + overlap, -w / 2, -h + WALK_TOP_PAD, w, upH + overlap * (h / ih));
+    g.restore();
+  } else {
+    g.drawImage(img, -w / 2, -h + WALK_TOP_PAD, w, h);
+  }
   g.restore();
 }
 
